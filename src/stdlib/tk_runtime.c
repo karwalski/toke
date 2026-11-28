@@ -703,6 +703,17 @@ void tk_reraise_trap(const char *from, const char *to) {
     exit(1);
 }
 
+/* 127.581: RT012 -- a match on a sum value whose tag no arm names.  The
+ * checker (E4010) requires every variant of a sum it can establish to have an
+ * arm, so a well-typed program never reaches this; a value that arrives by a
+ * path the checker could not type stops here instead of taking an arm it does
+ * not belong to (the lowering's last arm used to be the default). */
+void tk_match_trap(const char *sum, int64_t tag) {
+    fprintf(stderr, "RT012: match on a $%s value: no arm for its variant (tag %lld)\n",
+            sum ? sum : "?", (long long)tag);
+    exit(1);
+}
+
 /* ── 124.0c item 3: closure environments are reference counted ──────────────
  * memory-model §2.5: a closure's environment is malloc'd so it can outlive
  * the scope that made it, and "is freed when the last reference to the

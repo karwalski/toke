@@ -2455,6 +2455,24 @@ static int emit_str_global(Ctx *c, const char *raw, int rlen, int *out_alen)
     return idx;
 }
 
+/* 127.581: RT012 -- the defined end of a sum match whose tag `tagv` (an i64
+ * temp) no arm names: call tk_match_trap with the sum's name and the tag.
+ * Emitted in the block the dispatch chain falls through to. */
+static void emit_match_trap(Ctx *c, const char *sum, int tagv)
+{
+    const char *nm = sum ? sum : "?";
+    if (nm[0] == '$') nm++;
+    char lit[NAME_BUF + 4];
+    int al = 1;
+    snprintf(lit, sizeof lit, "\"%s\"", nm);
+    int si = emit_str_global(c, lit, (int)strlen(lit), &al);
+    int sp = next_tmp(c);
+    fprintf(c->out, "  %%t%d = getelementptr inbounds [%d x i8], [%d x i8]* @.str.%s%d, i32 0, i32 0\n",
+            sp, al, al, c->module_prefix, si);
+    fprintf(c->out, "  call void @tk_match_trap(i8* %%t%d, i64 %%t%d) ; 127.581 RT012\n", sp, tagv);
+    fprintf(c->out, "  unreachable\n");
+}
+
 /*
  * emit_bool_to_str (127.15 / 127.94) — render an i1 as "true" or "false".
  *
@@ -8267,24 +8285,28 @@ static int emit_expr(Ctx *c, const Node *n)
             int arm_lbls[64]; int na = 0;
             for (int i = 1; i < n->child_count && na < 64; i++)
                 if (n->children[i] && n->children[i]->child_count >= 1) arm_lbls[na++] = next_lbl(c);
-            /* dispatch chain (last arm is the default/catch-all) */
+            /* dispatch chain.  127.581: every arm is tested, and a tag no arm
+             * names traps RT012.  The last arm was the default, so a variant
+             * the match did not list (a std error sum that gained one) ran
+             * the last arm's body with another variant's payload -- silently.
+             * The checker's E4010 now requires an arm for every variant of a
+             * sum it can establish, so for a well-typed program the trap is
+             * unreachable; it is the defined end of a path the checker could
+             * not type (design.md: no undefined behaviour). */
             int ai = 0;
             for (int i = 1; i < n->child_count; i++) {
                 const Node *arm = n->children[i];
                 if (!arm || arm->child_count < 1) continue;
                 char tag[128]; tok_cp(c->src, arm->children[0], tag, sizeof tag);
                 int vidx = struct_field_index(ssi, tag);
-                if (ai == na - 1) {
-                    fprintf(c->out, "  br label %%svarm%d\n", arm_lbls[ai]);
-                } else {
-                    int eq = next_tmp(c);
-                    fprintf(c->out, "  %%t%d = icmp eq i64 %%t%d, %d\n", eq, tagv, vidx);
-                    int nx = next_lbl(c);
-                    fprintf(c->out, "  br i1 %%t%d, label %%svarm%d, label %%svchk%d\n", eq, arm_lbls[ai], nx);
-                    fprintf(c->out, "svchk%d:\n", nx);
-                }
+                int eq = next_tmp(c);
+                fprintf(c->out, "  %%t%d = icmp eq i64 %%t%d, %d\n", eq, tagv, vidx);
+                int nx = next_lbl(c);
+                fprintf(c->out, "  br i1 %%t%d, label %%svarm%d, label %%svchk%d\n", eq, arm_lbls[ai], nx);
+                fprintf(c->out, "svchk%d:\n", nx);
                 ai++;
             }
+            emit_match_trap(c, ssi->name, tagv);
             /* arm bodies */
             ai = 0;
             for (int i = 1; i < n->child_count; i++) {
@@ -8801,8 +8823,8 @@ static int emit_expr(Ctx *c, const Node *n)
                      * the `$err:e` binding below does (127.97 flag -> nil,
                      * 127.103 rebox of a let-bound payload), then switch on the
                      * box's tag.  A nil payload (the bare-flag convention) has
-                     * no tag: it takes the last arm with a zero payload, as the
-                     * sum-tag switch's last arm is its catch-all. */
+                     * no tag (-1); since 127.581 it traps RT012 below rather
+                     * than take the last arm with a zero payload. */
                     fprintf(c->out, "rm_err%d:\n", L);
                     int ev = next_tmp(c);
                     if (err_src_slot)
@@ -8843,22 +8865,25 @@ static int emit_expr(Ctx *c, const Node *n)
                     fprintf(c->out, "  %%t%d = phi i64 [ %%t%d, %%rmfl%d ], [ -1, %%rmfn%d ]\n", flat_tag, tg, K, K);
                     flat_pay = next_tmp(c);
                     fprintf(c->out, "  %%t%d = phi i64 [ %%t%d, %%rmfl%d ], [ 0, %%rmfn%d ]\n", flat_pay, pv, K, K);
+                    /* 127.581: every variant arm is tested, as in the
+                     * sum-tag switch, and a tag no arm names traps RT012 --
+                     * the nil payload (tag -1) included: a payload-less error
+                     * has no variant, and the last arm with a zero payload
+                     * was a variant it is not (the nested `$err:e mt e` form
+                     * already traps on it, RT005, 121.51). */
                     int fj = 0;
                     for (int qo = 1; qo < nord && fj < flat_n; qo++) {
                         const Node *qa = n->children[ord[qo]];
-                        if (fj == flat_n - 1) {
-                            fprintf(c->out, "  br label %%rmfv%d\n", flat_lbl[fj]);
-                        } else {
-                            char qt[128]; tok_cp(c->src, qa->children[0], qt, sizeof qt);
-                            int eq = next_tmp(c);
-                            fprintf(c->out, "  %%t%d = icmp eq i64 %%t%d, %d\n", eq, flat_tag,
-                                    struct_field_index(flat_ssi, qt));
-                            int nx = next_lbl(c);
-                            fprintf(c->out, "  br i1 %%t%d, label %%rmfv%d, label %%rmfc%d\n", eq, flat_lbl[fj], nx);
-                            fprintf(c->out, "rmfc%d:\n", nx);
-                        }
+                        char qt[128]; tok_cp(c->src, qa->children[0], qt, sizeof qt);
+                        int eq = next_tmp(c);
+                        fprintf(c->out, "  %%t%d = icmp eq i64 %%t%d, %d\n", eq, flat_tag,
+                                struct_field_index(flat_ssi, qt));
+                        int nx = next_lbl(c);
+                        fprintf(c->out, "  br i1 %%t%d, label %%rmfv%d, label %%rmfc%d\n", eq, flat_lbl[fj], nx);
+                        fprintf(c->out, "rmfc%d:\n", nx);
                         fj++;
                     }
+                    if (fj > 0) emit_match_trap(c, flat_ssi->name, flat_tag);
                 }
                 if (arm_idx - 2 < flat_n)
                     fprintf(c->out, "rmfv%d:\n", flat_lbl[arm_idx - 2]);
