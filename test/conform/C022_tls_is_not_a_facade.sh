@@ -47,12 +47,23 @@
 # into a mktemp -d that is removed on exit; nothing is committed, and the test
 # prints fingerprints and protocol names only — never key material.
 #
-# Story: 136.44
+# WAITS (127.566).  No verdict is read from a clock.  The server is waited
+# for until its port accepts (tk_wait_until, TK_CONFORM_RUN_SECS hang guard),
+# not 200 x 0.05 s.  The server's log is read without a settling sleep: its
+# handler appends "got=..." BEFORE it writes the echo, so a client that read
+# the echo has a log that already holds its lines (the case still waits for
+# the "got=" line while the server runs, for the failure message).  And a
+# refused peer needs no settle either: tls.c's accept_thread returns before
+# the handler on a failed SSL_accept or pin check, and that failure is what
+# the peer observed.  The peer's socket timeouts are the hang guard.
+#
+# Story: 136.44, 127.566
 
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+. "${REPO_ROOT}/test/conform_timing.sh"
 # The ~/tk/toke/tkc symlink is relinked by any concurrent `make`; $TKC lets a
 # caller pin a resolved binary for the run (131.39).
 TKC="${TKC:-${REPO_ROOT}/tkc}"
@@ -398,23 +409,15 @@ else
     sed 's/^/      /' alg.build | head -5
 fi
 
+# got_lines N -- the server's log holds at least N "got=" lines (one per
+# connection its handler served; a tk_wait_until check)
+got_lines() { [ "$(grep -c '^got=' srv.log 2>/dev/null)" -ge "$1" ]; }
 if [ "${built}" -eq 1 ]; then
     ./srv.bin >/dev/null 2>&1 &
     SRV_PID=$!
     disown 2>/dev/null || true
-    up="$(python3 - "${PORT}" <<'PY'
-import socket, sys, time
-port = int(sys.argv[1])
-for _ in range(200):
-    try:
-        socket.create_connection(("127.0.0.1", port), 0.2).close()
-        print("up"); break
-    except OSError:
-        time.sleep(0.05)
-else:
-    print("down")
-PY
-)"
+    up=down
+    tk_wait_until "${SRV_PID}" tk_port_open "${PORT}" && up=up
     if [ "${up}" = "up" ]; then
         ok "tls.listen bound a socket (the stub returned before binding one)"
     else
@@ -426,7 +429,7 @@ fi
 # ── Part 4: the authenticated arm — the gate on the fail-closed result ───────
 
 if [ "${built}" -eq 1 ]; then
-    authout="$(./cli.bin auth 2>&1)"
+    authout="$(tk_run ./cli.bin auth 2>&1)"
 
     if echo "${authout}" | grep -q '^proto=TLSv1.3$'; then
         ok "client negotiated TLSv1.3 on the wire (SSL_get_version, not a source claim)"
@@ -440,7 +443,7 @@ if [ "${built}" -eq 1 ]; then
         bad "no encrypted round trip: [${authout}]"
     fi
 
-    sleep 0.5
+    tk_wait_until "${SRV_PID}" got_lines 1
     srvlog="$(cat srv.log 2>/dev/null)"
 
     if echo "${srvlog}" | grep -q '^proto=TLSv1.3$'; then
@@ -502,6 +505,7 @@ cat > peer.py <<'PYEOF'
 import socket, ssl, sys, os
 
 arm, port, d = sys.argv[1], int(sys.argv[2]), sys.argv[3]
+guard = float(sys.argv[4])   # 127.566: the hang guard (was 5 s, a load limit)
 
 ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
 ctx.check_hostname = False
@@ -510,8 +514,8 @@ ctx.minimum_version = ssl.TLSVersion.TLSv1_3
 if arm == "auth":
     ctx.load_cert_chain(os.path.join(d, "c.crt"), os.path.join(d, "c.key"))
 
-raw = socket.create_connection(("127.0.0.1", port), 5)
-raw.settimeout(5)
+raw = socket.create_connection(("127.0.0.1", port), guard)
+raw.settimeout(guard)
 try:
     s = ctx.wrap_socket(raw, suppress_ragged_eofs=False)
 except ssl.SSLError as e:
@@ -527,7 +531,9 @@ print("cipher=%s" % (s.cipher()[0],))
 # first races that alert: the write hits a socket the server has already torn
 # down and ECONNRESET masks the reason.  This server speaks only after the
 # client does, so a live connection simply times out here — which is itself the
-# signal that it was NOT refused.
+# signal that it was NOT refused.  127.566: that 1.5 s only chooses which read
+# sees a refusal, never the verdict -- an alert later than it (a loaded host)
+# lands on the read after the ping below and is still named "refused-...".
 s.settimeout(1.5)
 try:
     early = s.recv(4096)
@@ -544,7 +550,7 @@ except OSError as e:
     print("refused-reset=%s" % e)
     raise SystemExit
 
-s.settimeout(5)
+s.settimeout(guard)
 try:
     s.sendall(b"ping")
     data = s.recv(4096)
@@ -561,8 +567,8 @@ PYEOF
 if [ "${built}" -eq 1 ]; then
     # -- the control arm: the same peer, WITH a certificate, must get in --
     pbefore="$(wc -l < srv.log 2>/dev/null | tr -d ' ')"
-    peerauth="$(python3 peer.py auth "${PORT}" "${WORK}" 2>&1)"
-    sleep 0.5
+    peerauth="$(python3 peer.py auth "${PORT}" "${WORK}" "${TK_RUN_SECS}" 2>&1)"
+    tk_wait_until "${SRV_PID}" got_lines 2
     pafter="$(wc -l < srv.log 2>/dev/null | tr -d ' ')"
 
     if echo "${peerauth}" | grep -q '^version=TLSv1.3$'; then
@@ -585,9 +591,8 @@ if [ "${built}" -eq 1 ]; then
 
     # -- the arm under test: the same peer, WITHOUT a certificate --
     abefore="$(wc -l < srv.log 2>/dev/null | tr -d ' ')"
-    peeranon="$(python3 peer.py anon "${PORT}" "${WORK}" 2>&1)"
-    sleep 0.5
-    aafter="$(wc -l < srv.log 2>/dev/null | tr -d ' ')"
+    peeranon="$(python3 peer.py anon "${PORT}" "${WORK}" "${TK_RUN_SECS}" 2>&1)"
+    aafter="$(wc -l < srv.log 2>/dev/null | tr -d ' ')"   # no settle: see WAITS
 
     # POSITIVE: the peer ran to completion and NAMED the refusal.  An empty
     # observation is now a failure, not a pass.

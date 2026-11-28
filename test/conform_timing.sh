@@ -120,3 +120,40 @@ tk_listening() {
 tk_listening_port() {
     sed -n 's/^DIAGNOSTIC: kind=server_listening port=\([0-9][0-9]*\)$/\1/p' "$1" 2>/dev/null | head -1
 }
+# tk_has_children PID N  PID has at least N child processes (a pre-fork
+#                        server's workers; 127.566).  The count is read with
+#                        pgrep -P, so `tk_children PID` prints it.
+tk_children() { pgrep -P "$1" 2>/dev/null | wc -l | tr -d ' '; }
+tk_has_children() { [ "$(tk_children "$1")" -ge "$2" ]; }
+
+# ── exit waits (127.566) ────────────────────────────────────────────────────
+# A case whose program must EXIT (a server that must fail to start, a call
+# that must return) waits for the exit for as long as it takes, never for
+# "N s, then 'still running' is the verdict": under host load a program that
+# was going to exit 1 was read as "started" or "hung" (127.566).  What "at
+# once" means is proved from what the program reports (an $err arm taken, an
+# exit status, a call that returned while something it must not wait for is
+# still alive), not from a timer.
+#
+#   tk_wait_exit PID
+#     0    PID exited; its exit status is in TK_WAIT_RC (127 when PID is not
+#          a child of this shell, so its status cannot be read)
+#     142  still running after TK_CONFORM_RUN_SECS (default 120): "TIMEOUT:
+#          ... (rc 142: a hang, not load)" on stderr, TK_WAIT_RC=142, and
+#          PID is left running for the case's own cleanup to stop
+#
+# Typical use:  tk_wait_exit "${pid}" || stop "${pid}"; rc="${TK_WAIT_RC}"
+tk_wait_exit() {
+    local pid="$1" end=$(( SECONDS + TK_RUN_SECS ))
+    TK_WAIT_RC=""
+    while kill -0 "${pid}" 2>/dev/null; do
+        if [ "${SECONDS}" -ge "${end}" ]; then
+            echo "TIMEOUT: pid ${pid} still running after ${TK_RUN_SECS} s, expected to exit (TK_CONFORM_RUN_SECS hang guard; rc 142: a hang, not load)" >&2
+            TK_WAIT_RC=142
+            return 142
+        fi
+        sleep 0.1
+    done
+    TK_WAIT_RC=0; wait "${pid}" 2>/dev/null || TK_WAIT_RC=$?
+    return 0
+}

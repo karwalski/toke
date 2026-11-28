@@ -28,7 +28,7 @@
 # (B starts and takes loopback traffic: "B"), 3 and 4 pass (measured on
 # Darwin 25.6).  On Linux cases 1 and 2 pass either way: that is the point.
 #
-# Story: 135.32, 127.565
+# Story: 135.32, 127.565, 127.566
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
@@ -89,16 +89,19 @@ answers() {   # answers PID PORT TAG -> 0 once GET /who says TAG, for as long
 }
 
 # second NAME PORT FN LABEL -- NAME on a busy PORT must exit 1 with the bind
-# failure, and the first server must still own 127.0.0.1:PORT.
+# failure, and the first server must still own 127.0.0.1:PORT.  127.566: the
+# exit is waited for under the hang guard (tk_wait_exit), not for 4 s; a
+# second server that started is caught there and reads "running(...)".  The
+# servers never return once serving, so the exit itself proves "did not
+# start" -- no timer is needed for it.
 second() {
-    local name="$1" port="$2" fn="$3" label="$4" rc="running"
+    local name="$1" port="$2" fn="$3" label="$4" rc
     "./${name}" > "${name}.out" 2> "${name}.err" &
     local pid=$!; PIDS+=("${pid}")
-    for _ in $(seq 1 40); do kill -0 "${pid}" 2>/dev/null || break; sleep 0.1; done
-    if kill -0 "${pid}" 2>/dev/null; then
-        rc="running(loopback->$(who "${port}"))"; stop "${pid}"
+    if tk_wait_exit "${pid}"; then
+        rc="${TK_WAIT_RC}"
     else
-        rc=0; wait "${pid}" || rc=$?
+        rc="running(loopback->$(who "${port}"))"; stop "${pid}"
     fi
     local got="${rc} $(grep -a -c "could not bind to port ${port}: Address already in use" "${name}.err") $(grep -a -c "^DIAGNOSTIC: kind=server_start_failed fn=\"${fn}\" port=${port} stage=\"bind/fork\"$" "${name}.err") $(who "${port}")"
     if [ "${got}" = "1 1 1 A" ]; then
@@ -133,9 +136,11 @@ restart() {
     # has then accepted it.  A connection still in the listen backlog when the
     # server dies is reset instead, leaving no TIME_WAIT -- under CPU load the
     # 0.2 s sleep alone did not guarantee the accept (0 TIME_WAIT, 1 in 20).
+    # 127.566: the status line is waited for under the hang guard, not 5 s: a
+    # loaded host that answered late gave no accept, so no TIME_WAIT.
     exec 3<>"/dev/tcp/127.0.0.1/${port}"
     printf 'GET /who HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n' >&3
-    local status=""; IFS= read -r -t 5 status <&3 || true
+    local status=""; IFS= read -r -t "${TK_RUN_SECS}" status <&3 || true
     sleep 0.2
     stop "${pid}"
     sleep 0.2

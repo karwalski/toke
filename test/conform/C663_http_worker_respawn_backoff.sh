@@ -28,7 +28,7 @@
 #   4. resets: after STABLE of uptime, the next backoff line is the BASE delay
 #      at streak 2, not a continuation of the old streak.
 # 2 and 4 read the delays the supervisor computed and logged, not wall-clock
-# gaps, and every wait is "until it happens, under a 60 s hang guard", so host
+# gaps, and every wait is "until it happens, under the hang guard", so host
 # load cannot change the verdict (127.558; see "Timing" below).
 #
 # Negative control: C663_STDLIB=<dir> builds against another stdlib tree.
@@ -44,10 +44,11 @@
 # every fork failed, and the server returned).  ECHILD with a respawn pending
 # now means "nothing yet"; check 3 is what catches a regression there.
 #
-# Story: 121.29, 127.558
+# Story: 121.29, 127.558, 127.566
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+. "${REPO_ROOT}/test/conform_timing.sh"
 S="${C663_STDLIB:-${REPO_ROOT}/src/stdlib}"
 CC="${CC:-cc}"
 PASS=0; FAIL=0
@@ -110,7 +111,16 @@ crash_once() { curl -sk --max-time "${REQ_SECS}" -o /dev/null "$1/crash" 2>/dev/
 # logged (or DEADLINE_SECS, a hang guard), each request may take REQ_SECS,
 # and the reset check waits for both workers to EXIST before it starts the
 # stable-uptime clock, instead of guessing how long the respawn fork takes.
-REQ_SECS=2; DEADLINE_SECS=60
+# 127.566: the hang guard is TK_CONFORM_RUN_SECS (was a 60 s DEADLINE_SECS),
+# a request may take 10 s (was 2 s: a TLS probe slower than that under load
+# failed every try of check 3), the port is waited for with tk_wait_until,
+# and check 1 waits for the first life to be logged (a crash whose request
+# outlived the 3 s window was counted as no life at all).  What is left on
+# the clock is defined by the product, not by the host: check 1's 3 s window
+# (an upper bound, which load only makes easier to meet) and check 4's
+# STABLE_WAIT, the uptime the reset needs -- 5 s, over three times STABLE
+# (1500 ms), so a supervisor slow to record a worker's start still sees it.
+REQ_SECS=10; DEADLINE_SECS="${TK_RUN_SECS}"; STABLE_WAIT=5
 
 # scenario NAME SCHEME BIN [ARGS...]
 scenario() {
@@ -119,13 +129,7 @@ scenario() {
     "${bin}" "${d}/lives" "$@" > "${d}/out" 2> "${d}/err" &
     SRV=$!
     local port="" t0
-    t0=$(date +%s)
-    while [ $(( $(date +%s) - t0 )) -lt "${DEADLINE_SECS}" ]; do
-        port="$(sed -n 's/^DIAGNOSTIC: kind=server_listening port=\([0-9][0-9]*\)$/\1/p' "${d}/err" | head -1)"
-        [ -n "${port}" ] && break
-        kill -0 "${SRV}" 2>/dev/null || break
-        sleep 0.1
-    done
+    tk_wait_until "${SRV}" tk_listening "${d}/err" && port="$(tk_listening_port "${d}/err")"
     if [ -z "${port}" ]; then
         fail "${name}: server did not start: $(head -2 "${d}/err" | tr '\n' ' ')"
         stop "${SRV}"; SRV=""; return
@@ -135,6 +139,7 @@ scenario() {
     #    lives, which load only makes easier to meet; main made one per request.
     local end=$(( $(date +%s) + 3 ))
     while [ "$(date +%s)" -lt "${end}" ]; do crash_once "${u}"; done
+    tk_wait_until "${SRV}" tk_nonempty "${d}/lives"   # at least one crash logged
     local lives
     lives="$(wc -l < "${d}/lives" 2>/dev/null | tr -d ' ')"; lives="${lives:-0}"
     if [ "${lives}" -le 40 ] && [ "${lives}" -ge 1 ]; then
@@ -183,7 +188,7 @@ scenario() {
     while [ "$(live_workers "${SRV}")" -lt 2 ] && [ $(( $(date +%s) - t0 )) -lt "${DEADLINE_SECS}" ]; do
         sleep 0.1
     done
-    sleep 2.2
+    sleep "${STABLE_WAIT}"   # the product's STABLE uptime, not a load margin
     local before first; before="$(nlines "${d}/err")"
     t0=$(date +%s)
     while [ "$(nlines "${d}/err")" -le "${before}" ] && [ $(( $(date +%s) - t0 )) -lt "${DEADLINE_SECS}" ]; do

@@ -22,7 +22,7 @@
 # stdlib tree.  Against main 73f7466 cases 1, 2 and 4 fail (every host
 # binds *, and "not-a-host" serves).
 #
-# Story: 135.28 (item 2), 127.565
+# Story: 135.28 (item 2), 127.565, 127.566
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
@@ -90,13 +90,14 @@ expect "2  \"localhost\": listens on 127.0.0.1" "$(serve localhost)" "127.0.0.1 
 expect "3a NEGATIVE CONTROL: \"0.0.0.0\" still binds all interfaces" "$(serve 0.0.0.0)" "* routed"
 expect "3b NEGATIVE CONTROL: \"\" still binds all interfaces" "$(serve '')" "* routed"
 
+# 127.566: "at once" is the program's own report, not a 3 s timer: router.serve
+# returns only when it could not serve, so exit 7 (the $err arm) proves the
+# call returned instead of serving.  The exit is waited for under the hang
+# guard (tk_wait_exit); a server that started is killed there and reads
+# "still running".
 ./rs_bin not-a-host > bad.out 2> bad.err & SRV=$!
-rc=""
-for _ in $(seq 1 30); do
-    if ! kill -0 "${SRV}" 2>/dev/null; then wait "${SRV}"; rc=$?; break; fi
-    sleep 0.1
-done
-[ -z "${rc}" ] && { kill -9 "${SRV}" 2>/dev/null; rc="still running"; }
+if tk_wait_exit "${SRV}"; then rc="${TK_WAIT_RC}"
+else kill -9 "${SRV}" 2>/dev/null; wait "${SRV}" 2>/dev/null; rc="still running"; fi
 SRV=""
 expect "4  \"not-a-host\": \$err at once, nothing listening" \
     "${rc} $(grep -c 'server_listening' bad.err)" "7 0"

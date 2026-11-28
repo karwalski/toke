@@ -22,7 +22,7 @@
 # Against main (18b9f73) both fail: port 0 reports nothing (it serves on
 # 8080), and port 70000 does not return (it serves on 8080).
 #
-# Story: 135.26 (item 2), 127.565
+# Story: 135.26 (item 2), 127.565, 127.566
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
@@ -79,14 +79,14 @@ expect "1  port 0: a kernel-chosen port is reported and serves the route" \
 kill -9 "${SRV}" 2>/dev/null; wait "${SRV}" 2>/dev/null; SRV=""
 
 # ── 2. port 70000 ───────────────────────────────────────────────────────
+# 127.566: "at once" is the program's own report, not a 3 s timer: router.serve
+# returns only when it could not serve, so exit 7 (the $err arm) proves the
+# call returned instead of serving.  The exit is waited for under the hang
+# guard (tk_wait_exit); a server that started is killed there (exit 142).
 ./rs_bin 70000 > s1.out 2> s1.err &
 SRV=$!
-RC="running"
-for _ in $(seq 1 30); do
-    if ! kill -0 "${SRV}" 2>/dev/null; then wait "${SRV}"; RC=$?; break; fi
-    sleep 0.1
-done
-if [ "${RC}" = "running" ]; then kill -9 "${SRV}" 2>/dev/null; wait "${SRV}" 2>/dev/null; fi
+tk_wait_exit "${SRV}" || { kill -9 "${SRV}" 2>/dev/null; wait "${SRV}" 2>/dev/null; }
+RC="${TK_WAIT_RC}"
 SRV=""
 expect "2  port 70000: the \$err arm, at once" "exit ${RC}" "exit 7"
 

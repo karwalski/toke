@@ -21,7 +21,7 @@
 # (its stdlib/*.tki beside it, as `git archive main src/stdlib stdlib` gives);
 # main's connects with no grant (4 connections, exit 0).
 #
-# Story: 121.42, 127.565
+# Story: 121.42, 127.565, 127.566
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
@@ -41,15 +41,25 @@ echo "C545: std.llm connects only with the net grant (121.42)"
 echo "--------------------------------------------------------"
 
 # A listener on an ephemeral port: writes the port, then counts connections
-# (each is closed at once, so the client sees an error and exits).
+# (each is closed after its first byte, so the client sees an error and
+# exits).  127.566: the count is read only once it is settled, which is an
+# event, not a wait of N x 0.1 s.  After a probe has exited the test makes a
+# SENTINEL connection that sends "S"; the listener accepts in arrival order,
+# so once it has counted the sentinel it has counted every connection the
+# probe made before it.  The count file is "<probe connections> <sentinels>".
 cat > l.py <<'EOF'
 import socket, sys
 s = socket.socket(); s.bind(("127.0.0.1", 0)); s.listen(8)
 open(sys.argv[1], "w").write(str(s.getsockname()[1]))
-n = 0
+n = k = 0
 while True:
-    c, _ = s.accept(); n += 1
-    open(sys.argv[2], "w").write(str(n)); c.close()
+    c, _ = s.accept()
+    b = c.recv(1)   # the sentinel sends "S"; llm sends its request ("P...")
+    if b == b"S": k += 1
+    else: n += 1
+    open(sys.argv[2] + ".tmp", "w").write("%d %d\n" % (n, k))
+    import os; os.replace(sys.argv[2] + ".tmp", sys.argv[2])
+    c.close()
 EOF
 python3 l.py port count & LPID=$!
 tk_wait_until "${LPID}" tk_nonempty port
@@ -73,19 +83,28 @@ if ! TKC_STDLIB_DIR="${S}" "${TKC}" --cap-enforce p.tk --out p > p.cl 2>&1; then
     fail "probe does not compile: $(head -c 400 p.cl)"
     echo ""; echo "C545: ${PASS} passed, ${FAIL} failed"; exit 1
 fi
-count() { cat count 2>/dev/null || echo 0; }
+SENT=0
+sentinels() { [ "$(cut -d' ' -f2 count 2>/dev/null)" = "$1" ]; }
+# count -- CNT = the probe connections the listener has seen, once it has
+# counted a fresh sentinel (waited for while the listener runs:
+# tk_wait_until).  Not run in $(...): SENT must persist.
+count() {
+    SENT=$((SENT + 1))
+    { exec 3<>"/dev/tcp/127.0.0.1/${PORT}" && printf S >&3; exec 3>&-; } 2>/dev/null
+    if tk_wait_until "${LPID}" sentinels "${SENT}"; then CNT="$(cut -d' ' -f1 count)"
+    else CNT="unsettled"; fi
+}
 
-rc=0; ./p > o1 2> e1 || rc=$?
-n1="$(count)"
+rc=0; tk_run ./p > o1 2> e1 || rc=$?
+count; n1="${CNT}"
 if [ "${rc}" -eq 1 ] && /usr/bin/grep -a -q "CAP001: capability 'net'" e1 && [ "${n1}" = 0 ]; then
     pass "1 no grant: exit 1, CAP001 'net', no connection reached the listener"
 else
     fail "1 no grant: exit ${rc}, connections ${n1}, stderr: $(head -c 200 e1) stdout: $(head -c 100 o1)"
 fi
-rc=0; ./p --allow-net > o2 2> e2 || rc=$?
-for _ in $(seq 1 30); do [ "$(count)" != "${n1}" ] && break; sleep 0.1; done
-n2="$(count)"
-if [ "${n2}" != "${n1}" ] && ! /usr/bin/grep -a -q "CAP001" e2; then
+rc=0; tk_run ./p --allow-net > o2 2> e2 || rc=$?
+count; n2="${CNT}"
+if [ "${n2}" -gt "${n1}" ] 2>/dev/null && ! /usr/bin/grep -a -q "CAP001" e2; then
     pass "2 --allow-net: the connection reached the listener (exit ${rc}, printed $(head -c 20 o2))"
 else
     fail "2 --allow-net: exit ${rc}, connections ${n2}, stderr: $(head -c 200 e2)"

@@ -28,11 +28,18 @@
 # a time, each writer closing at once -- the shape that lost the wakeup.
 # It is probabilistic: main's toke hangs there only on a loaded machine.
 #
-# Story: 135.3j (item 2), 127.254
+# 127.566: the bound is the named hang guard (tk_run, TK_CONFORM_RUN_SECS,
+# default 120; rc 142 "a hang, not load"), not C210_TIMEOUT's 60 s and case
+# 6's 30 s, which a loaded host could spend on an ordinary read and so turn
+# into a "hang" verdict.  reap()'s 2 s wait is cleanup, not a verdict: the
+# writer is killed whether or not it had finished.
+#
+# Story: 135.3j (item 2), 127.254, 127.566
 
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+. "${REPO_ROOT}/test/conform_timing.sh"
 TKC="${TKC:-${REPO_ROOT}/toke}"
 PASS=0; FAIL=0
 expect() {
@@ -54,21 +61,12 @@ reap() {
     while kill -0 "${WRITER}" 2>/dev/null && [ "${t}" -lt 20 ]; do sleep 0.1; t=$((t + 1)); done
     kill "${WRITER}" 2>/dev/null; wait "${WRITER}" 2>/dev/null; WRITER=""
 }
-# run_bounded OUT CMD...: run CMD with stdout+stderr to OUT, at most
-# C210_TIMEOUT seconds (portable: no GNU timeout on macOS).  Returns CMD's
-# status, or 124 after killing a CMD that overran.
-C210_TIMEOUT="${C210_TIMEOUT:-60}"
+# run_bounded OUT CMD...: run CMD with stdout+stderr to OUT under the hang
+# guard (tk_run).  Returns CMD's status, or 142 when the guard killed it (its
+# TIMEOUT line is then in OUT).
 run_bounded() {
     local out="$1"; shift
-    "$@" > "${out}" 2>&1 & local p=$! t=0
-    while kill -0 "${p}" 2>/dev/null; do
-        if [ "${t}" -ge $((C210_TIMEOUT * 10)) ]; then
-            kill -9 "${p}" 2>/dev/null; wait "${p}" 2>/dev/null
-            echo "TIMEOUT after ${C210_TIMEOUT}s: $*" >> "${out}"; return 124
-        fi
-        sleep 0.1; t=$((t + 1))
-    done
-    wait "${p}"
+    tk_run "$@" > "${out}" 2>&1
 }
 codes() { awk 'match($0,/"error_code":"[A-Z][0-9]+"/){printf "%s ",substr($0,RSTART+14,RLENGTH-15)}'; }
 
@@ -82,7 +80,7 @@ expect "1 --check valid source from a FIFO: exit" "${rc}" "0"
 # 2. --check on an ill-typed program from a FIFO still reports E4031.
 feed src.fifo 'm=main;f=main():i64{let x:bool=1;<0};'
 run_bounded out2 "${TKC}" --check src.fifo; rc=$?; reap
-if [ "${rc}" -eq 124 ]; then got="hang (${C210_TIMEOUT}s)"; else got="$(codes < out2)"; fi
+if [ "${rc}" -eq 142 ]; then got="hang (${TK_RUN_SECS} s hang guard)"; else got="$(codes < out2)"; fi
 expect "2 --check ill-typed source from a FIFO: codes" "${got}" "E4031 "
 
 # 3. a default build from a FIFO produces a program that runs.
@@ -96,7 +94,7 @@ printf 'm=main;f=main():i64{<0};\n' > a.tk
 run_bounded a.tkc.md sh -c '"$0" --companion a.tk 2>/dev/null' "${TKC}"
 feed comp.fifo "$(cat a.tkc.md)"
 run_bounded out4 "${TKC}" --verify-companion comp.fifo; rc=$?; reap
-if [ "${rc}" -eq 124 ]; then got="hang (${C210_TIMEOUT}s)"; else got="$(awk '{print $1; exit}' out4)"; fi
+if [ "${rc}" -eq 142 ]; then got="hang (${TK_RUN_SECS} s hang guard)"; else got="$(awk '{print $1; exit}' out4)"; fi
 expect "4 --verify-companion from a FIFO" "${got}" "MATCH:"
 
 # 5. regular files are unaffected: an empty source is still a parse-level
@@ -120,9 +118,7 @@ fifo_batch() {   # fifo_batch DIR N: N sequential FIFO verifies; prints fails
     done
     echo "${bad}"
 }
-C210_TIMEOUT_SAVED="${C210_TIMEOUT}"; C210_TIMEOUT="${C210_BATCH_TIMEOUT:-30}"
 for b in 1 2 3 4; do fifo_batch "b${b}" 20 > "bad${b}" & done; wait
-C210_TIMEOUT="${C210_TIMEOUT_SAVED}"
 bad=0; for b in 1 2 3 4; do bad=$((bad + $(cat "bad${b}" 2>/dev/null || echo 20))); done
 expect "6 80 FIFO reads under concurrency: failed or hung" "${bad}" "0"
 

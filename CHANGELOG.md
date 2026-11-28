@@ -472,6 +472,40 @@ programs only, never a recommendation, a `--fix` rule or a diagnostic `fix`.
   for a count to settle, or for a server log line after a request. They are
   not readiness waits and are unchanged. No C code changed.
 
+- **Conformance cases that wait for a program to exit, or for a count or a log line, wait for the event, not for a time**
+  (127.566). 28 scripts in `test/conform/` still turned host load into a
+  verdict. Ten read "still running after 2-20 s" as the result: a server
+  that had to fail to start was called started, or hung (C258, C275, C277,
+  C343, C363, C391, C392, C575, C592), and C502 read "running after 5 s" as
+  "the server started". They now wait for the exit with the new
+  `tk_wait_exit PID` in `test/conform_timing.sh`, under the
+  `TK_CONFORM_RUN_SECS` hang guard. A server that does start is stopped
+  there and fails by name with rc 142. No timer is needed to prove "at once":
+  these servers never return once serving, so an exit with the start-failure
+  line is the proof. Where a case needs a server that is serving (C392 case
+  3, C502, C575 case 2) it waits for the port to accept while the server
+  runs. C1861, C2061 and C545 read a server's log or count after the client
+  returned. They now wait for the line while the server runs. C545 settles
+  its count with a sentinel connection, which the listener counts after every
+  connection before it. C1861 and C2061 no longer check how many milliseconds
+  the answer took. The server's own report proves it: it sent fewer than all
+  64 MiB, or the client closed while the server held the connection. C081
+  waits until the worker count is reached and the server answers, not until
+  two readings 0.5 s apart agree, and its request no longer has a 10 s limit.
+  Fourteen scripts polled in other forms (C022, C036, C108, C210, C620,
+  C663, C670, C671, C673, C690, C692, C700, S002, S004). Their 10-60 s
+  "run bounded" loops are now the named hang guard. Readiness waits use
+  `tk_wait_until`, and worker counts use the new `tk_has_children`. The FIFO
+  writers in C670, C692 and C700 now wait for the reader instead of sleeping
+  for it. In C592, REL-04's "spawn fails at once" was a `dt < 1.0 s` check.
+  It is now an event: the child is `cat` on a stdin pipe the test holds open,
+  so it cannot exit while spawn runs. Three bounds stay, because nothing the
+  program reports can replace them, and each is named in its script. S002's
+  shutdown budget is a separation from the 10 s drain timeout, raised from
+  2 s to 8 s. C663 needs the product's stable-uptime wait. C700 depends on
+  tkc's own 10 s writer window. C081 also cannot prove that the fork loop has
+  finished. No C code under `src/` changed.
+
 - **`make fuzz-smoke` fails on an input that never returns, instead of hanging**
   (127.545). Each replayed input now has `FUZZ_REPLAY_TIMEOUT` seconds (default 25,
   `0` turns it off): the standalone driver arms an alarm per input and exits 70 with

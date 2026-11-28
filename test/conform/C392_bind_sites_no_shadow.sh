@@ -18,14 +18,15 @@
 #   1. A on *:P.  net.listen("127.0.0.1:P") is 0; after it, a connection to
 #      127.0.0.1:P reaches A; net.portavailable(P) is 0;
 #      router.serve(r;"127.0.0.1";P) returns $err
-#      (a child process -- if the bind succeeded it would serve forever,
-#      and is reported as "started")
+#      (a child process -- if the bind succeeded it would serve forever: it
+#      is waited for under the hang guard and reported as "started")
 #   2. A on 127.0.0.1:P.  The wildcard forms: net.listen("0.0.0.0:P") is 0
 #      and A keeps loopback; router.serve(r;"";P) returns $err
 #   3. P in TIME_WAIT on the server side (asserted: a plain bind without
 #      SO_REUSEADDR is EADDRINUSE and nothing listens, so the case cannot
 #      pass vacuously).  net.listen binds, net.portavailable is 1,
-#      router.serve starts
+#      router.serve starts (a connection to 127.0.0.1:P is accepted while
+#      it runs -- an event, not "still running after 1.5 s", 127.566)
 #   4. a toke program: router.serve(r;"127.0.0.1";P) beside a live *:P
 #      takes the $err arm (exit 7) instead of serving
 #
@@ -37,10 +38,11 @@
 # probes loopback only (tk_bind.h), so a listener on one non-loopback
 # address alone is not detected.
 #
-# Story: 135.33
+# Story: 135.33, 127.566
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+. "${REPO_ROOT}/test/conform_timing.sh"
 TKC="${TKC:-${REPO_ROOT}/tkc}"
 CC="${CC:-cc}"
 S="${C392_STDLIB:-${REPO_ROOT}/src/stdlib}"
@@ -115,23 +117,40 @@ static int reaches(int A, int port) {
     return ok;
 }
 
-/* router.serve in a child: "err" when it returned $err, "started" when it was
- * still serving after 1.5 s, "ok" when it returned without an error. */
-static const char *router_try(const char *host, int port) {
+/* router.serve in a child: "err" when it returned $err, "ok" when it returned
+ * without an error, "started" when it serves.  127.566: "started" was "still
+ * running after 1.5 s", which a loaded host also reached with a server about
+ * to fail.  Now it is an event: with probe set (nothing else listens on
+ * port), a connection to 127.0.0.1:port accepted while the child runs; the
+ * child never returns once serving.  Without probe (a live listener A holds
+ * the port, so a connection proves nothing) the child must EXIT: it is
+ * waited for under the hang guard (TK_CONFORM_RUN_SECS, default 120), and a
+ * child still running there is a server that started: "started (hang guard)". */
+static const char *router_try(const char *host, int port, int probe) {
     pid_t pid = fork();
     if (pid == 0) {
         TkRouter *r = router_new();
         TkRouterErr e = router_serve(r, host, (uint64_t)port);
         _exit(e.failed ? 10 : 11);
     }
-    for (int i = 0; i < 15; i++) {
+    const char *g = getenv("TK_CONFORM_RUN_SECS");
+    long guard = (g && atol(g) > 0) ? atol(g) : 120;
+    for (long i = 0; i < guard * 10; i++) {
         int st;
         if (waitpid(pid, &st, WNOHANG) == pid)
             return WIFEXITED(st) && WEXITSTATUS(st) == 10 ? "err" : "ok";
+        if (probe) {
+            int c = socket(AF_INET, SOCK_STREAM, 0);
+            struct sockaddr_in a = sin_of("127.0.0.1", port);
+            int up = connect(c, (struct sockaddr *)&a, sizeof a) == 0;
+            close(c);
+            if (up) { kill(pid, SIGKILL); waitpid(pid, NULL, 0); return "started"; }
+        }
         usleep(100000);
     }
     kill(pid, SIGKILL); waitpid(pid, NULL, 0);
-    return "started";
+    fprintf(stderr, "TIMEOUT: router.serve child still running after %ld s (TK_CONFORM_RUN_SECS hang guard; a hang, not load)\n", guard);
+    return probe ? "neither returned nor accepted (hang guard)" : "started (hang guard)";
 }
 
 int main(void) {
@@ -147,7 +166,7 @@ int main(void) {
     CHECK(reaches(A, P), "1b ... and 127.0.0.1:P still reaches A");
     if (fd > 0) close((int)fd);
     CHECK(net_portavailable((uint64_t)P) == 0, "1c net.portavailable(P) is false while *:P listens");
-    const char *rr = router_try("127.0.0.1", P);
+    const char *rr = router_try("127.0.0.1", P, 0);
     printf("      router.serve -> %s\n", rr);
     CHECK(!strcmp(rr, "err"), "1e router.serve(r;\"127.0.0.1\";P) beside a live *:P is $err");
     CHECK(reaches(A, P), "1f ... and 127.0.0.1:P still reaches A");
@@ -160,7 +179,7 @@ int main(void) {
     CHECK(fd == 0, "2a net.listen(\"0.0.0.0:P\") beside a live 127.0.0.1:P is 0");
     CHECK(reaches(A, P), "2b ... and 127.0.0.1:P still reaches A");
     if (fd > 0) close((int)fd);
-    rr = router_try("", P);
+    rr = router_try("", P, 0);
     printf("      router.serve -> %s\n", rr);
     CHECK(!strcmp(rr, "err"), "2d router.serve(r;\"\";P) beside a live 127.0.0.1:P is $err");
     CHECK(reaches(A, P), "2e ... and 127.0.0.1:P still reaches A");
@@ -196,7 +215,7 @@ int main(void) {
     CHECK(fd > 0, "3c net.listen(\"127.0.0.1:P\") over TIME_WAIT binds");
     if (fd > 0) close((int)fd);
     CHECK(net_portavailable((uint64_t)P) == 1, "3d net.portavailable(P) over TIME_WAIT is true");
-    rr = router_try("127.0.0.1", P);
+    rr = router_try("127.0.0.1", P, 1);
     printf("      router.serve -> %s\n", rr);
     CHECK(!strcmp(rr, "started"), "3f router.serve(r;\"127.0.0.1\";P) over TIME_WAIT starts");
 
@@ -208,7 +227,7 @@ if ! "${CC}" "${CF[@]}" -o t t.c \
         "${LINK[@]}" -lz -lm -lpthread > cc.log 2>&1; then
     echo "  FAIL: driver build: $(head -c 800 cc.log)"; FAIL=$((FAIL + 1))
 else
-    ./t > t.out 2>&1
+    TK_CONFORM_RUN_SECS="${TK_RUN_SECS}" ./t > t.out 2>&1
     rc=$?
     grep -a '^  PASS\|^  FAIL\|^      router' t.out
     PASS=$((PASS + $(grep -a -c '^  PASS' t.out)))
@@ -226,7 +245,7 @@ s=socket.socket(); s.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)
 s.bind(("0.0.0.0",0)); s.listen(8)
 pid=os.fork()
 if pid==0:
-    time.sleep(30); os._exit(0)
+    time.sleep(3600); os._exit(0)   # 127.566: was 30 s, which a slow build outlasted
 print(s.getsockname()[1], pid); sys.stdout.flush(); os._exit(0)
 ' 2>/dev/null)
 SRV="${A_PID:-}"
@@ -247,14 +266,15 @@ TOKE
     if ! TKC_STDLIB_DIR="${S}" "${TKC}" --allow-all --out rs_bin rs.tk > rs.build 2>&1; then
         echo "  FAIL: 4 rs.tk does not build"; sed 's/^/        /' rs.build | head -4; FAIL=$((FAIL + 1)); return
     fi
+    # 127.566: the exit is waited for under the hang guard, not 2 s: router.serve
+    # never returns once serving, so exit 7 is itself the proof it did not start.
     ./rs_bin > rs.out 2> rs.err &
-    local B=$! rc=0
-    for _ in $(seq 1 20); do kill -0 "${B}" 2>/dev/null || break; sleep 0.1; done
-    if kill -0 "${B}" 2>/dev/null; then
+    local B=$! rc
+    if ! tk_wait_exit "${B}"; then
         kill -9 "${B}" 2>/dev/null; wait "${B}" 2>/dev/null
-        echo "  FAIL: 4 toke router.serve(r;\"127.0.0.1\";P) beside a live *:P started serving"; FAIL=$((FAIL + 1)); return
+        echo "  FAIL: 4 toke router.serve(r;\"127.0.0.1\";P) beside a live *:P started serving (still running at the hang guard)"; FAIL=$((FAIL + 1)); return
     fi
-    wait "${B}" || rc=$?
+    rc="${TK_WAIT_RC}"
     if [ "${rc}" -eq 7 ]; then
         echo "  PASS: 4 toke router.serve(r;\"127.0.0.1\";P) beside a live *:P takes \$err (exit 7)"; PASS=$((PASS + 1))
     else

@@ -18,8 +18,20 @@
 # answers an HTTPS request.  TK_HTTP_WORKERS is set to a DIFFERENT value
 # (5) throughout, so a wrapper that fell back to http_serve_tls()'s sizing
 # would be seen: it would fork 5.  A count is not load-dependent: a slow
-# machine delays the forks, it does not change how many there are, and the
-# check waits until the count is stable before reading it.
+# machine delays the forks, it does not change how many there are.
+#
+# Counting (127.566).  The case waits until the server has WANT children
+# (an event, under the TK_CONFORM_RUN_SECS hang guard) and until GET /hi is
+# answered over TLS, then reads the count again: it must still be WANT.  A
+# correct server therefore passes however late its forks come.  What the
+# re-read cannot prove is that the fork loop has FINISHED: a wrapper that
+# fell back to 5 workers, read while its supervisor was still between fork
+# 3 and fork 4, would pass.  The supervisor forks all workers in one loop
+# before it serves, and reports nothing when it is done, so there is no
+# event to wait for; the re-read after a TLS round trip catches that
+# regression in practice, not by proof.  A supervisor diagnostic once all
+# workers are forked would make it an event (filed as a follow-up with
+# 127.566).
 #
 # THE FLAKE (127.220 item 3).  "workers=3: server never came up" was seen
 # under load and could not be diagnosed: the server's output went to
@@ -32,7 +44,7 @@
 # "never came up".  So the case now records the server's output, stops
 # waiting when the server exits, and says which of the two happened.
 #
-# Story: 127.192, 127.220 (item 3), 127.565
+# Story: 127.192, 127.220 (item 3), 127.565, 127.566
 
 set -uo pipefail
 
@@ -66,17 +78,10 @@ echo "--------------------------------------"
 # the server runs (tk_wait_until, TK_CONFORM_RUN_SECS hang guard) -- not for
 # 80 polls, which a server that started late under load outran.
 
-# Children of $1, once two readings 0.5 s apart agree.
-stable_children() {
-    local prev="x" cur
-    for _ in $(seq 1 20); do
-        cur="$(pgrep -P "$1" | wc -l | tr -d ' ')"
-        [ "${cur}" = "${prev}" ] && { echo "${cur}"; return; }
-        prev="${cur}"
-        sleep 0.5
-    done
-    echo "${cur}"
-}
+# says_hi PORT -- GET /hi over TLS answers "hi" (a tk_wait_until check; each
+# try carries its own 30 s limit, so a TLS handshake slow under load is not
+# cut short -- 127.566: one try with --max-time 10 answered empty at load 225)
+says_hi() { [ "$(curl -sk --max-time 30 "https://127.0.0.1:$1/hi" 2>/dev/null)" = hi ]; }
 
 if ! command -v openssl >/dev/null 2>&1; then
     echo "  NOT RUN: no openssl(1) on this host to make a test cert"
@@ -125,9 +130,14 @@ EOF
         sed 's/^/      /' "${WORK}/s${w}.run" | head -5
         FAIL=$((FAIL + 1))
     else
-        local n got
-        n="$(stable_children "${SRV}")"
-        got="$(curl -sk --max-time 10 "https://127.0.0.1:${port}/hi")"
+        # 127.566: the count is waited for (it reaches WANT while the server
+        # runs), then read again after a request has been answered -- not
+        # "two readings 0.5 s apart agree", which a loaded host could satisfy
+        # mid-fork.  See "Counting" above for what this does and does not prove.
+        local n got=""
+        tk_wait_until "${SRV}" tk_has_children "${SRV}" "${want}"
+        tk_wait_until "${SRV}" says_hi "${port}" && got=hi
+        n="$(tk_children "${SRV}")"
         if [ "${n}" = "${want}" ] && [ "${got}" = "hi" ]; then
             echo "  PASS: workers=${w}: ${n} worker process(es) (TK_HTTP_WORKERS=5 ignored), answers over TLS"
             PASS=$((PASS + 1))

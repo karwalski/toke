@@ -23,10 +23,11 @@
 # Negative control: C671_STDLIB=<a src/stdlib tree> builds the probe against
 # it (via TKC_STDLIB_DIR).  With main's tree cases 2, 3 and 5 fail.
 #
-# Story: 121.74
+# Story: 121.74, 127.566
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+. "${REPO_ROOT}/test/conform_timing.sh"
 TKC="${TKC:-${REPO_ROOT}/tkc}"
 S="${C671_STDLIB:-${REPO_ROOT}/src/stdlib}"
 PASS=0; FAIL=0
@@ -53,17 +54,10 @@ if ! TKC_STDLIB_DIR="${S}" "${TKC}" tl.tk --out tl >tl.cl 2>&1; then
     echo "  FAIL: compile tl.tk"; sed 's/^/      | /' tl.cl | head -5; exit 1
 fi
 
-run_bounded() {   # run_bounded SECS CMD...: CMD's status, 124 if killed
-    local secs="$1"; shift
-    "$@" >/dev/null 2>&1 & local p=$! t=0
-    while kill -0 "${p}" 2>/dev/null; do
-        if [ "${t}" -ge $((secs * 10)) ]; then
-            kill -9 "${p}" 2>/dev/null; wait "${p}" 2>/dev/null; return 124
-        fi
-        sleep 0.1; t=$((t + 1))
-    done
-    wait "${p}"
-}
+# run_bounded CMD...: CMD's status under the hang guard (tk_run,
+# TK_CONFORM_RUN_SECS; 127.566: was a 20 s counter loop that a loaded host
+# could reach), or 142 when the guard killed it.
+run_bounded() { tk_run "$@" >/dev/null 2>&1; }
 
 printf 'name = "x"\nn = 1\n' > good.toml
 ln -s good.toml link.toml
@@ -71,11 +65,11 @@ mkdir adir
 mkfifo empty.fifo
 for c in "1|good.toml|0" "2|link.toml|3" "3|adir|3" "4|nope.toml|3" "5|empty.fifo|0"; do
     IFS='|' read -r n p want <<<"${c}"
-    rc=0; run_bounded 20 ./tl --allow-read "${p}" || rc=$?
+    rc=0; run_bounded ./tl --allow-read "${p}" || rc=$?
     if [ "${rc}" = "${want}" ]; then
         pass "${n} ${p}: exit ${rc}"
     else
-        fail "${n} ${p}: exit ${rc}, want ${want} (124 = hung, killed at 20 s)"
+        fail "${n} ${p}: exit ${rc}, want ${want} (142 = hung: killed by the hang guard)"
     fi
 done
 

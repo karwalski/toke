@@ -48,12 +48,13 @@
 # with the structured `server_start_failed` line naming http.serveworkers,
 # stage "bind/fork".
 #
-# Story: 127.203, 127.231 (item 4), 135.24 (items 1 and 2)
+# Story: 127.203, 127.231 (item 4), 135.24 (items 1 and 2), 127.566
 
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+. "${REPO_ROOT}/test/conform_timing.sh"
 TKC="${TKC:-${REPO_ROOT}/tkc}"
 export TKC_STDLIB_DIR="${TKC_STDLIB_DIR:-${REPO_ROOT}/src/stdlib}"
 
@@ -109,13 +110,14 @@ if ! "${TKC}" --allow-all --out "$2" srv.tk > compile.log 2>&1; then
 fi
 }
 
-up() {   # up PID -> 0 once something answers GET /ok on PORT; 1 once PID exits
-    for _i in $(seq 1 100); do
-        kill -0 "$1" 2>/dev/null || return 1
-        curl -s -m 1 "http://127.0.0.1:${PORT}/ok" 2>/dev/null | grep -q '^ok$' && return 0
-        sleep 0.1
-    done
-    return 1
+# 127.566: every wait here is for an event, under the TK_CONFORM_RUN_SECS
+# hang guard (test/conform_timing.sh), never "N polls, then a verdict": the
+# port line, an answer, the worker count, B's exit.  A request is one curl
+# whose limit is the hang guard, not 1-2 s, which a loaded host can spend.
+REQ="${TK_RUN_SECS}"
+answers_ok() { curl -s -m 5 "http://127.0.0.1:${PORT}/ok" 2>/dev/null | grep -q '^ok$'; }
+up() {   # up PID -> 0 once something answers GET /ok on PORT; else not 0
+    tk_wait_until "$1" answers_ok
 }
 
 # 1. A: a real pool on a port the kernel chose, read back from A's log.
@@ -123,12 +125,7 @@ build_srv 0 srv_any
 ./srv_any > a.log 2>&1 &
 A_PID=$!
 PORT=""
-for _i in $(seq 1 100); do
-    PORT="$(sed -n 's/^DIAGNOSTIC: kind=server_listening port=\([0-9][0-9]*\)$/\1/p' a.log | head -1)"
-    [ -n "${PORT}" ] && break
-    kill -0 "${A_PID}" 2>/dev/null || break
-    sleep 0.1
-done
+tk_wait_until "${A_PID}" tk_listening a.log && PORT="$(tk_listening_port a.log)"
 if [ -z "${PORT}" ] || [ "${PORT}" = 8080 ] || ! up "${A_PID}"; then
     echo "  FAIL: server A on port 0 never reported a port it answers on (got '${PORT}')"
     sed 's/^/      /' a.log | head -4
@@ -136,25 +133,28 @@ if [ -z "${PORT}" ] || [ "${PORT}" = 8080 ] || ! up "${A_PID}"; then
     exit 1
 fi
 build_srv "${PORT}" srv_bin
-NW="$(pgrep -P "${A_PID}" 2>/dev/null | wc -l | tr -d ' ')"
+tk_wait_until "${A_PID}" tk_has_children "${A_PID}" 2
+NW="$(tk_children "${A_PID}")"
 OKS=0
 for _i in 1 2 3 4 5 6; do
-    curl -s -m 2 "http://127.0.0.1:${PORT}/ok" 2>/dev/null | grep -q '^ok$' && OKS=$((OKS + 1))
+    curl -s -m "${REQ}" "http://127.0.0.1:${PORT}/ok" 2>/dev/null | grep -q '^ok$' && OKS=$((OKS + 1))
 done
 expect "server A is a pool of >= 2 workers that answered 6 of 6 requests" \
     "$([ "${NW}" -ge 2 ] && echo pool || echo "${NW} workers") ${OKS}" "pool 6"
 
 # 2. B on the same port must not start.
+#    It must exit: waited for under the hang guard (tk_wait_exit), not 3 s.
+#    serveworkers never returns once serving, so the exit is itself the
+#    proof B did not start.
 ./srv_bin > b.log 2>&1 &
 B_PID=$!
-for _i in $(seq 1 30); do kill -0 "${B_PID}" 2>/dev/null || break; sleep 0.1; done
-if kill -0 "${B_PID}" 2>/dev/null; then
-    echo "  FAIL: server B is still running 3s after starting on a busy port"
+if ! tk_wait_exit "${B_PID}"; then
+    echo "  FAIL: server B is still running at the ${TK_RUN_SECS} s hang guard after starting on a busy port"
     echo "        (it bound the port: SO_REUSEPORT is back in bind_listen)"
     FAIL=$((FAIL + 1))
     stop "${B_PID}"
 else
-    rc=0; wait "${B_PID}" || rc=$?
+    rc="${TK_WAIT_RC}"
     expect "server B exits 3 (main's), says it could not bind, and prints the start-failure line" \
         "${rc} $(grep -a -c "could not bind to port ${PORT}" b.log) $(grep -a -c "^DIAGNOSTIC: kind=server_start_failed fn=\"http.serveworkers\" port=${PORT} stage=\"bind/fork\"$" b.log)" "3 1 1"
 fi
@@ -162,11 +162,11 @@ B_PID=""
 
 # 3. A still owns the port.
 expect "server A still answers after B's attempt" \
-    "$(curl -s -m 2 "http://127.0.0.1:${PORT}/ok" 2>/dev/null)" "ok"
+    "$(curl -s -m "${REQ}" "http://127.0.0.1:${PORT}/ok" 2>/dev/null)" "ok"
 
 # 4. SO_REUSEADDR kept: the port is reusable the moment A is gone.
 kill -TERM "${A_PID}" 2>/dev/null
-for _i in $(seq 1 100); do kill -0 "${A_PID}" 2>/dev/null || break; sleep 0.05; done
+tk_wait_exit "${A_PID}" || true
 stop "${A_PID}"; A_PID=""
 ./srv_bin > c.log 2>&1 &
 C_PID=$!
