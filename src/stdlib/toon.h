@@ -19,7 +19,7 @@
  *
  * Ownership (127.295): the strs toon_enc, toon_str (.ok), toon_from_json and
  * toon_to_json return are sealed strings (tk_strhdr.h) or the literals ""
- * and "[]": never free them.  A ToonArray's element raws (toon_arr) and its
+ * and "[]": never free them (toon_to_json also returns NULL, 127.546).  A ToonArray's element raws (toon_arr) and its
  * data block stay malloc'd and belong to the caller.
  *
  * Story: 6.3.2
@@ -33,7 +33,8 @@ typedef struct { Toon *data; uint64_t len; } ToonArray;
 typedef enum {
     TOON_ERR_PARSE   = 0,
     TOON_ERR_TYPE    = 1,
-    TOON_ERR_MISSING = 2
+    TOON_ERR_MISSING = 2,
+    TOON_ERR_TOOLARGE = 3   /* 127.546: toon_to_json_r's output bound */
 } ToonErrKind;
 
 typedef struct { ToonErrKind kind; const char *msg; } ToonErr;
@@ -56,6 +57,10 @@ ToonArrayResult toon_arr(Toon t, const char *key);
 
 /* Conversion */
 const char *toon_from_json(const char *json);
+/* 127.546: the JSON may be at most 1 MiB + 64 bytes per input byte, and
+ * never more than 256 MiB; past that toon_to_json_r returns TOON_ERR_TOOLARGE
+ * and no document, and toon_to_json returns NULL. */
+StrToonResult toon_to_json_r(const char *toon);
 const char *toon_to_json(const char *toon);
 
 #endif /* TK_STDLIB_TOON_H */

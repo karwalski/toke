@@ -617,7 +617,46 @@ static int is_json_number(const char *s, const char *e) {
 }
 
 /*
- * toon_to_json — convert TOON format back to JSON array of objects.
+ * 127.546: the output bound of toon_to_json.  Every schema field is written
+ * for every non-blank row, so the JSON is O(fields x rows) from an input of
+ * O(fields + rows): a 65,517-byte document (10,000 one-letter fields, 22,757
+ * one-byte rows) made 1.59 GB of JSON and 2.1 GB RSS.  The JSON may be at most
+ * TOON_JSON_FLOOR + TOON_JSON_RATIO x the input length, and never more than
+ * TOON_JSON_CEIL; past that the call returns TOON_ERR_TOOLARGE and no
+ * document, never a truncated one (a cut JSON text is a silent wrong answer).
+ *
+ * Why these numbers: every TOON document in the workspace (tests, docs,
+ * examples, fuzz seeds, and the TOON toon_from_json makes of every JSON array
+ * of objects in the workspace) converts at 2.15x or less.  A row of empty
+ * values costs one '|' per field in TOON and `"name":""` in JSON, so 64 lets
+ * a fully sparse table with field names up to ~58 bytes through.  The 1 MiB
+ * floor means no input whose JSON is under 1 MiB is ever refused, and the
+ * 256 MiB ceiling caps what any one call can make the process allocate.
+ * The 65,517-byte input above is now refused before the output buffer is
+ * allocated (its bound is 5.24 MB).
+ */
+#define TOON_JSON_RATIO 64u
+#define TOON_JSON_FLOOR ((size_t)1 << 20)   /* 1 MiB */
+#define TOON_JSON_CEIL  ((size_t)1 << 28)   /* 256 MiB */
+
+static const char TOON_JSON_TOOLARGE[] =
+    "toon.tojson: the JSON would exceed the output bound "
+    "(1 MiB + 64 bytes per input byte, at most 256 MiB)";
+
+/* The most bytes toon_to_json may return for an input of `inlen` bytes. */
+static size_t toon_json_bound(size_t inlen) {
+    if (inlen > (TOON_JSON_CEIL - TOON_JSON_FLOOR) / TOON_JSON_RATIO)
+        return TOON_JSON_CEIL;
+    return TOON_JSON_FLOOR + inlen * TOON_JSON_RATIO;
+}
+
+static StrToonResult toon_json_err(ToonErrKind kind, const char *msg) {
+    StrToonResult r; r.ok = NULL; r.is_err = 1; r.err = make_err(kind, msg);
+    return r;
+}
+
+/*
+ * toon_to_json_r — convert TOON format back to JSON array of objects.
  *
  * Input:  data[2]{id,name}:\n1|Alice\n2|Bob\n
  * Output: [{"id":1,"name":"Alice"},{"id":2,"name":"Bob"}]
@@ -625,14 +664,59 @@ static int is_json_number(const char *s, const char *e) {
  * Field names and string values are decoded from TOON and JSON-escaped
  * (121.40); a value is written bare only when it is a JSON number, true,
  * false or null.
+ *
+ * .ok is a sealed string, or the literal "[]" for a NULL input, a malformed
+ * schema header or an allocation failure (unchanged behaviour).  .is_err with
+ * TOON_ERR_TOOLARGE when the JSON would exceed toon_json_bound() (127.546).
  */
-const char *toon_to_json(const char *toon_str) {
-    if (!toon_str) return "[]";
+StrToonResult toon_to_json_r(const char *toon_str) {
+    StrToonResult res; res.ok = "[]"; res.is_err = 0; res.err = make_err(TOON_ERR_PARSE, NULL);
+    if (!toon_str) return res;
     const char *p = toon_str;
     char **fields = NULL;
     int nfields = 0, rowcount = 0;
 
-    if (!parse_schema(&p, &fields, &nfields, &rowcount)) return "[]";
+    if (!parse_schema(&p, &fields, &nfields, &rowcount)) return res;
+
+    const size_t limit = toon_json_bound(strlen(toon_str));
+
+    /* 127.546: each field name JSON-escaped once (it was re-escaped for every
+     * row), and the fixed part of a row measured: `{`, `}`, the commas, and
+     * `"name":` plus at least one value byte per field.  Rows x that is a
+     * lower bound on the output, checked before the output is allocated. */
+    char **ename = (char **)calloc((size_t)nfields, sizeof(char *));
+    size_t *elen = (size_t *)calloc((size_t)nfields, sizeof(size_t));
+    if (!ename || !elen) {
+        free(ename); free(elen); free_fields(fields, nfields);
+        return res;
+    }
+    size_t rowmin = 2 + (size_t)(nfields - 1);
+    for (int fi = 0; fi < nfields; fi++) {
+        TkStrBuf nb = TK_STRBUF_INIT;
+        strbuf_append_json(&nb, fields[fi]);
+        elen[fi] = nb.len;
+        ename[fi] = strbuf_take(&nb);
+        if (!ename[fi]) {
+            free_fields(ename, fi); free(elen); free_fields(fields, nfields);
+            return res;
+        }
+        rowmin += elen[fi] + 4;   /* "name": and one value byte */
+        if (rowmin > limit) break;
+    }
+    free_fields(fields, nfields);
+
+    size_t rows = 0;
+    for (const char *q = p; *q; ) {
+        const char *ls = q;
+        while (*q && *q != '\n') q++;
+        if (q > ls) rows++;
+        if (*q == '\n') q++;
+    }
+    /* 2 for the brackets; rows - 1 separating commas */
+    if (rows > 0 && (rowmin > limit || rows > (limit - 1) / (rowmin + 1))) {
+        free_fields(ename, nfields); free(elen);
+        return toon_json_err(TOON_ERR_TOOLARGE, TOON_JSON_TOOLARGE);
+    }
 
     /* 122.2: grew by ONE doubling when a value did not fit, so a field
      * name or value longer than the buffer still wrote past it. */
@@ -640,8 +724,8 @@ const char *toon_to_json(const char *toon_str) {
     TkStrBuf vb = TK_STRBUF_INIT;
     strbuf_putc(&ob, '[');
 
-    int row = 0;
-    while (*p) {
+    int row = 0, over = 0;
+    while (*p && !over) {
         const char *line_start = p;
         while (*p && *p != '\n') p++;
         if (p == line_start) { if (*p == '\n') p++; continue; }
@@ -668,7 +752,7 @@ const char *toon_to_json(const char *toon_str) {
                        (vlen == 4 && !strcmp(v, "null"));
 
             strbuf_putc(&ob, '"');
-            strbuf_append_json(&ob, fields[fi]);
+            strbuf_appendn(&ob, ename[fi], elen[fi]);
             strbuf_appendn(&ob, "\":", 2);
             if (bare) {
                 strbuf_appendn(&ob, v, vlen);
@@ -679,6 +763,9 @@ const char *toon_to_json(const char *toon_str) {
             }
 
             if (vp < p && *vp == '|') vp++;
+            /* 127.546: escaped values can still grow it (a control byte is
+             * six); stop as soon as `]` would not fit. */
+            if (ob.len >= limit) { over = 1; break; }
         }
 
         strbuf_putc(&ob, '}');
@@ -689,8 +776,21 @@ const char *toon_to_json(const char *toon_str) {
     strbuf_putc(&ob, ']');
     if (vb.oom) ob.oom = 1;
     strbuf_free(&vb);
+    free_fields(ename, nfields);
+    free(elen);
 
-    free_fields(fields, nfields);
+    if (over || ob.len > limit) {
+        strbuf_free(&ob);   /* discard the partial document */
+        return toon_json_err(TOON_ERR_TOOLARGE, TOON_JSON_TOOLARGE);
+    }
     char *out = toon_seal(&ob);
-    return out ? out : "[]";
+    if (out) res.ok = out;
+    return res;
+}
+
+/* toon_to_json — toon_to_json_r's document, or NULL when it is refused for
+ * exceeding the output bound (127.546). */
+const char *toon_to_json(const char *toon_str) {
+    StrToonResult r = toon_to_json_r(toon_str);
+    return r.is_err ? NULL : r.ok;
 }

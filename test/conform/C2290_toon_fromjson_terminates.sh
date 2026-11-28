@@ -61,8 +61,8 @@ i=toon:std.toon;
 f=main():i64{
   let c=mt file.read(os.getenv("C2290_IN")){$ok:s s;$err:e ""};
   let t=toon.fromjson(c);
-  let j=toon.tojson(t);
-  let r=toon.tojson(c);
+  let j=mt toon.tojson(t){$ok:s s;$err:e "E"};
+  let r=mt toon.tojson(c){$ok:s s;$err:e "E"};
   let d=mt toon.dec(c){$ok:v 1;$err:e 0};
   io.print("in=\(c.len) raw=\(r.len) dec=\(d)\n\(t)json=\(j)\n");
   <0
