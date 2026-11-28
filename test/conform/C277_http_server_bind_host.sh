@@ -36,7 +36,7 @@
 # NULL for every host (measured), cases 1-5 read "*" and case 8 starts a
 # server on all interfaces (killed after 3 s: 137) -- 2 passed, 7 failed.
 #
-# Story: 138.1, 127.565
+# Story: 138.1, 127.565, 127.566
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
@@ -133,13 +133,16 @@ serve "listen(\"127.0.0.1:0\";h)" listen - http 127.0.0.1
 serve "serveworkers(0;1), port only: all interfaces (the recorded default)" plain - http '*'
 serve "serveworkerson(\"0.0.0.0\";0;1): all interfaces" workerson 0.0.0.0 http '*'
 
-# 8. a host that is not an IPv4 literal or localhost is refused, not widened
+# 8. a host that is not an IPv4 literal or localhost is refused, not widened.
+#    127.566: the server must exit; it is waited for under the hang guard
+#    (tk_wait_exit), not for 3 s.  A server that started is stopped there
+#    and reads rc=142.  serveon never returns once serving, so the exit with
+#    the stage "host" line is itself the proof that nothing started.
 for h in example.com ::1; do
     ./srv_bin on "${h}" > bad.out 2> bad.err &
     SRV=$!
-    for _ in $(seq 1 30); do kill -0 "${SRV}" 2>/dev/null || break; sleep 0.1; done
-    if kill -0 "${SRV}" 2>/dev/null; then stop "${SRV}"; rc=137; else wait "${SRV}"; rc=$?; fi
-    SRV=""
+    tk_wait_exit "${SRV}" || stop "${SRV}"
+    rc="${TK_WAIT_RC}"; SRV=""
     got="${rc} $(grep -a '^r=' bad.out) $(grep -a -c '^DIAGNOSTIC: kind=server_start_failed fn="http.serveon" port=0 stage="host"$' bad.err) $(grep -a -c '^DIAGNOSTIC: kind=server_listening' bad.err)"
     if [ "${got}" = "1 r=-1 1 0" ]; then
         echo "  PASS: serveon(\"${h}\";0): stage host, exit 1, nothing bound"; PASS=$((PASS + 1))

@@ -44,12 +44,13 @@
 # loopback WebSocket server, completes a real handshake, and requires that the
 # payload arrive — the frame must still be sent when the handle is genuine.
 #
-# Story: 127.112
+# Story: 127.112, 127.566
 
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+. "${REPO_ROOT}/test/conform_timing.sh"
 # The repo's tkc is a symlink any concurrent `make` relinks (131.39), so a
 # caller may pin a resolved binary for the run.
 TKC="${TKC:-${REPO_ROOT}/tkc}"
@@ -296,21 +297,18 @@ PYEOF
     rm -f srv.port
     python3 wsserver.py srv.port "${SRV_T}" > srv.out 2>srv.err &
     SRVPID=$!
-    # stop_server: wait for the server to finish on its own, at most SRV_T
-    # seconds, then kill it.  Never an unbounded `wait`.
+    # stop_server: wait for the server to finish on its own (it exits once
+    # it has read the frame), under the hang guard (tk_wait_exit,
+    # TK_CONFORM_RUN_SECS), then kill it if it has not.  127.566: was its
+    # own 0.1 s counter loop.
     stop_server() {
-        local t=0
-        while kill -0 "${SRVPID}" 2>/dev/null && [ "${t}" -lt $((SRV_T * 10)) ]; do
-            sleep 0.1; t=$((t + 1))
-        done
+        tk_wait_exit "${SRVPID}" || true
         kill "${SRVPID}" 2>/dev/null; wait "${SRVPID}" 2>/dev/null
     }
+    # 127.566: wait for the port file while the server runs (tk_wait_until),
+    # not a counter loop
     PORT=""
-    t=0
-    while [ "${t}" -lt $((SRV_T * 10)) ] && kill -0 "${SRVPID}" 2>/dev/null; do
-        if [ -s srv.port ]; then PORT="$(head -1 srv.port)"; break; fi
-        sleep 0.1; t=$((t + 1))
-    done
+    tk_wait_until "${SRVPID}" tk_nonempty srv.port && PORT="$(head -1 srv.port)"
     if [ -z "${PORT}" ]; then
         echo "  FAIL: loopback WebSocket server did not start (no port file)"
         sed 's/^/      /' srv.err
@@ -329,7 +327,7 @@ f=main():i64{
         FAIL=$((FAIL + 1))
         kill "${SRVPID}" 2>/dev/null; wait "${SRVPID}" 2>/dev/null
     else
-        arm="$(./run.bin < /dev/null 2>&1)"; rc=$?
+        arm="$(tk_run ./run.bin < /dev/null 2>&1)"; rc=$?
         # An empty arm is the `$err:e <1` exit: ws.connect itself failed.
         [ -z "${arm}" ] && arm="(no output, exit ${rc}: ws.connect failed)"
         stop_server

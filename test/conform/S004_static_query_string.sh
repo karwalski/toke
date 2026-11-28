@@ -19,12 +19,13 @@
 # entry point: servedir, servepages, getstatic and getstaticmime.  A
 # fragment is never sent on the wire, but is stripped on the same principle.
 #
-# Story: 127.100
+# Story: 127.100, 127.566
 
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+. "${REPO_ROOT}/test/conform_timing.sh"
 # The ~/tk/toke/tkc symlink is relinked by any concurrent `make`; $TKC lets a
 # caller pin a resolved binary for the run (131.39).
 TKC="${TKC:-${REPO_ROOT}/tkc}"
@@ -100,12 +101,9 @@ fi
 
 ./srv_bin >server.log 2>&1 &
 SRV_PID=$!
-for _i in $(seq 1 100); do
-    PORT="$(sed -n 's/^DIAGNOSTIC: kind=server_listening port=\([0-9][0-9]*\)$/\1/p' server.log | head -1)"
-    [ -n "${PORT}" ] && break
-    kill -0 "${SRV_PID}" 2>/dev/null || break
-    sleep 0.1
-done
+# 127.566: wait for the port line, then the port, while the server runs
+# (tk_wait_until, TK_CONFORM_RUN_SECS hang guard) -- not 100 x 0.1 s each
+tk_wait_until "${SRV_PID}" tk_listening server.log && PORT="$(tk_listening_port server.log)"
 if [ -z "${PORT}" ]; then
     echo "  FAIL: the server never reported the port it bound"
     sed 's/^/      /' server.log | head -5
@@ -114,10 +112,7 @@ if [ -z "${PORT}" ]; then
 fi
 
 UP=0
-for _i in $(seq 1 100); do
-    if (exec 3<>"/dev/tcp/127.0.0.1/${PORT}") 2>/dev/null; then UP=1; break; fi
-    sleep 0.1
-done
+tk_wait_until "${SRV_PID}" tk_port_open "${PORT}" && UP=1
 if [ "${UP}" -ne 1 ]; then
     echo "  FAIL: server never accepted a connection on port ${PORT}"
     sed 's/^/      /' server.log
@@ -130,7 +125,7 @@ echo "  server up on 127.0.0.1:${PORT} (pid ${SRV_PID})"
 check() {
     local label="$1" upath="$2" want="$3"
     local out code body
-    out="$(curl -sS -m 10 -w '\n%{http_code}' "http://127.0.0.1:${PORT}${upath}" 2>/dev/null)"
+    out="$(curl -sS -m "${TK_RUN_SECS}" -w '\n%{http_code}' "http://127.0.0.1:${PORT}${upath}" 2>/dev/null)"   # the hang guard, not 10 s
     code="${out##*$'\n'}"
     body="${out%$'\n'*}"
     if [ "${code}" != "200" ]; then
@@ -189,7 +184,7 @@ case "${FRAG_RESP}" in
 esac
 
 # The query must not become a path traversal or a way to reach another file.
-TRAVERSE_CODE="$(curl -sS -m 10 -o /dev/null -w '%{http_code}' \
+TRAVERSE_CODE="$(curl -sS -m "${TK_RUN_SECS}" -o /dev/null -w '%{http_code}' \
     "http://127.0.0.1:${PORT}/static/css/nope.css?v=1" 2>/dev/null)"
 if [ "${TRAVERSE_CODE}" = "404" ]; then
     echo "  PASS: a missing file is still 404 with a query attached"

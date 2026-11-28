@@ -41,7 +41,7 @@
 # Negative control for 5-9: on main each red case exits 0 (or keeps
 # listening) with the grant withheld -- recorded in the 121.42 report.
 #
-# Story: 121.42, 127.565
+# Story: 121.42, 127.565, 127.566
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
@@ -103,20 +103,25 @@ control 4 tk_web_glue.c tk_http_serve_staticdir_w tk_http_serve_staticdir_w
 cd "${WORK}"
 freeport() { python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1]);s.close()'; }
 listening() { python3 -c 'import socket,sys;s=socket.socket();s.settimeout(1);sys.exit(0 if s.connect_ex(("127.0.0.1",int(sys.argv[1])))==0 else 1)' "$1"; }
-# run_bg <name> <cmd...>: start, wait up to 5 s for an exit; echo the exit
-# code, or "running" (the PID is in <name>.pid for stopbg)
+# run_bg NAME PORT CMD... -- start CMD (a server for PORT) and wait for
+# whichever comes first, its exit or PORT accepting while it runs; RC is the
+# exit code, or "running" (listening; the PID is in NAME.pid for stopbg).
+# 127.566: this was "no exit within 5 s" read as "the server started" -- a
+# classification by the clock, which a loaded host could reach with a server
+# about to exit 1.  Now both outcomes are events (tk_wait_until ...
+# tk_port_open, TK_CONFORM_RUN_SECS hang guard); a server neither exiting nor
+# listening at the guard reads "hung" and fails.
 run_bg() {
-    local out="$1"; shift
+    local out="$1" port="$2"; shift 2
     "$@" >"${out}.out" 2>"${out}.err" & local pid=$!
     echo "${pid}" >"${out}.pid"; echo "${pid}" >>"${PIDFILE}"
-    for _ in $(seq 1 50); do
-        if ! kill -0 "${pid}" 2>/dev/null; then wait "${pid}"; echo $?; return; fi
-        sleep 0.1
-    done
-    echo running
+    local w=0; tk_wait_until "${pid}" tk_port_open "${port}" 2>/dev/null || w=$?
+    case "${w}" in
+        0) RC=running ;;
+        1) RC="${TK_WAIT_RC}" ;;
+        *) RC=hung ;;
+    esac
 }
-stopbg() { local pid; pid="$(cat "$1.pid")"; kill "${pid}" 2>/dev/null; }
-
 RPORT="$(freeport)"; DPORT="$(freeport)"; SPORT="$(freeport)"
 mkdir -p site pages tmpl dl
 printf 'hello\n' >site/a.txt
@@ -176,30 +181,30 @@ capdenied() { [ "$1" = 1 ] && /usr/bin/grep -a -q "CAP001: capability '$2'" "$3"
 
 if [ "${built}" -eq 1 ]; then
     # 5 router.serve
-    rc="$(run_bg r1 ./trouter)"
+    run_bg r1 "${RPORT}" ./trouter; rc="${RC}"
     if capdenied "${rc}" net r1.err && ! listening "${RPORT}"; then
         pass "5a router.serve, no grant: exit 1, CAP001 net, no listener"
     else
         fail "5a router.serve, no grant: ${rc}, listening=$(listening "${RPORT}" && echo yes || echo no)"
         sed 's/^/      | /' r1.err | head -3
     fi
-    [ "${rc}" = running ] && stopbg r1
-    rc="$(run_bg r2 ./trouter --allow-net)"
+    [ "${rc}" = running ] || [ "${rc}" = hung ] && stopbg r1
+    run_bg r2 "${RPORT}" ./trouter --allow-net; rc="${RC}"
     if [ "${rc}" = running ] && listening "${RPORT}"; then
         pass "5b router.serve --allow-net: listening on ${RPORT}"
     else
         fail "5b router.serve --allow-net: ${rc}"; sed 's/^/      | /' r2.err | head -3
     fi
-    [ "${rc}" = running ] && stopbg r2
+    [ "${rc}" = running ] || [ "${rc}" = hung ] && stopbg r2
 
     # 6 dashboard.serve
-    rc="$(run_bg d1 ./tdash)"
+    run_bg d1 "${DPORT}" ./tdash; rc="${RC}"
     if capdenied "${rc}" net d1.err && ! listening "${DPORT}"; then
         pass "6 dashboard.serve, no grant: exit 1, CAP001 net, no listener"
     else
         fail "6 dashboard.serve, no grant: ${rc}"; sed 's/^/      | /' d1.err | head -3
     fi
-    [ "${rc}" = running ] && stopbg d1
+    [ "${rc}" = running ] || [ "${rc}" = hung ] && stopbg d1
 
     # 7 http.downloadfile, against a local python3 http.server
     python3 -m http.server --bind 127.0.0.1 --directory "${WORK}/dl" "${SPORT}" \

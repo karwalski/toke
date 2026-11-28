@@ -12,15 +12,27 @@
 #
 # With sigaction() and sa_flags = 0 the accept() returns EINTR at once and the
 # pool is gone in well under a tenth of a second.  This test asserts the
-# supervisor is reaped inside SHUTDOWN_BUDGET_S — comfortably under the drain
-# timeout, so it cannot pass by accident if the regression returns.
+# supervisor is reaped inside SHUTDOWN_BUDGET_S — under the drain timeout, so
+# it cannot pass by accident if the regression returns.
 #
-# Story: 127.69
+# Timing (127.566).  "At once" here IS a time, and the supervisor reports
+# nothing that tells a clean drain from a drain-timeout SIGKILL, so the
+# verdict keeps one bound: SHUTDOWN_BUDGET_S, a SEPARATION from the 10 s
+# HTTP_DRAIN_TIMEOUT_SECS (the regression measured 9.36-10.02 s; time()'s
+# whole seconds put its floor at 9 s), not a scheduling margin.  It was 2 s,
+# which a loaded host could spend on an ordinary shutdown; it is now 8 s.  A
+# drain-timeout diagnostic from the supervisor would make this an event
+# (filed as a follow-up with 127.566).  Every other wait is for an event
+# under the TK_CONFORM_RUN_SECS hang guard: the port line, the port
+# accepting, two workers forked, the supervisor's exit.
+#
+# Story: 127.69, 127.566
 
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+. "${REPO_ROOT}/test/conform_timing.sh"
 # The ~/tk/toke/tkc symlink is relinked by any concurrent `make`; $TKC lets a
 # caller pin a resolved binary for the run (131.39).
 TKC="${TKC:-${REPO_ROOT}/tkc}"
@@ -29,9 +41,9 @@ PASS=0
 FAIL=0
 
 # Budget in seconds.  HTTP_DRAIN_TIMEOUT_SECS is 10; the fixed path measures
-# 0.08-0.23 s.  2 s leaves room for a loaded machine without ever admitting
-# the SA_RESTART behaviour.
-SHUTDOWN_BUDGET_S=2.0
+# 0.08-0.23 s, the regression at least 9 s.  8 s separates the two with room
+# for a loaded machine (see "Timing" above).
+SHUTDOWN_BUDGET_S=8.0
 
 if [ ! -x "${TKC}" ]; then
     echo "FAIL: tkc binary not found at ${TKC} (run 'make' first)"
@@ -79,12 +91,7 @@ fi
 
 ./srv_bin >server.log 2>&1 &
 SRV_PID=$!
-for _i in $(seq 1 100); do
-    PORT="$(sed -n 's/^DIAGNOSTIC: kind=server_listening port=\([0-9][0-9]*\)$/\1/p' server.log | head -1)"
-    [ -n "${PORT}" ] && break
-    kill -0 "${SRV_PID}" 2>/dev/null || break
-    sleep 0.1
-done
+tk_wait_until "${SRV_PID}" tk_listening server.log && PORT="$(tk_listening_port server.log)"
 if [ -z "${PORT}" ]; then
     echo "  FAIL: the server never reported the port it bound"
     sed 's/^/      /' server.log | head -5
@@ -94,10 +101,7 @@ fi
 
 # Wait for the pool to come up and for the workers to settle into accept().
 UP=0
-for _i in $(seq 1 100); do
-    if (exec 3<>"/dev/tcp/127.0.0.1/${PORT}") 2>/dev/null; then UP=1; break; fi
-    sleep 0.1
-done
+tk_wait_until "${SRV_PID}" tk_port_open "${PORT}" && UP=1
 if [ "${UP}" -ne 1 ]; then
     echo "  FAIL: server never accepted a connection on port ${PORT}"
     sed 's/^/      /' server.log
@@ -105,7 +109,8 @@ if [ "${UP}" -ne 1 ]; then
     exit 1
 fi
 
-NWORKERS=$(pgrep -P "${SRV_PID}" 2>/dev/null | wc -l | tr -d ' ')
+tk_wait_until "${SRV_PID}" tk_has_children "${SRV_PID}" 2
+NWORKERS=$(tk_children "${SRV_PID}")
 if [ "${NWORKERS}" -lt 2 ]; then
     echo "  FAIL: expected a pre-fork pool, saw ${NWORKERS} worker(s)"
     echo "Results: 0 passed, 1 failed"
@@ -119,10 +124,7 @@ sleep 0.5
 
 T0=$(python3 -c 'import time;print(time.time())')
 kill -TERM "${SRV_PID}"
-for _i in $(seq 1 1500); do
-    kill -0 "${SRV_PID}" 2>/dev/null || break
-    sleep 0.01
-done
+tk_wait_exit "${SRV_PID}"   # an exit, under the hang guard; the budget is below
 T1=$(python3 -c 'import time;print(time.time())')
 ELAPSED=$(python3 -c "print('%.2f' % (${T1} - ${T0}))")
 

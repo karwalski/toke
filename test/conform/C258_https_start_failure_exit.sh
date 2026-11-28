@@ -25,7 +25,7 @@
 # Negative control: C258_STDLIB=<dir> builds against another stdlib tree; a
 # copy with main's tk_web_glue.c fails cases 1-3 (exit 0, no structured line).
 #
-# Story: 135.22; case 4 binds port 0 since 135.24 (item 2), 127.565
+# Story: 135.22; case 4 binds port 0 since 135.24 (item 2), 127.565, 127.566
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
@@ -39,18 +39,21 @@ SRV=""; HOLD=""
 # 121.54: freeze the supervisor before killing its workers (C391 de559637):
 # a running supervisor respawns a killed worker, and that orphan listens on.
 stop() { [ -n "$1" ] || return 0; kill -STOP "$1" 2>/dev/null; pkill -9 -P "$1" 2>/dev/null; kill -9 "$1" 2>/dev/null; wait "$1" 2>/dev/null; }
-# run_bounded NAME -- run ./NAME_bin, which must fail to start and exit at
-# once.  121.54: this was a plain foreground run, and the port holder slept
-# only 120 s: on a loaded host the compile outlasted the holder, the port came
+# run_bounded NAME -- run ./NAME_bin, which must fail to start and exit.
+# 121.54: this was a plain foreground run, and the port holder slept only
+# 120 s: on a loaded host the compile outlasted the holder, the port came
 # free, the server STARTED and the script waited on it forever (measured:
-# C275 hung 2 h 15 min under 6x `yes`).  A server still running after 20 s is
-# stopped and reads RC=137, which fails the case instead of hanging it.
+# C275 hung 2 h 15 min under 6x `yes`).  127.566: it then waited 20 s and
+# read "still running" as the verdict, which a slow host could also reach.
+# Now it waits for the exit under the hang guard (tk_wait_exit): a server
+# that started is stopped there and reads RC=142, failing the case by name.
+# "At once" needs no timer: these servers never return once serving, so an
+# exit with the start-failure line is the proof they did not start.
 run_bounded() {
     ./"$1"_bin > "$1.out" 2> "$1.err" &
     SRV=$!
-    for _ in $(seq 1 200); do kill -0 "${SRV}" 2>/dev/null || break; sleep 0.1; done
-    if kill -0 "${SRV}" 2>/dev/null; then stop "${SRV}"; RC=137; else wait "${SRV}"; RC=$?; fi
-    SRV=""
+    tk_wait_exit "${SRV}" || stop "${SRV}"
+    RC="${TK_WAIT_RC}"; SRV=""
 }
 cleanup() {
     [ -n "${SRV}" ] && { kill -STOP "${SRV}" 2>/dev/null; pkill -9 -P "${SRV}" 2>/dev/null; kill -9 "${SRV}" 2>/dev/null; }
