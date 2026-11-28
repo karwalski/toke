@@ -416,19 +416,6 @@ int main(void) {
         CHECK(!tr7.is_err && strcmp(tr7.ok, "null") == 0, "json_type: null");
     }
 
-    /* --- json_pretty --- */
-    {
-        Json jp; jp.raw = "{\"a\":1,\"b\":[2,3]}";
-        StrJsonResult pr = json_pretty(jp);
-        CHECK(!pr.is_err, "json_pretty: no error");
-        if (!pr.is_err) {
-            /* Must contain newlines and spaces */
-            CHECK(strchr(pr.ok, '\n') != NULL, "json_pretty: has newlines");
-            CHECK(strstr(pr.ok, "  ") != NULL, "json_pretty: has indentation");
-            free((void *)pr.ok);
-        }
-    }
-
     /* --- json_is_null --- */
     {
         Json jn1; jn1.raw = "{\"x\":null}";

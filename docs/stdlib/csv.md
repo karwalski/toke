@@ -35,7 +35,7 @@ Returned by functions that may encounter malformed input, and bound by the `$err
 |-------|------|---------|
 | msg | $str | Human-readable description of the refusal; it names the line where there is one. The wording is not an interface |
 | line | u64 | 1-based physical line where the refusal was detected, or 0 when none applies |
-| kind | $str | The stable token to branch on: `eof`, `opts`, `empty`, `bom`, `encoding`, `delimiter`, `quote`, `ragged`, `badarg` or `nomem` |
+| kind | $str | The stable token to branch on: `eof`, `opts`, `empty`, `bom`, `encoding`, `delimiter`, `quote`, `ragged`, `toolarge`, `badarg` or `nomem` |
 
 `eof` is not a refusal: it is how `csv.next` reports that the rows ran out. Every other kind is. `csv.lasterr()`, `csv.lasterrkind()` and `csv.lasterrline()` used to carry these three facts, because the error ABI once bound no payload; it now does, and all three were retired by 127.102a — read `e.msg`, `e.kind` and `e.line` instead.
 
@@ -172,6 +172,37 @@ i=csv:std.csv;
 f=serializedemo():$str{
   let rows=@(@("name";"score");@("Bob, Jr.";"87"));
   < csv.serialize(rows)
+};
+```
+
+### csv.readeropts(data: @(byte); o: $csvopts): $csvreader!$csverr
+
+Opens the strict reader: the options are checked, the bytes validated in the declared encoding, and a byte-order mark handled by policy, so a malformed export is refused with its line instead of read as content. Build the options with `csv.opts(delim; quote; encoding; bom; ragged; hasheader)`. `ragged` says what happens to a row whose field count differs from the first row's:
+
+| `ragged` | A short row | A long row |
+|---|---|---|
+| `"error"` (default) | refused, kind `ragged` | refused, kind `ragged` |
+| `"pad"` | lengthened with `""` fields to the first row's width | refused, kind `ragged` (fields are never discarded) |
+| `"report"` | returned as it stands, and recorded for `csv.raggedreport` | the same |
+
+**The `"pad"` bound** (127.578). Padding writes a field for every missing column of every short row, so its fields grow with width x rows while the input grows with width + rows: a 64 KiB input of a 10,000-column header and 22,768 rows of one value would be 227 million fields. Over a reader's life `"pad"` therefore adds at most **1 Mi (1,048,576) + 8 empty fields per byte of input**, and never more than **32 Mi (33,554,432)** whatever the input. The row that would pass the bound is refused with kind `toolarge` and its line, and the reader ends, as after every other refusal: `csv.next` returns the error, never a half-padded row, and the rows read before it were complete rows. Every CSV in the toke repositories pads under 0.01 fields per byte; a reader that pads fewer than 1 Mi fields is never refused.
+
+```toke
+m=example;
+i=csv:std.csv;
+i=str:std.str;
+
+f=padded(r:$csvreader):i64{
+  let hdr=csv.header(r);
+  <mt csv.next(r) {$ok:row row.fields.len;$err:e 0}
+};
+
+f=paddemo():i64{
+  let o=csv.opts(",";"\"";"utf-8";"strip";"pad";true);
+  <mt csv.readeropts(str.bytes("id,name,amount\n1,alice\n");o) {
+    $ok:r  padded(r);
+    $err:e 0
+  }
 };
 ```
 
