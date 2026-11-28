@@ -678,7 +678,7 @@ StrToonResult toon_to_json_r(const char *toon_str) {
 
     if (!parse_schema(&p, &fields, &nfields, &rowcount)) return res;
 
-    const size_t limit = toon_json_bound(strlen(toon_str));
+    const size_t limit = toon_json_bound(tk_strlen(toon_str));
 
     /* 127.546: each field name JSON-escaped once (it was re-escaped for every
      * row), and the fixed part of a row measured: `{`, `}`, the commas, and
