@@ -609,8 +609,9 @@ error union type. Its semantics are:
 ### 5.3 Match on Error Types
 
 STUB: Matching on error union variants (e.g., `mt result { $ok:v expr; $err:e expr }`)
-is planned but not yet formalized. The current type checker validates match
-exhaustiveness only for `bool` scrutinees.
+is planned but not yet formalized. The type checker validates exhaustiveness
+for `bool` scrutinees and, since 127.581, for sum scrutinees including the
+error sum bound by an `$err` arm (§8.2).
 
 ---
 
@@ -942,9 +943,24 @@ The `mt` keyword introduces a match expression. It is a reserved keyword (Sectio
 **Bool scrutinee:** Both `true` and `false` arms must be present.
 Missing either arm: `[errors.md E4010]`.
 
-STUB: Exhaustiveness checking for struct types, error union types, and
-integer ranges is not yet implemented. A future profile will formalize
-pattern coverage for all scrutinee types.
+**Sum scrutinee (127.581):** a match whose scrutinee is a value of a sum type
+must have an arm for every variant. Missing any: `[errors.md E4010]`, naming
+the missing variants, with no `fix`. The rule is the same for every sum whose
+variants the checker establishes -- declared in this module, in another user
+module, or in a std interface -- and it covers the error sum of a fallible
+call: in `mt f(..){$ok:v ..;$err:e mt e {..}}` the inner match must list every
+variant of `f`'s error sum, as must the flat form `mt f(..){$ok:v ..;$v1:m ..;..}`
+(127.231). The grammar has no wildcard arm. An `$err:e` arm that does not
+match on `e` covers the whole error side, and is how a program handles "any
+failure" without listing variants.
+
+A sum value the checker could not follow (a `mut.` copy, for instance) that
+reaches a match with a variant no arm names stops with `RT012` (runtime-abi.md
+§9); no arm is taken in its place. A well-typed program whose matches are
+judged by the rule above never reaches it.
+
+STUB: Exhaustiveness checking for record types, `$ok`/`$err` result matches
+beyond 127.249's both-sides rule, and integer ranges is not yet implemented.
 
 ---
 

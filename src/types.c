@@ -3556,6 +3556,107 @@ static Type *arm_bind_lookup(Ctx *cx, const char *nb, int nlen, const Node *use)
 }
 
 /*
+ * 127.581 -- the SUM a match scrutinee is known to hold, for the E4010
+ * variant-coverage judgement only, when its inferred type does not already
+ * name one.  A user `t=` sum reached the coverage check as a TY_STRUCT whose
+ * fields are its variants; the error sum of a fallible call never did: the
+ * `$err:e` binding is untyped (arm_bind_type answers only `$ok`), and a std
+ * sum named as a parameter type stays unknown (resolve_type, 127.385).  So
+ * `mt file.read(p){$ok:v v;$err:e mt e {$notfound:m m}}` passed --check,
+ * and at run time an unlisted variant took the last arm (llvm.c's tag chain
+ * made it the default) -- adding a variant to a std error sum silently
+ * misrouted every old match.  design.md: `mt` is exhaustive pattern
+ * matching on sum types AND error results.
+ *
+ * Answered, as the sum's TY_STRUCT (name + variant list), for an identifier
+ * that is
+ *   - the `$err`/`Err` binding of an enclosing match whose scrutinee is a
+ *     fallible call (or an immutable `let` of one) whose error type is a sum:
+ *     a std or user-module `alias.f(..)` (the .tki's "error" key, or the
+ *     spelling after '!' of a hand-written record), or any expression the
+ *     checker typed `T!$e` with `$e` a sum (a local function);
+ *   - a parameter, or an immutable `let`, annotated with an imported sum;
+ *   - an immutable `let` initialised from one of the above.
+ * NULL for anything else, which is left as before.  The binding's own type
+ * is not changed here -- only which variants its match must cover.
+ */
+static const char *import_module_path(Ctx *cx, const char *alias,
+                                      char *buf, size_t bufsz);
+static int reraise_err_shape(Ctx *cx, const char *nm);
+static const Node *fnval_binding(Ctx *cx, const Node *ident);
+static Type *cov_sum_by_name(Ctx *cx, const char *nm) {
+    if (!nm || !cx->env->names) return NULL;
+    if (nm[0] == '$') nm++;
+    if (!*nm || reraise_err_shape(cx, nm) != 2) return NULL;
+    return imported_sum_param_type(cx, nm);   /* NULL for a local sum */
+}
+static Type *cov_err_sum(Ctx *cx, const Node *scr, int depth);
+static Type *cov_scr_sum(Ctx *cx, const Node *scr, int depth) {
+    if (!scr || depth > 4 || scr->kind != NODE_IDENT || !cx->env->names) return NULL;
+    const Node *b = fnval_binding(cx, scr);
+    if (!b) return NULL;
+    if (b->kind == NODE_MATCH_ARM) {
+        if (b->child_count < 1 || !b->children[0]) return NULL;
+        char tag[16]; TOKSTR(tag, cx->src, b->children[0]);
+        if (strcmp(tag, "err") && strcmp(tag, "Err")) return NULL;
+        const Node *m = parent_of(cx->fn_node ? cx->fn_node : cx->root, b);
+        if (!m || m->kind != NODE_MATCH_STMT || m->child_count < 1) return NULL;
+        return cov_err_sum(cx, m->children[0], depth + 1);
+    }
+    const Node *tn = NULL, *init = NULL;
+    if (b->kind == NODE_PARAM) tn = b->child_count > 1 ? b->children[1] : NULL;
+    else if (b->kind == NODE_BIND_STMT) {
+        if (b->child_count > 2) tn = b->children[1];
+        else if (b->child_count == 2) init = b->children[1];
+    } else return NULL;
+    if (tn) {
+        if (tn->kind != NODE_TYPE_IDENT) return NULL;
+        char nb[128]; TOKSTR(nb, cx->src, tn);
+        return cov_sum_by_name(cx, nb);
+    }
+    return init ? cov_scr_sum(cx, init, depth + 1) : NULL;
+}
+static Type *cov_err_sum(Ctx *cx, const Node *scr, int depth) {
+    if (!scr || depth > 4) return NULL;
+    if (scr->kind == NODE_IDENT) {
+        const Node *b = fnval_binding(cx, scr);
+        if (!b || b->kind != NODE_BIND_STMT || b->child_count != 2) return NULL;
+        return cov_err_sum(cx, b->children[1], depth + 1);
+    }
+    const Type *rt = scr->rtype;
+    if (rt && rt->kind == TY_ERROR_TYPE && rt->name) {
+        const char *nm = rt->name[0] == '$' ? rt->name + 1 : rt->name;
+        if (reraise_err_shape(cx, nm) != 2) return NULL;
+        Type *it = cov_sum_by_name(cx, nm);
+        if (it) return it;
+        if (rt->field_count <= 0 || !rt->field_names) return NULL;
+        Type *st = mk_type(cx->env->arena, TY_STRUCT);
+        if (!st) return NULL;
+        st->name = rt->name;
+        st->field_count = rt->field_count;
+        st->field_names = rt->field_names;
+        st->field_types = rt->field_types;
+        return st;
+    }
+    if (scr->kind != NODE_CALL_EXPR || scr->child_count < 1 || !scr->children[0])
+        return NULL;
+    const Node *callee = scr->children[0];
+    if (callee->kind != NODE_FIELD_EXPR || callee->child_count < 2
+        || !callee->children[0] || callee->children[0]->kind != NODE_IDENT
+        || !callee->children[1] || alias_shadowed(cx, callee->children[0]))
+        return NULL;
+    char ab[128]; TOKSTR(ab, cx->src, callee->children[0]);
+    char mb[128]; TOKSTR(mb, cx->src, callee->children[1]);
+    char pb[256];
+    if (!import_module_path(cx, ab, pb, sizeof pb)) return NULL;
+    const ImportedFunc *f = imported_func_lookup(cx->env->names, ab, mb);
+    if (!f) return NULL;
+    if (f->errty) return cov_sum_by_name(cx, f->errty);
+    const char *bang = (f->ret && !f->abi_ret) ? strchr(f->ret, '!') : NULL;
+    return bang ? cov_sum_by_name(cx, bang + 1) : NULL;
+}
+
+/*
  * tk_name_bound_at (127.214) — 1 when `name`, used at `use`, is there bound
  * LEXICALLY inside `root`: a parameter of the function or of a closure around
  * it, a `let`/`mut` earlier in an enclosing block, the
@@ -9872,10 +9973,52 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
             if (!imported_product&&local_record_decl(cx,scr->name))
                 imported_product=1;
         }
-        if (!rec_scr&&!imported_product&&scr->kind==TY_STRUCT&&scr->field_count>0&&scr->field_names) {
+        /* 127.581: the sum a scrutinee whose type is not a sum is known to
+         * hold (cov_scr_sum) -- an `$err:e` binding of a fallible call whose
+         * error is a std, user-module or local sum, or a parameter annotated
+         * with an imported sum -- is judged here exactly as a user sum is. */
+        const Type *cov=scr;
+        if (!(scr->kind==TY_STRUCT&&scr->field_count>0&&scr->field_names)
+            &&arm_tag_count>0&&!has_result_arm) {
+            Type *cs=cov_scr_sum(cx,node->children[0],0);
+            if (cs&&cs->field_count>0&&cs->field_names) cov=cs;
+        }
+        /* 127.581: a FLAT result match -- `mt f(){$ok:v ..;$notfound:m ..}`,
+         * whose other arms name variants of the call's error sum (127.231)
+         * -- is judged over that sum too: the lowering's tag chain sent an
+         * unlisted variant to the last arm.  Only when every non-ok arm
+         * names one of the sum's variants (an `$err` arm, or a type-named
+         * arm, is not the flat form and is left as before). */
+        int cov_flat=0;
+        if (has_result_arm&&arm_tag_count>1) {
+            int okn=0,othern=0,errn=0;
+            for (int ai=0;ai<arm_tag_count;ai++) {
+                if (!strcmp(arm_tags[ai],"ok")||!strcmp(arm_tags[ai],"Ok")) okn++;
+                else if (!strcmp(arm_tags[ai],"err")||!strcmp(arm_tags[ai],"Err")) errn++;
+                else othern++;
+            }
+            Type *es=(okn==1&&errn==0&&othern>0)?cov_err_sum(cx,node->children[0],0):NULL;
+            if (es&&es->field_count>0&&es->field_names) {
+                int allv=1;
+                for (int ai=0;ai<arm_tag_count&&allv;ai++) {
+                    if (!strcmp(arm_tags[ai],"ok")||!strcmp(arm_tags[ai],"Ok")) continue;
+                    int hit=0;
+                    for (int vi=0;vi<es->field_count&&!hit;vi++) {
+                        const char *vn=es->field_names[vi];
+                        if (vn&&vn[0]=='$') vn++;
+                        if (vn&&!strcmp(vn,arm_tags[ai])) hit=1;
+                    }
+                    if (!hit) allv=0;
+                }
+                if (allv) { cov=es; cov_flat=1; }
+            }
+        }
+        if ((cov_flat||(!rec_scr&&!imported_product))&&cov->kind==TY_STRUCT&&cov->field_count>0&&cov->field_names) {
             char missing[512]; missing[0]='\0'; int miss_count=0;
-            for (int vi=0;vi<scr->field_count;vi++) {
-                const char *vn=scr->field_names[vi];
+            for (int vi=0;vi<cov->field_count;vi++) {
+                const char *vn=cov->field_names[vi];
+                if (!vn) continue;
+                if (vn[0]=='$') vn++;   /* a .tki spells its variants `$notfound` */
                 int found=0;
                 for (int ai=0;ai<arm_tag_count;ai++) {
                     if (strcmp(vn,arm_tags[ai])==0) { found=1; break; }
@@ -9893,9 +10036,12 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
                     char msg[768];
                     snprintf(msg,sizeof(msg),"non-exhaustive match: missing variant(s) %s",missing);
                     /* Non-exhaustive match is E4010 (errors.md), not E5001
-                     * (which is arena-escape only). */
-                    diag_emit(DIAG_ERROR,E4010,node->start,node->line,node->col,msg,"fix",
-                        "add the missing match arm(s)",(const char*)NULL);
+                     * (which is arena-escape only).  127.581: no `fix` --
+                     * errors.md gives E4010 none, and what each missing
+                     * arm's body should be is not decidable (AGENTS §6). */
+                    diag_emit(DIAG_ERROR,E4010,node->start,node->line,node->col,msg,
+                        "expected","an arm for every variant","got","missing",
+                        (const char*)NULL);
                 }
             }
         }

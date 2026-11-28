@@ -617,6 +617,19 @@ The last statement of a branch of an expression-`if` is that `if`'s value, so
 a match there is used too (story 127.252): `let a=if(c){ mt g() {$ok:v v} }el{ 5 };`
 is E4010. An `if` standing as a statement discards its branches' values.
 
+A match on a value of a sum type must have an arm for every variant -- a sum
+declared here, in another module, or in a std interface (story 127.581). That
+includes the error sum of a fallible call matched in its `$err` arm, which is
+where a std error sum gaining a variant used to misroute an old match to its
+last arm. The grammar has no wildcard arm: list each variant, or handle the
+error side with an `$err:e` arm that does not match on `e`.
+<!-- skip-check -->
+```text
+mt file.read(p) {$ok:v v;$err:e mt e {$notfound:m "none"}}
+```
+
+Triggers E4010 (non-exhaustive match: missing variant(s) 'permission', 'io', ...), with no `fix`.
+
 **Fix:** Add the missing match arm(s) to cover all cases.
 
 ---
