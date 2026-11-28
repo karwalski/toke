@@ -288,6 +288,22 @@ programs only, never a recommendation, a `--fix` rule or a diagnostic `fix`.
 
 ### Security fixes
 
+- **`csv` `opts.ragged` `"pad"` no longer turns a small file into hundreds of
+  millions of fields** (127.578). Padding writes a `""` field for every
+  missing column of every short row, so its fields grow with width x rows while
+  the input grows with width + rows: a 65,536-byte input (a 10,000-column
+  header, then 22,768 rows `x`) made 227,690,000 fields, 5.0 s of CPU and
+  950 MB max RSS; 1,000 columns x 31,768 rows made 779 MB. Over a reader's
+  life `"pad"` now adds at most 1 Mi + 8 empty fields per input byte, and never
+  more than 32 Mi; the row that would pass the bound is refused with `$csverr`
+  kind `toolarge` (a new kind; the type is unchanged) on its line and the
+  reader ends, as after every other refusal, so no row is handed out
+  half-padded. Both inputs are now refused in under 0.05 s of CPU at 16 MB
+  RSS. Every CSV measured in the workspace pads under 0.01 fields per byte, and
+  a reader that pads fewer than 1 Mi fields is never refused. Every empty field
+  `csv.next`/`csv.parse` return is now one shared sealed `""` rather than a copy
+  each (1,000 x 1,000 padded: 26 MB to 10 MB RSS, same rows). C2390 and C2391
+  test the error, the exact boundary and the 32 Mi ceiling.
 - **`toon.tojson` no longer turns a small document into gigabytes of JSON**
   (127.546). It writes every schema field for every row, so its output grows
   with fields x rows while its input grows with fields + rows: a 65,517-byte

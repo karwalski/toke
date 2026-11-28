@@ -680,6 +680,23 @@ none. `fault` XML-escapes its three fields, and the `wsse*` calls build
 WS-Security header fragments from their escaped arguments (a PasswordText
 `UsernameToken`, a `Timestamp`); they do no hashing or clock reads.
 
+### std.csv
+
+```text
+t=$csverr
+f=readeropts(data:@(byte);o:$csvopts):$csvreader!$csverr
+f=next(r:$csvreader):$csvrow!$csverr
+```
+
+`$csverr` is `{msg:$str; line:u64; kind:$str}`; `kind` is one of `eof`, `opts`,
+`empty`, `bom`, `encoding`, `delimiter`, `quote`, `ragged`, `toolarge`, `badarg`
+or `nomem`. Under `opts.ragged` `"pad"` a short row is lengthened with `""`
+fields to the first row's width, so the fields made grow with width x rows; over
+a reader's life padding adds at most 1 Mi + 8 empty fields per input byte, and
+never more than 32 Mi. The row that would pass the bound is refused with kind
+`toolarge`, never handed out half-padded, and the reader ends (127.578;
+`docs/stdlib/csv.md`).
+
 ## Generated from the interfaces
 
 Generated from `stdlib/*.tki`, so that every public type and every function whose types
@@ -792,11 +809,10 @@ f=sha256verify(a:$str;b:$str):bool
 
 Not listed: 2 further `"gen":"abi"` exports of `stdlib/crypto.tki`, whose types are ABI placeholders (only the arity is declared).
 
-### std.csv (generated)
+### std.csv: exports not listed above (generated)
 
 ```text
 t=$csvdialect
-t=$csverr
 t=$csvopts
 t=$csvreader
 t=$csvrow
@@ -806,12 +822,10 @@ f=close(a:$csvreader):void
 f=dialect(a:$csvreader):$csvdialect
 f=flush(a:$csvwriter):@(byte)
 f=header(a:$csvreader):@($str)!$csverr
-f=next(a:$csvreader):$csvrow!$csverr
 f=opts(a:$str;b:$str;c:$str;d:$str;e:$str;f:bool):$csvopts
 f=parse(a:@(byte)):@($csvrow)!$csverr
 f=raggedreport(a:$csvreader):@($str)
 f=reader(a:@(byte);b:u8):$csvreader
-f=readeropts(a:@(byte);b:$csvopts):$csvreader!$csverr
 f=serialize(a:@(@($str))):$str
 f=sniff(a:@(byte)):$csvdialect!$csverr
 f=writer(a:u8):$csvwriter
