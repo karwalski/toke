@@ -79,10 +79,6 @@ U64JsonResult json_len(Json j);
  * "null", "object", "array", "string", "number", or "bool". */
 StrJsonResult json_type(Json j);
 
-/* json_pretty — return a malloc'd string with 2-space-indented JSON.
- * Caller owns the returned string. */
-StrJsonResult json_pretty(Json j);
-
 /* json_is_null — return 1 if j[key] is null or the key is missing, 0 otherwise. */
 int json_is_null(Json j, const char *key);
 

@@ -787,6 +787,15 @@ Tests: `C1860`–`C1866`, `D605`–`D608` (`6055e9ca`, `c79119a7`, `e5678505`, `
 
 ### Fixed — standard library
 
+- **The C core's `json_pretty` is deleted** (127.580). It wrote into a fixed
+  buffer of 8 bytes per input byte + 64 and dropped every byte past it while
+  reporting success: `[` x 100 then `]` x 100 came back as 1,663 bytes that
+  stop before the first `]`. It was not reachable from toke (`std.json` exports
+  no `json.pretty`; `docs/stdlib/json.md`), and nothing but its unit test and
+  C1600 called it (none in ooke, the website, toke-test-programs or toke-mcp),
+  so it was removed rather than bounded. C API: `json_pretty` is gone from
+  `json.h`. C2394 keeps it gone; exporting `json.pretty` is a story of its own,
+  with an output bound and an error.
 - **`df.filter(d;col;op;val)` reads its `op` and `val` strings** (138.66). The
   glue passed `op`'s pointer to the C filter as its operator code and `val`'s
   pointer bits as the f64 threshold, so every documented call
