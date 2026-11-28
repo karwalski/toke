@@ -1736,6 +1736,38 @@ clang and is unaffected. Set `TKC_CC` to a clang executable, unset it, or
 rebuild `tkc`. No `fix`: the right path is not knowable from the diagnostic
 (121.28, audit-120 compiler-toolchain COM-04).
 
+### E9036
+
+**A construct the language specifies is not yet implemented by this compiler**
+
+| Field    | Value |
+|----------|-------|
+| Severity | error |
+| Stage    | codegen (emitted by type checking) |
+
+The program uses a construct that the specification defines and the parser
+reads, but that this compiler cannot yet type-check or compile. The program
+is not wrong; the compiler is behind the specification. tkc stops before
+inference, lowering or code generation, so such a program is never compiled
+into wrong code. Today it is emitted for the ADR-0017 structured-concurrency
+forms the parser gained in story 127.569, once per occurrence: the task
+expression `sc E` (`got` = `sc E`) and the task handle type `sc():T`
+(`got` = `sc():T`), in a `let` annotation or a typed-empty literal. The
+message names the story that implements the construct (127.570, the
+checker); when it lands, these forms get their own rules (E4082-E4085) and
+are no longer E9036. Until then a concurrent program uses `std.task`
+(semantics.md §7.1, status note). No `fix`: there is nothing to repair in
+the program. The code was added at the end of the E9xxx series rather than
+borrowing a type-checker code, because a type-checker code would report a
+valid program as ill-typed.
+
+<!-- skip-check -->
+```text
+m=test;
+f=w():i64{<1};
+f=main():i64{sc{let h=sc w();};<0};
+```
+
 ## Package Resolution (E9011--E9014, E9025, E9028--E9035, W9010, W9011)
 
 Emitted by `tkc pkg` (story 76.1.3b) and by a build whose source has a

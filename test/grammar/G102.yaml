@@ -1,0 +1,15 @@
+id: G102
+series: G
+description: "sc followed by '{' opens a block, with or without a space or a comment between (127.569, ADR-0017 D1)"
+input: |
+  m=test;
+  f=main():i64{
+    let n=mut.0;
+    sc{ n=n+1; };
+    sc {let a=2; n=n+a};
+    sc(* a block *){ n=n+3 };
+    <n
+  };
+expected_exit_code: 0
+expected_error_codes: []
+expected_absent_codes: ["E2002", "E2003", "E2004", "E2005", "E9036"]

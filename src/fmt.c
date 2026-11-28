@@ -440,6 +440,16 @@ static void fmt_type_expr(Buf *b, const Node *n, const char *src)
             fmt_type_expr(b, n->children[1], src);
         strbuf_putc(b, ')');
         break;
+    case NODE_SC_TYPE:
+        /* 127.569: the task handle type sc():T */
+        strbuf_append(b, "sc():");
+        if (n->child_count > 0)
+            fmt_type_expr(b, n->children[0], src);
+        if (n->child_count > 1) {            /* sc():T!E */
+            strbuf_putc(b, '!');
+            fmt_type_expr(b, n->children[1], src);
+        }
+        break;
     case NODE_FUNC_TYPE: {
         strbuf_putc(b, '(');
         /* Parameters: all children except last are param types, last is return */
@@ -510,6 +520,13 @@ static void fmt_expr_inner(Buf *b, const Node *n, const char *src)
     case NODE_SPAWN_EXPR:
         strbuf_append(b, "spawn ");
         if (n->child_count > 0) fmt_expr(b, n->children[0], src);
+        break;
+    case NODE_SC_TASK_EXPR:   /* 127.569: `sc E` */
+        strbuf_append(b, "sc ");
+        if (n->child_count > 0) fmt_expr(b, n->children[0], src);
+        break;
+    case NODE_SC_TYPE:        /* 127.569: `@(sc():T)` -- a type as a literal element */
+        fmt_type_expr(b, n, src);
         break;
     case NODE_BINARY_EXPR:
         if (n->child_count >= 2) {
@@ -1419,6 +1436,13 @@ static void pfmt_expr_inner(Buf *b, const Node *n, const char *src,
     case NODE_SPAWN_EXPR:
         strbuf_append(b, "spawn ");
         if (n->child_count > 0) pfmt_expr(b, n->children[0], src, opts, root);
+        break;
+    case NODE_SC_TASK_EXPR:   /* 127.569: `sc E` */
+        strbuf_append(b, "sc ");
+        if (n->child_count > 0) pfmt_expr(b, n->children[0], src, opts, root);
+        break;
+    case NODE_SC_TYPE:        /* 127.569 */
+        pfmt_type_expr(b, n, src);
         break;
     case NODE_BINARY_EXPR:
         if (n->child_count >= 2) {

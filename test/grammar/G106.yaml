@@ -1,0 +1,15 @@
+id: G106
+series: G
+description: "spawn is an ordinary identifier inside sc: spawn(..) calls a function named spawn, not the withdrawn form (127.569, ADR-0017 owner resolution 1)"
+input: |
+  m=test;
+  f=spawn(x:i64):i64{<x*2};
+  f=main():i64{
+    let spawn2=3;
+    let n=mut.0;
+    sc{ let x=spawn(spawn2)+1; n=x; };
+    <n
+  };
+expected_exit_code: 0
+expected_error_codes: []
+expected_absent_codes: ["E2002", "E2003", "E4081"]

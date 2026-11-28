@@ -141,6 +141,7 @@ source and `docs/reference/errors.md` by `python3 scripts/check_error_codes.py
 | E9033 | error | codegen | Circular package dependency | n/s |
 | E9034 | error | codegen | Two manifests give one package different sources | n/s |
 | E9035 | error | codegen | A package's modules could not be built | n/s |
+| E9036 | error | codegen | A construct the language specifies is not yet implemented by this compiler | n/s |
 
 **Legend:** `--` = no dedicated conformance test yet (code is exercised by compiler but not by a D/G-series test); `n/s` = not surveyed for this table — see `docs/reference/errors.md`.
 

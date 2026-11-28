@@ -30,7 +30,10 @@
  * 1.2 (76.1.6c): the TEXT (0x08) and AST (0x09) sections -- the parsed
  * program, which is what --from-tkir lowers.  Additive: a 1.1 reader skips
  * them as unknown sections. */
-#define TKIR_VERSION_MINOR  2
+/* 1.3 (127.569): AST node kinds NODE_SC_TASK_EXPR and NODE_SC_TYPE
+ * (ADR-0017), appended after NODE_SPAWN_EXPR, so every earlier kind keeps its
+ * number; a 1.2 reader refuses a file holding either ("unknown node kind"). */
+#define TKIR_VERSION_MINOR  3
 
 /* ── Section type IDs (matching binary-ir-design.md) ─────────────────── */
 

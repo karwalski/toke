@@ -1,0 +1,11 @@
+id: G109
+series: G
+description: "An sc block is a statement with no value: sc{..} as an expression is E2002 (127.569, ADR-0017 D2.4)"
+input: |
+  m=test;
+  f=main():i64{
+    let x=sc{ let a=1; };
+    <0
+  };
+expected_exit_code: 1
+expected_error_codes: ["E2002"]

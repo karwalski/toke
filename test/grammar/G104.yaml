@@ -1,0 +1,18 @@
+id: G104
+series: G
+description: "The handle type sc():T parses in a let annotation, including a fallible sc():T!E (127.569, ADR-0017 D4.1)"
+input: |
+  m=test;
+  t=$oops{code:i64};
+  f=w():i64{<1};
+  f=main():i64{
+    sc{
+      let h:sc():i64=sc w();
+      let s:sc():$str=sc w();
+      let e:sc():i64!$oops=sc w();
+    };
+    <0
+  };
+expected_exit_code: 1
+expected_error_codes: ["E9036"]
+expected_absent_codes: ["E2002", "E2003", "E2004", "E2005"]
