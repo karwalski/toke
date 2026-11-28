@@ -41,7 +41,7 @@
 # case 3 starts a server on 8080 (or fails to bind it) and case 4 never
 # reports a port.
 #
-# Story: 135.24 (items 1 and 2), 127.565
+# Story: 135.24 (items 1 and 2), 127.565, 127.566
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
@@ -71,18 +71,22 @@ expect() {
          FAIL=$((FAIL + 1)); fi
 }
 
-# run_bounded NAME -- run ./NAME_bin, which must fail to start and exit at
-# once.  121.54: this was a plain foreground run, and the port holder slept
-# only 120 s: on a loaded host the compile outlasted the holder, the port came
+# run_bounded NAME -- run ./NAME_bin, which must fail to start and exit.
+# 121.54: this was a plain foreground run, and the port holder slept only
+# 120 s: on a loaded host the compile outlasted the holder, the port came
 # free, the server STARTED and the script waited on it forever (measured:
-# C275 hung 2 h 15 min under 6x `yes`).  A server still running after 20 s is
-# stopped and reads RC=137, which fails the case instead of hanging it.
+# C275 hung 2 h 15 min under 6x `yes`).  127.566: it then waited 20 s (3 s
+# in case 3) and read "still running" as the verdict, which a slow host
+# could also reach.  Now it waits for the exit under the hang guard
+# (tk_wait_exit): a server that started is stopped there and reads RC=142,
+# failing the case by name.  "At once" needs no timer: serve/serveworkers
+# never return once serving, so an exit with the start-failure line is the
+# proof the server did not start.
 run_bounded() {
     ./"$1"_bin > "$1.out" 2> "$1.err" &
     SRV=$!
-    for _ in $(seq 1 200); do kill -0 "${SRV}" 2>/dev/null || break; sleep 0.1; done
-    if kill -0 "${SRV}" 2>/dev/null; then stop "${SRV}"; RC=137; else wait "${SRV}"; RC=$?; fi
-    SRV=""
+    tk_wait_exit "${SRV}" || stop "${SRV}"
+    RC="${TK_WAIT_RC}"; SRV=""
 }
 
 build() {   # build NAME CALL
@@ -138,14 +142,10 @@ fi
 stop "${HOLD}"; HOLD=""
 
 # 3. an out-of-range port is refused, not replaced by 8080.  If it were
-#    replaced, the server would either start (killed after 3s: rc 137) or
+#    replaced, the server would either start (stopped at the hang guard: rc 142) or
 #    fail to bind 8080 (stage bind/fork, port=8080) — both read differently.
 if build range "http.serveworkers(70000;1)"; then
-    ./range_bin > range.out 2> range.err &
-    SRV=$!
-    for _ in $(seq 1 30); do kill -0 "${SRV}" 2>/dev/null || break; sleep 0.1; done
-    if kill -0 "${SRV}" 2>/dev/null; then stop "${SRV}"; RC=137; else wait "${SRV}"; RC=$?; fi
-    SRV=""
+    run_bounded range
     expect "serveworkers(70000;1): stage port, exit 3 (main's), no server on 8080" \
         "$(result range http.serveworkers 70000 port)" "3 r=-1 1 1" range.err
 fi

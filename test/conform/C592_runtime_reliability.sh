@@ -11,11 +11,17 @@
 #           REL-03  stdin_write of 300 KB to `cat` before reading anything --
 #                   main: cat filled stdout and stopped reading; deadlock
 #           REL-03  stdout() while the child fills stderr -- main: hung
-#           REL-03  timeout(5 s) on a child that prints 300 KB then exits --
+#           REL-03  timeout(T) on a child that prints 300 KB then exits --
 #                   main: the child could not exit, so it was SIGKILLed
 #           REL-04  spawn when FD_CLOEXEC cannot be set on the error pipe
 #                   fails at once -- main: ignored the failure and spawn
-#                   blocked for the child's whole life (`sleep 2`: ~2 s)
+#                   blocked for the child's whole life
+#
+# No verdict here is read from a clock (127.566).  T and every watchdog are
+# the hang guard (TK_CONFORM_RUN_SECS, default 120).  REL-04's "at once" is
+# an event: the child is `cat` on a stdin pipe whose write end the test
+# holds, so it cannot exit while spawn runs -- spawn returning at all proves
+# it did not wait for the child (main's never returns; its watchdog fires).
 #   exec    REL-03  a toke program: process.exec("head -c 200000 big.txt")
 #                   prints 200000; process.exec("cat") returns -- main: both
 #                   hung (exec waited before reading, and kept stdin open)
@@ -31,10 +37,11 @@
 # process.c/process_glue.c/file.c/arena.c each fail their case.  Recorded in
 # the 121.29 report.
 #
-# Story: 121.29
+# Story: 121.29, 127.566
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+. "${REPO_ROOT}/test/conform_timing.sh"
 CC="${CC:-cc}"
 TKC="${TKC:-${REPO_ROOT}/tkc}"
 S="${C592_STDLIB:-${REPO_ROOT}/src/stdlib}"
@@ -51,7 +58,8 @@ export ASAN_OPTIONS="detect_leaks=0:abort_on_error=0"
 # dependency change silently breaks.  t_process.c #includes process.c itself
 # (to wrap fcntl), so it is left out of the process set.
 # 127.270: as cached objects built with case_run's flags.
-CF=(-std=c99 -D_GNU_SOURCE -g -O1 ${SAN} -iquote "${S}" -I"${S}" -I"${REPO_ROOT}/src")
+CF=(-std=c99 -D_GNU_SOURCE -g -O1 ${SAN} -iquote "${S}" -I"${S}" -I"${REPO_ROOT}/src"
+    -DTK_GUARD_SECS="${TK_RUN_SECS}")   # 127.566: the watchdogs are the hang guard
 LINKSET="$("${REPO_ROOT}/scripts/stdlib_link_set.sh" --tkc "${TKC}" --stdlib "${S}" --except process.c \
         --cc "${CC}" --objects process -- "${CF[@]}")" \
     || { echo "FAIL: stdlib link set: see stderr above"; exit 1; }
@@ -93,10 +101,12 @@ static const char *g_watch = "startup";
 static void on_alarm(int sig) {
     (void)sig;
     char b[256];
-    int n = snprintf(b, sizeof b, "BAD watchdog: stuck in \"%s\"\n", g_watch);
+    int n = snprintf(b, sizeof b, "BAD watchdog: stuck in \"%s\" (hang guard, TK_CONFORM_RUN_SECS: a hang, not load)\n", g_watch);
     write(1, b, (size_t)n);
     _exit(1);
 }
+/* 127.566: every watchdog is the hang guard (TK_CONFORM_RUN_SECS, default
+ * 120), never a load limit: a fired one says "a hang, not load". */
 static void watch(const char *what, unsigned secs) { g_watch = what; signal(SIGALRM, on_alarm); alarm(secs); }
 '
 
@@ -125,7 +135,6 @@ echo "#undef fcntl"
 echo "${WATCHDOG_C}"
 cat <<'C'
 #define CHECK(c, m) do { printf("%s %s\n", (c) ? "OK" : "BAD", m); fflush(stdout); } while (0)
-static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + t.tv_nsec / 1e9; }
 static ProcessHandle *sp(const char *sh) {
     const char *cmd[] = { "/bin/sh", "-c", sh, NULL };
     SpawnResult r = process_spawn(cmd);
@@ -133,7 +142,7 @@ static ProcessHandle *sp(const char *sh) {
 }
 int main(void) {
     ProcessHandle *h = sp("head -c 300000 /dev/zero; head -c 300000 /dev/zero >&2");
-    watch("wait() on a child printing 300 KB to stdout and stderr", 20);
+    watch("wait() on a child printing 300 KB to stdout and stderr", TK_GUARD_SECS);
     WaitResult w = process_wait(h);
     StdoutResult o = process_stdout(h);
     StrProcessResult e = process_stderr(h);
@@ -146,7 +155,7 @@ int main(void) {
 
     h = sp("cat");
     static char big[300000]; memset(big, 'x', sizeof big);
-    watch("stdin_write of 300 KB to cat before reading stdout", 20);
+    watch("stdin_write of 300 KB to cat before reading stdout", TK_GUARD_SECS);
     U64ProcessResult wr = process_stdin_write(h, big, sizeof big);
     close(h->stdin_fd); h->stdin_fd = -1;
     o = process_stdout(h);
@@ -156,7 +165,7 @@ int main(void) {
     process_wait(h); process_handle_free(h);
 
     h = sp("head -c 300000 /dev/zero >&2; echo done");
-    watch("stdout() while the child fills stderr", 20);
+    watch("stdout() while the child fills stderr", TK_GUARD_SECS);
     o = process_stdout(h);
     alarm(0);
     CHECK(!o.is_err && o.ok && strcmp(o.ok, "done\n") == 0, "REL-03: stdout() returns while the child fills stderr");
@@ -165,24 +174,34 @@ int main(void) {
     process_wait(h); process_handle_free(h);
 
     h = sp("head -c 300000 /dev/zero | tr '\\0' y; exit 3");
-    watch("timeout() on a child printing 300 KB", 20);
-    I32ProcessResult t = process_timeout(h, 5000);
+    /* 127.566: the timeout was 5 s, which a loaded host could spend on 300 KB
+     * and so kill a child that was about to exit.  On main the child could
+     * not exit at all (blocked on the full pipe), so any limit shows it: the
+     * limit is now the hang guard, and the watchdog sits past it. */
+    watch("timeout() on a child printing 300 KB", 2 * TK_GUARD_SECS);
+    I32ProcessResult t = process_timeout(h, (uint64_t)TK_GUARD_SECS * 1000);
     alarm(0);
-    CHECK(!t.is_err && t.ok == 3, "REL-03: timeout(5 s): the child exits on its own (code 3, not killed)");
+    CHECK(!t.is_err && t.ok == 3, "REL-03: timeout(hang guard): the child exits on its own (code 3, not killed)");
     o = process_stdout(h);
     CHECK(o.ok && strlen(o.ok) == 300000, "REL-03: its output was kept");
     process_handle_free(h);
 
     g_fail_setfd = 1;
-    const char *cmd[] = { "/bin/sleep", "2", NULL };
-    double t0 = now();
-    watch("spawn with FD_CLOEXEC failing", 10);
+    /* 127.566: "at once" was dt < 1.0 s against a `sleep 2` child.  Now the
+     * child is `cat`, which exits only at EOF on its stdin -- and the write
+     * end of that pipe is ours, so it cannot exit while spawn runs.  main's
+     * spawn waited for the child's whole life (the unset error pipe stayed
+     * open in it): it never returns here and the watchdog fires.  So spawn
+     * RETURNING at all is the proof it did not wait for the child; the
+     * watchdog is only the hang guard.  (On a fault the watchdog's _exit
+     * closes our end, and cat exits.) */
+    const char *cmd[] = { "/bin/cat", NULL };
+    watch("spawn with FD_CLOEXEC failing (main: waited for the child's whole life)", TK_GUARD_SECS);
     SpawnResult sr = process_spawn(cmd);
     alarm(0);
-    double dt = now() - t0;
     g_fail_setfd = 0;
-    CHECK(sr.is_err && dt < 1.0, "REL-04: spawn fails at once when FD_CLOEXEC cannot be set");
-    if (!sr.is_err) { printf("    (spawn returned a handle after %.2f s)\n", dt); process_wait(sr.ok); process_handle_free(sr.ok); }
+    CHECK(sr.is_err, "REL-04: spawn fails at once when FD_CLOEXEC cannot be set (it returned while a child could not have exited)");
+    if (!sr.is_err) { close(sr.ok->stdin_fd); sr.ok->stdin_fd = -1; process_wait(sr.ok); process_handle_free(sr.ok); }
     return 0;
 }
 C
@@ -206,15 +225,14 @@ f=main():i64{
 EOF
     head -c 200000 /dev/zero | tr '\0' y > "${WORK}/big.txt"
     if (cd "${WORK}" && TKC_STDLIB_DIR="${S}" "${TKC}" p.tk --out p > p.cl 2>&1); then
+        # 127.566: waited for under the hang guard (tk_wait_exit), not 20 s
         ( cd "${WORK}" && ./p --allow-run > p.out 2>&1 ) & ppid=$!
-        for _ in $(seq 1 200); do kill -0 "${ppid}" 2>/dev/null || break; sleep 0.1; done
-        if kill -0 "${ppid}" 2>/dev/null; then
+        if ! tk_wait_exit "${ppid}"; then
             pkids="$(pgrep -P "${ppid}" 2>/dev/null)"
             for k in ${pkids}; do gk="$(pgrep -P "${k}" 2>/dev/null)"; kill ${gk} "${k}" 2>/dev/null; done
             kill "${ppid}" 2>/dev/null; wait "${ppid}" 2>/dev/null
-            fail "exec: process.exec hung (20 s) -- $(head -c 100 "${WORK}/p.out")"
+            fail "exec: process.exec hung (${TK_RUN_SECS} s hang guard) -- $(head -c 100 "${WORK}/p.out")"
         else
-            wait "${ppid}"
             if [ "$(sed -n 1p "${WORK}/p.out")" = 200000 ] && [ "$(sed -n 2p "${WORK}/p.out")" = "cat:" ]; then
                 pass "exec: process.exec returns 200000 bytes, and \"cat\" sees EOF on stdin"
             else
@@ -252,7 +270,7 @@ static void *lister(void *a) {
     return NULL;
 }
 int main(void) {
-    watch("8 threads listing", 60);
+    watch("8 threads listing", TK_GUARD_SECS);
     pthread_t t[8];
     for (int i = 0; i < 8; i++) pthread_create(&t[i], NULL, lister, NULL);
     for (int i = 0; i < 8; i++) pthread_join(t[i], NULL);
