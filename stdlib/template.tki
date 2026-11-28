@@ -39,9 +39,13 @@
         {
           "name": "pos",
           "type": "u64"
+        },
+        {
+          "name": "kind",
+          "type": "str"
         }
       ],
-      "note": "Template error with human-readable message and byte offset in source."
+      "note": "Template error with human-readable message, byte offset in source, and kind, the stable token to branch on: compile, file or toolarge (127.579)."
     },
     {
       "kind": "func",
@@ -60,7 +64,7 @@
         "$tmplvars"
       ],
       "return": "$str!$tmplerr",
-      "note": "Render template t with variable bindings vars. Substitutes each {{name}} with the corresponding value from vars, escaped for the HTML context of its slot (text, attribute, URL, JS, CSS -- 121.37); {{name|raw}} is verbatim. Returns $tmplerr if the template cannot be compiled."
+      "note": "Render template t with variable bindings vars. Substitutes each {{name}} with the corresponding value from vars, escaped for the HTML context of its slot (text, attribute, URL, JS, CSS -- 121.37); {{name|raw}} is verbatim. Returns $tmplerr if the template cannot be compiled (kind compile), or, never a truncated result, if the output would exceed 1 MiB + 64 bytes per input byte (template, partials, vars) or 256 MiB, or the render would take as many steps (kind toolarge, 127.579)."
     },
     {
       "kind": "func",
@@ -99,7 +103,7 @@
         "$tmplvars"
       ],
       "return": "$str!$tmplerr",
-      "note": "Load a template from file at path, compile it, and render with vars, escaping as tpl.render does (121.37). Returns $tmplerr if the file cannot be read or contains invalid slots."
+      "note": "Load a template from file at path, compile it, and render with vars, escaping as tpl.render does (121.37). Returns $tmplerr if the file cannot be read or contains invalid slots (kind file), or past tpl.render's output bound (kind toolarge, 127.579)."
     },
     {
       "kind": "func",

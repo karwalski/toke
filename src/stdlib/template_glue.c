@@ -23,13 +23,29 @@
  * tpl_slot, which on 0 also stores a tmplerr record {msg; …} — the other
  * fields 0 — and on anything else clears the slot, so the wrapper is a slot
  * wrapper (llvm.c derives them from the .tki). */
-static int64_t tpl_slot(int64_t v, const char *msg) {
+/* 127.579: the record is {msg; pos; kind} (stdlib/template.tki): kind is the
+ * stable token to branch on -- "compile", "file" or "toolarge".  Every msg
+ * and kind here is a string literal, so the box never dangles. */
+static int64_t tpl_slot_k(int64_t v, const char *msg, const char *kind) {
     if (v) { tk_current_error = 0; return v; }
-    int64_t *box = (int64_t *)tk_err_box(2 * (int64_t)sizeof(int64_t));
+    int64_t *box = (int64_t *)tk_err_box(3 * (int64_t)sizeof(int64_t));
     box[0] = (int64_t)(intptr_t)msg;
+    box[1] = 0;
+    box[2] = (int64_t)(intptr_t)kind;
     tk_current_error = (int64_t)(intptr_t)box;
     return 0;
 }
+static int64_t tpl_slot(int64_t v, const char *msg) {
+    return tpl_slot_k(v, msg, "compile");
+}
+
+/* 127.579: a render past its bound (template.h, TkTmplStatus). */
+static const char tk_template_toolarge[] =
+    "tpl.render: the output would exceed the render bound "
+    "(1 MiB + 64 bytes per input byte, at most 256 MiB)";
+static const char tk_template_file_toolarge[] =
+    "tpl.renderfile: the output would exceed the render bound "
+    "(1 MiB + 64 bytes per input byte, at most 256 MiB)";
 
 /*
  * tk_template_render_w — compile the template source string (tpl) and
@@ -73,7 +89,8 @@ static TkTmplVar *unpack_tmplvars(int64_t data, uint64_t *nout) {
 
 /* render `source` with the map `map` (both already unpacked from records) */
 static const char *template_render_src(const char *source, TkTmplVar *vars,
-                                       uint64_t nvar) {
+                                       uint64_t nvar, TkTmplStatus *st) {
+    *st = TMPL_ST_FAILED;
     if (!source) return NULL;
     TkTmpl *t = tmpl_compile(source);
     if (!t) return NULL;
@@ -84,7 +101,7 @@ static const char *template_render_src(const char *source, TkTmplVar *vars,
      * tmpl_renderhtml (escape ON): only interpolated *values* are HTML-escaped;
      * the template's own literal markup is preserved. Raw output must be an
      * explicit opt-in (follow-up: a `|raw` helper / tpl.renderraw). */
-    const char *result = tmpl_renderhtml(t, vars, nvar);
+    const char *result = tmpl_renderhtml_st(t, vars, nvar, st);
     tmpl_free(t);
     return result;
 }
@@ -97,9 +114,12 @@ int64_t tk_template_render_w(int64_t tpl, int64_t data) {
     if (!tpl) return tpl_slot(0, tk_template_render_fail);
     uint64_t nvar = 0;
     TkTmplVar *vars = unpack_tmplvars(data, &nvar);
+    TkTmplStatus st;
     const char *r = template_render_src(((const TkTmplRec *)(intptr_t)tpl)->src,
-                                        vars, nvar);
+                                        vars, nvar, &st);
     free(vars);
+    if (!r && st == TMPL_ST_TOOLARGE)
+        return tpl_slot_k(0, tk_template_toolarge, "toolarge");
     return tpl_slot((int64_t)(intptr_t)r, tk_template_render_fail);
 }
 
@@ -116,12 +136,15 @@ int64_t tk_template_vars_w(int64_t map) {
 static const char tk_template_renderfile_fail[] =
     "tpl.renderfile: the template file could not be read or rendered";
 int64_t tk_template_renderfile_w(int64_t path, int64_t data) {
-    if (!path) return tpl_slot(0, tk_template_renderfile_fail);
+    if (!path) return tpl_slot_k(0, tk_template_renderfile_fail, "file");
     uint64_t nvar = 0;
     TkTmplVar *vars = unpack_tmplvars(data, &nvar);
-    const char *res = tmpl_renderfile((const char *)(intptr_t)path, vars, nvar);
+    TkTmplStatus st;
+    const char *res = tmpl_renderfile_st((const char *)(intptr_t)path, vars, nvar, &st);
     free(vars);
-    return tpl_slot((int64_t)(intptr_t)res, tk_template_renderfile_fail);
+    if (!res && st == TMPL_ST_TOOLARGE)
+        return tpl_slot_k(0, tk_template_file_toolarge, "toolarge");
+    return tpl_slot_k((int64_t)(intptr_t)res, tk_template_renderfile_fail, "file");
 }
 
 /* tpl.compile(str) -> $tmpl!$tmplerr -- 135.30: a TkTmplRec {id; src}

@@ -54,6 +54,19 @@ typedef struct {
  * Caller must free with tmpl_free(). */
 TkTmpl     *tmpl_compile(const char *source);
 
+/* 127.579: why a render returned NULL.  A render's output may be at most
+ * 1 MiB + 64 bytes per byte of input (the template, the registered partials,
+ * and every var's key and value), and never more than 256 MiB; its steps
+ * (nodes rendered and {{#each}} items visited) are held to the same number.
+ * Past either every render function returns NULL -- never a truncated
+ * result -- and the _st forms say TMPL_ST_TOOLARGE. */
+typedef enum {
+    TMPL_ST_OK       = 0,
+    TMPL_ST_FAILED   = 1,   /* missing/uncompilable template, unreadable
+                             * file, render depth, allocation failure */
+    TMPL_ST_TOOLARGE = 2    /* past the bound above */
+} TkTmplStatus;
+
 /* tmpl_free — release all resources owned by a compiled template. */
 void        tmpl_free(TkTmpl *t);
 
@@ -72,6 +85,9 @@ const char *tmpl_render(TkTmpl *t, const TkTmplVar *vars, uint64_t nvar);
  * Returns a sealed string (127.295, runtime-abi §3.1): a toke string, which a
  * C caller reads but must never free, write or realloc (free() aborts). */
 const char *tmpl_renderhtml(TkTmpl *t, const TkTmplVar *vars, uint64_t nvar);
+/* tmpl_renderhtml, and *st (when not NULL) says why a NULL came back. */
+const char *tmpl_renderhtml_st(TkTmpl *t, const TkTmplVar *vars, uint64_t nvar,
+                               TkTmplStatus *st);
 
 /* tmpl_escape — HTML-escape a string:
  *   & -> &amp;   < -> &lt;   > -> &gt;   " -> &quot;   ' -> &#39;
@@ -109,6 +125,9 @@ const char *tmpl_html(const char *tag,
  * Returns NULL if the file cannot be read or compilation/rendering fails. */
 const char *tmpl_renderfile(const char *path, const TkTmplVar *vars,
                             uint64_t nvar);
+/* tmpl_renderfile, and *st (when not NULL) says why a NULL came back. */
+const char *tmpl_renderfile_st(const char *path, const TkTmplVar *vars,
+                               uint64_t nvar, TkTmplStatus *st);
 
 /* -----------------------------------------------------------------------
  * Partials — Story 33.1.2

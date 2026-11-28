@@ -62,6 +62,7 @@ struct Node {
 struct TkTmpl {
     Node     *nodes;
     uint64_t  nnode;
+    size_t    srclen;      /* 127.579: the source's length, for the bound */
 };
 
 /* -----------------------------------------------------------------------
@@ -531,6 +532,7 @@ TkTmpl *tmpl_compile(const char *source)
 
     t->nodes = nodes;
     t->nnode = nnode;
+    t->srclen = tk_strlen(source);
     return t;
 }
 
@@ -789,10 +791,24 @@ typedef struct {
     int        endlen;       /* RAWTEXT: bytes of "</name" matched */
 } HtmlCtx;
 
+/* 127.579: one parsed {{#each}} list.  The list is the value of a var, so
+ * its text is the same for the whole render: it is parsed once (keyed by the
+ * value's pointer) and reused, where every outer item used to re-parse it. */
+typedef struct {
+    const char *json;
+    char      **items;
+    uint64_t    nitems;
+} EachList;
+
 typedef struct {
     Buf     b;
     HtmlCtx ctx;
     int     escape;          /* 0: tmpl_render, values verbatim, no tracking */
+    size_t  limit;           /* 127.579: tmpl_bound() of the render's input */
+    size_t  steps;           /* 127.579: nodes rendered + each items visited */
+    int     over;            /* 127.579: 1 once output or steps passed limit */
+    EachList *lists;         /* 127.579: the {{#each}} lists parsed so far  */
+    size_t    nlists, caplists;
 } Out;
 
 static int hc_space(int c) {
@@ -1190,8 +1206,21 @@ static void ctx_escape(Buf *b, const HtmlCtx *h, const char *v) {
     }
 }
 
+/* 127.579: the output is checked as it is written, so a render that would
+ * pass the bound stops within one value of it and its output is discarded. */
+static int out_full(Out *o)
+{
+    if (o->b.len <= o->limit) return 0;
+    o->over = 1;
+    return 1;
+}
+
 static int out_literal(Out *o, const char *s, size_t n)
 {
+    if (n > o->limit - (o->b.len < o->limit ? o->b.len : o->limit)) {
+        o->over = 1;   /* would not fit: do not even copy it */
+        return 0;
+    }
     strbuf_appendn(&o->b, s, n);
     if (o->escape) hc_feed(&o->ctx, s, n);
     return !o->b.oom;
@@ -1205,7 +1234,7 @@ static int out_value(Out *o, const char *v, int raw)
     size_t before = o->b.len;
     if (!o->escape || raw) strbuf_append(&o->b, v);
     else ctx_escape(&o->b, &o->ctx, v);
-    if (o->b.oom) return 0;
+    if (o->b.oom || out_full(o)) return 0;
     if (o->escape) hc_feed(&o->ctx, o->b.buf + before, o->b.len - before);
     return 1;
 }
@@ -1229,6 +1258,48 @@ static const char *lookup_combined(const TkTmplVar *extra, uint64_t nextra,
     return lookup_var(vars, nvar, key);
 }
 
+/* 127.579: the parsed list for `json`, parsed on first use in this render.
+ * NULL only when the cache cannot grow (the render then fails, as on any
+ * allocation failure). */
+static const EachList *each_list(Out *o, const char *json)
+{
+    for (size_t i = 0; i < o->nlists; i++)
+        if (o->lists[i].json == json) return &o->lists[i];
+    if (o->nlists == o->caplists) {
+        size_t nc = o->caplists ? o->caplists * 2 : 4;
+        EachList *nl = (EachList *)realloc(o->lists, nc * sizeof *nl);
+        if (!nl) return NULL;
+        o->lists = nl;
+        o->caplists = nc;
+    }
+    EachList *l = &o->lists[o->nlists++];
+    l->json = json;
+    l->nitems = parse_json_array(json, &l->items);
+    return l;
+}
+
+static void each_lists_free(Out *o)
+{
+    for (size_t i = 0; i < o->nlists; i++) {
+        for (uint64_t k = 0; k < o->lists[i].nitems; k++) free(o->lists[i].items[k]);
+        free(o->lists[i].items);
+    }
+    free(o->lists);
+    o->lists = NULL;
+    o->nlists = o->caplists = 0;
+}
+
+/* 127.579: one step of the render's work: a node rendered or an each item
+ * visited.  A render whose steps pass the bound stops (an {{#each}} over an
+ * {{#each}} of the same list writes nothing per item, so the output bound
+ * alone would not stop it). */
+static int out_step(Out *o)
+{
+    if (++o->steps <= o->limit) return 1;
+    o->over = 1;
+    return 0;
+}
+
 static int render_nodes(const Node *nodes, uint64_t nnode,
                         const TkTmplVar *extra_vars, uint64_t extra_nvar,
                         const TkTmplVar *vars, uint64_t nvar,
@@ -1237,6 +1308,7 @@ static int render_nodes(const Node *nodes, uint64_t nnode,
     if (depth > TMPL_MAX_RENDER_DEPTH) return 0;
     for (uint64_t i = 0; i < nnode; i++) {
         const Node *nd = &nodes[i];
+        if (!out_step(out)) return 0;
         switch (nd->kind) {
             case NODE_LITERAL:
                 if (!out_literal(out, nd->text, tk_strlen(nd->text))) return 0;
@@ -1319,9 +1391,12 @@ static int render_nodes(const Node *nodes, uint64_t nnode,
 
             case NODE_EACH: {
                 const char *json = lookup_var(vars, nvar, nd->text);
-                char    **items  = NULL;
-                uint64_t  nitems = parse_json_array(json, &items);
+                const EachList *l = each_list(out, json);
+                if (!l) return 0;
+                char *const *items  = l->items;
+                uint64_t     nitems = l->nitems;
                 for (uint64_t j = 0; j < nitems; j++) {
+                    if (!out_step(out)) return 0;
                     /* Build index string */
                     char idx_buf[32];
                     snprintf(idx_buf, sizeof(idx_buf), "%" PRIu64, j);
@@ -1334,14 +1409,9 @@ static int render_nodes(const Node *nodes, uint64_t nnode,
 
                     if (!render_nodes(nd->children, nd->nchild,
                                       item_vars, 2,
-                                      vars, nvar, out, depth + 1)) {
-                        for (uint64_t k = 0; k < nitems; k++) free(items[k]);
-                        free(items);
+                                      vars, nvar, out, depth + 1))
                         return 0;
-                    }
                 }
-                for (uint64_t k = 0; k < nitems; k++) free(items[k]);
-                free(items);
                 break;
             }
         }
@@ -1359,26 +1429,84 @@ static int render_nodes(const Node *nodes, uint64_t nnode,
  * per request (tk_page_dispatch) -- a sealed string is never freed, so
  * sealing that one would grow the heap by one page per request.  The output
  * holds no 0 byte: every piece appended is a C string. */
+/*
+ * 127.579: the bound on a render.  An {{#each}} writes its body once per item,
+ * so the output grows with (body + values) x items while the input grows with
+ * body + items: 32 KiB of value rendered once per item of a 32 KiB list made
+ * 358 MB (718 MB RSS), and an {{#each}} inside an {{#each}} of the same list
+ * squares the items.  The output may be at most TMPL_OUT_FLOOR +
+ * TMPL_OUT_RATIO x the input, and never more than TMPL_OUT_CEIL, where the
+ * input is the template source, every registered partial's source, and every
+ * var's key and value; the render's steps (nodes rendered and each items
+ * visited) are held to the same number.  Past either the render returns NULL
+ * with TMPL_ST_TOOLARGE and no output, never a truncated one.
+ *
+ * Why these numbers: they are toon.tojson's (127.546).  No template in ooke
+ * or the website uses {{#each}}; their renders write about one byte per byte
+ * of template and values.  Contextual escaping writes at most ~10 bytes for
+ * one ("&#NNNNN;" for a byte of an unquoted attribute), a slot repeated k
+ * times writes its value k times, so 64 leaves room for both; the 1 MiB floor
+ * means no render whose output is under 1 MiB is ever refused, and the
+ * 256 MiB ceiling caps what one call can make the process allocate.
+ */
+#define TMPL_OUT_RATIO 64u
+#define TMPL_OUT_FLOOR ((size_t)1 << 20)   /* 1 MiB */
+#define TMPL_OUT_CEIL  ((size_t)1 << 28)   /* 256 MiB */
+
+static size_t tmpl_bound(size_t inlen)
+{
+    if (inlen > (TMPL_OUT_CEIL - TMPL_OUT_FLOOR) / TMPL_OUT_RATIO)
+        return TMPL_OUT_CEIL;
+    return TMPL_OUT_FLOOR + inlen * TMPL_OUT_RATIO;
+}
+
+/* What a render of t with vars reads: the template, the registered partials,
+ * and every var's key and value.  Saturates rather than wraps. */
+static size_t tmpl_input_len(const TkTmpl *t, const TkTmplVar *vars,
+                             uint64_t nvar)
+{
+    size_t n = t->srclen;
+    for (int i = 0; i < g_npartials; i++)
+        if (g_partials[i].compiled) n += g_partials[i].compiled->srclen;
+    for (uint64_t i = 0; vars && i < nvar; i++) {
+        size_t k = vars[i].key ? tk_strlen(vars[i].key) : 0;
+        size_t v = vars[i].value ? tk_strlen(vars[i].value) : 0;
+        if (n > SIZE_MAX - k - v) return SIZE_MAX;
+        n += k + v;
+    }
+    return n;
+}
+
 static const char *render_internal(TkTmpl *t, const TkTmplVar *vars,
                                     uint64_t nvar, int escape_values,
-                                    int seal)
+                                    int seal, TkTmplStatus *st)
 {
+    if (st) *st = TMPL_ST_FAILED;
     if (!t) return NULL;
 
     Out o;
     memset(&o, 0, sizeof o);
     o.escape = escape_values;       /* ctx zeroed: HC_TEXT */
+    o.limit  = tmpl_bound(tmpl_input_len(t, vars, nvar));
 
-    if (!render_nodes(t->nodes, t->nnode, NULL, 0, vars, nvar, &o, 0)) {
-        strbuf_free(&o.b);
+    int ok = render_nodes(t->nodes, t->nnode, NULL, 0, vars, nvar, &o, 0);
+    each_lists_free(&o);
+    if (!ok || o.over) {
+        if (st && o.over) *st = TMPL_ST_TOOLARGE;
+        strbuf_free(&o.b);          /* 127.579: discard the partial output */
         return NULL;
     }
+    if (st) *st = TMPL_ST_OK;
 
-    if (!seal)
-        return strbuf_take(&o.b);   /* NUL-terminated; NULL after any OOM */
-    if (o.b.oom) { strbuf_free(&o.b); return NULL; }
+    if (!seal) {
+        char *m = strbuf_take(&o.b);   /* NUL-terminated; NULL after any OOM */
+        if (!m && st) *st = TMPL_ST_FAILED;
+        return m;
+    }
+    if (o.b.oom) { strbuf_free(&o.b); if (st) *st = TMPL_ST_FAILED; return NULL; }
     char *r = tks_dup(o.b.buf ? o.b.buf : "", o.b.len);
     strbuf_free(&o.b);
+    if (!r && st) *st = TMPL_ST_FAILED;
     return r;
 }
 
@@ -1388,12 +1516,18 @@ static const char *render_internal(TkTmpl *t, const TkTmplVar *vars,
 
 const char *tmpl_render(TkTmpl *t, const TkTmplVar *vars, uint64_t nvar)
 {
-    return render_internal(t, vars, nvar, 0, 1);
+    return render_internal(t, vars, nvar, 0, 1, NULL);
 }
 
 const char *tmpl_renderhtml(TkTmpl *t, const TkTmplVar *vars, uint64_t nvar)
 {
-    return render_internal(t, vars, nvar, 1, 1);
+    return render_internal(t, vars, nvar, 1, 1, NULL);
+}
+
+const char *tmpl_renderhtml_st(TkTmpl *t, const TkTmplVar *vars, uint64_t nvar,
+                               TkTmplStatus *st)
+{
+    return render_internal(t, vars, nvar, 1, 1, st);
 }
 
 /* -----------------------------------------------------------------------
@@ -1568,6 +1702,13 @@ void tmpl_register_helper(const char *name, TkTmplHelperFn fn)
 const char *tmpl_renderfile(const char *path, const TkTmplVar *vars,
                             uint64_t nvar)
 {
+    return tmpl_renderfile_st(path, vars, nvar, NULL);
+}
+
+const char *tmpl_renderfile_st(const char *path, const TkTmplVar *vars,
+                               uint64_t nvar, TkTmplStatus *st)
+{
+    if (st) *st = TMPL_ST_FAILED;
     if (!path) return NULL;
 
     FILE *fp = fopen(path, "rb");
@@ -1593,7 +1734,7 @@ const char *tmpl_renderfile(const char *path, const TkTmplVar *vars,
     /* 121.37: escaped for context like tpl.render.  Until 2026-09-30 this
      * was tmpl_render -- no escaping at all -- so tpl.renderfile emitted
      * every value verbatim. */
-    const char *result = tmpl_renderhtml(t, vars, nvar);
+    const char *result = render_internal(t, vars, nvar, 1, 1, st);
     tmpl_free(t);
     return result;
 }
@@ -1888,7 +2029,7 @@ const char *tmpl_renderpage(const char *page_path, const char *templates_dir,
 
     /* 121.37: escaped as tmpl_renderhtml; 127.295: NOT sealed (malloc'd,
      * the C caller frees it -- see render_internal). */
-    const char *result = render_internal(t, vars, nvar, 1, 0);
+    const char *result = render_internal(t, vars, nvar, 1, 0, NULL);
     tmpl_free(t);
 
     /* Cleanup blocks and page source */

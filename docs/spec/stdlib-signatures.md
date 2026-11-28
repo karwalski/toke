@@ -697,6 +697,22 @@ never more than 32 Mi. The row that would pass the bound is refused with kind
 `toolarge`, never handed out half-padded, and the reader ends (127.578;
 `docs/stdlib/csv.md`).
 
+### std.template
+
+```text
+t=$tmplerr
+f=render(t:$tmpl;vars:$tmplvars):$str!$tmplerr
+f=renderfile(path:$str;vars:$tmplvars):$str!$tmplerr
+```
+
+`$tmplerr` is `{msg:$str; pos:u64; kind:$str}`; `kind` is `compile`, `file` or
+`toolarge` (127.579). An `{{#each}}` writes its body once per item, so a render's
+output grows with body x items; `render` and `renderfile` return `toolarge`,
+never a truncated result, when the output would exceed 1 MiB + 64 bytes per input
+byte (the template, the registered partials, every var's key and value) or
+256 MiB, whichever is smaller, or the render would take more steps (nodes
+rendered and `{{#each}}` items visited) than that number (`docs/stdlib/template.md`).
+
 ## Generated from the interfaces
 
 Generated from `stdlib/*.tki`, so that every public type and every function whose types
@@ -1436,17 +1452,14 @@ f=scope():i64
 f=spawn(a:i64;b:i64):i64
 ```
 
-### std.template (generated)
+### std.template: exports not listed above (generated)
 
 ```text
 t=$tmpl
-t=$tmplerr
 t=$tmplvars
 f=compile(a:$str):$tmpl!$tmplerr
 f=escape(a:$str):$str
 f=html(a:$str;b:@($str:$str);c:@$str):$str
-f=render(a:$tmpl;b:$tmplvars):$str!$tmplerr
-f=renderfile(a:$str;b:$tmplvars):$str!$tmplerr
 f=vars(a:@($str:$str)):$tmplvars
 ```
 
