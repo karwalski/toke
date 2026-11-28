@@ -5897,8 +5897,17 @@ static Type *recv_map_fn_sig(Ctx *cx, const Node *a);   /* 127.550 */
  *                         non-zero, so bool or an integer;
  *   reduce/fold f(A;T) -- A the accumulator, seeded by `init` and replaced by
  *                         each return, so init and the return must be an A;
- *   sort   f(T;T)      -- a comparator read by its sign ((r>0)-(r<0)), so a
- *                         number or a bool, as tk_arr_sort accepts today.
+ *   sort   f(T;T):i64  -- a three-way comparator read by its sign
+ *                         ((r>0)-(r<0)): negative when a sorts first, 0 when
+ *                         equal, positive when b does.  127.557 (owner
+ *                         decision 2026-11-28): the return is exactly i64,
+ *                         the one canonical form.  A bool answers only two
+ *                         ways (c(a;b)=1 and c(b;a)=0 for a pair), which is
+ *                         not a consistent qsort order: a 23-element input
+ *                         mis-sorted silently.  f64 and the other integer
+ *                         widths are rejected too: one form, not equivalents
+ *                         (an unsigned a-b wraps and never goes negative; an
+ *                         f64 -0.0 widens by its bits to a negative i64).
  * The signature is read exactly as recv_map_fn_sig reads it; a value with no
  * known signature, a parameter or return the checker leaves unknown, and a
  * receiver whose element type is not established are not judged.  The
@@ -5926,7 +5935,7 @@ static void check_combinator_fn_sig(Ctx *cx, const Node *call, const char *membe
     const Type *T = rt->elem;
     const Type *A = (is_reduce && sig->field_count == 2) ? sig->field_types[0] : NULL;
     int known_A = A && A->kind != TY_UNKNOWN && !tk_type_has_unknown(A);
-    char exp[256], why[160]; why[0] = '\0';
+    char exp[256], why[256]; why[0] = '\0';
     const char *tn = type_name(T);
     if (is_map) snprintf(exp, sizeof exp, "(%s):R", tn);
     else if (is_filter) snprintf(exp, sizeof exp, "(%s):bool", tn);
@@ -5953,10 +5962,11 @@ static void check_combinator_fn_sig(Ctx *cx, const Node *call, const char *membe
             && !(ret->kind == TY_BOOL || is_integer(ret)))
             snprintf(why, sizeof why, "it returns a '%s', and '.filter' keeps an "
                      "element by a bool (or integer) predicate", type_name(ret));
-        if (!why[0] && known_ret && is_sort
-            && !(ret->kind == TY_BOOL || is_numeric(ret)))
+        if (!why[0] && known_ret && is_sort && ret->kind != TY_I64)
             snprintf(why, sizeof why, "it returns a '%s', and '.sort' orders by the "
-                     "sign of a numeric comparator", type_name(ret));
+                     "sign of a three-way 'i64' comparator (negative: a first, 0: "
+                     "equal, positive: b first)%s", type_name(ret),
+                     ret->kind == TY_BOOL ? "; a bool answers only two ways" : "");
         if (!why[0] && is_reduce && known_A && known_ret && !types_compat(ret, A))
             snprintf(why, sizeof why, "it returns a '%s', and '.%s' passes the result "
                      "back as its first parameter, a '%s'", type_name(ret), member,
