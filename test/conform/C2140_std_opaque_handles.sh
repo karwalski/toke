@@ -33,13 +33,21 @@
 # forged program exits 139 (routerforged hangs serving a forged router, so
 # the script stops it).
 #
-# Stories: 138.63, 127.565
+# The server listens on a port the kernel chooses (127.584).  It used a
+# fixed one, 48247, so two conform runs at once (the machine-wide gate
+# allows two) bound the same port: the later server's bind failed and it
+# exited 7 after its registration diagnostics, while the curls were
+# answered by the other run's server -- "kept req: ... |000" and "the
+# server died", whose stderr tail was only the forged route's expected
+# router_register_failed line.
+#
+# Stories: 138.63, 127.565, 127.584
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 . "${REPO_ROOT}/test/conform_timing.sh"
 TKC="${TKC:-${REPO_ROOT}/tkc}"
-PORT=48247
+PORT=""
 PASS=0; FAIL=0
 pass() { echo "  PASS: $1"; PASS=$((PASS + 1)); }
 fail() { echo "  FAIL: $1"; FAIL=$((FAIL + 1)); }
@@ -233,7 +241,7 @@ f=main():i64{
   router.use(r;n as \$middleware);
   router.get(r;"/keep";&keep);
   router.get(r;"/show";&show);
-  <mt router.serve(r;"127.0.0.1";${PORT}) {\$ok:v 0; \$err:e 7}
+  <mt router.serve(r;"127.0.0.1";0) {\$ok:v 0; \$err:e 7}
 };
 EOF
 if ! "${TKC}" -o srv srv.tk > srv.log 2>&1; then
@@ -241,9 +249,12 @@ if ! "${TKC}" -o srv srv.tk > srv.log 2>&1; then
 else
     ./srv --allow-all >/dev/null 2>srv.err & SRV=$!
     up=""
-    tk_wait_until "${SRV}" curl -s --max-time 1 -o /dev/null "http://127.0.0.1:${PORT}/keep" && up=1
+    tk_wait_until "${SRV}" tk_listening srv.err
+    PORT="$(tk_listening_port srv.err)"
+    [ -n "${PORT}" ] && up=1
     if [ -z "${up}" ]; then
-        fail "srv: the server did not start on 127.0.0.1:${PORT}: $(head -3 srv.err)"
+        rc=""; kill -0 "${SRV}" 2>/dev/null || { wait "${SRV}"; rc=" (exit $(tk_rc $?))"; }
+        fail "srv: the server did not start${rc}: $(head -3 srv.err)"
     else
         get() { curl -s --max-time 5 -o body.txt -w '%{http_code}' "http://127.0.0.1:${PORT}$1" 2>/dev/null; printf ' %s' "$(cat body.txt 2>/dev/null)"; }
         grep -q 'kind=router_register_failed method=GET reason="the handler is not a function"' srv.err \
@@ -255,7 +266,7 @@ else
         [ "${got}" = "200 path=/keep|200 kept=[][]" ] \
             && pass "srv: a req kept past its request reads \"\" (${got})" \
             || fail "srv: kept req: ${got} (want 200 path=/keep|200 kept=[][])"
-        kill -0 "${SRV}" 2>/dev/null && pass "srv: the server is still up" || fail "srv: the server died: $(tail -2 srv.err)"
+        kill -0 "${SRV}" 2>/dev/null && pass "srv: the server is still up" || { wait "${SRV}"; fail "srv: the server died (exit $(tk_rc $?)): $(tail -2 srv.err)"; }
     fi
     kill "${SRV}" 2>/dev/null; wait "${SRV}" 2>/dev/null; SRV=""
 fi
