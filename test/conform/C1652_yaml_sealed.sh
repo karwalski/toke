@@ -34,7 +34,7 @@
 #   strlen was always correct); every producer case reports "not sealed".
 # Measured: this branch 8 passed (7 C + 1 toke).
 #
-# Story: 127.295
+# Story: 127.295, 127.577 (yaml.fromjson is $str!$yamlerr)
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
@@ -164,7 +164,7 @@ f=main():i64{
     $ok:y mt yaml.str(y;"name") {$ok:s io.println("str=\(s) \(s.len)"); $err:x io.println("str failed")};
     $err:x io.println("dec failed")
   };
-  let fj=yaml.fromjson("{\"a\":1,\"b\":\"two\"}");
+  let fj=mt yaml.fromjson("{\"a\":1,\"b\":\"two\"}") {$ok:v v;$err:e "ERR"};
   io.println("fj=\(fj.len)");
   let tj=yaml.tojson("a: 1\nb: two\n");
   io.println("tj=\(tj) \(tj.len)");

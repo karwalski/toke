@@ -24,7 +24,8 @@ typedef struct { Yaml *data; uint64_t len; } YamlArray;
 typedef enum {
     YAML_ERR_PARSE   = 0,
     YAML_ERR_TYPE    = 1,
-    YAML_ERR_MISSING = 2
+    YAML_ERR_MISSING = 2,
+    YAML_ERR_TOOLARGE = 3   /* 127.577: yaml_from_json_r's output bound / depth cap */
 } YamlErrKind;
 
 typedef struct { YamlErrKind kind; const char *msg; } YamlErr;
@@ -46,6 +47,11 @@ BoolYamlResult   yaml_bool(Yaml y, const char *key);
 YamlArrayResult  yaml_arr(Yaml y, const char *key);
 
 /* Conversion */
+/* 127.577: the YAML may be at most 1 MiB + 64 bytes per input byte, and never
+ * more than 256 MiB, and no value may be nested more than 256 levels deep;
+ * past either yaml_from_json_r returns YAML_ERR_TOOLARGE and no document, and
+ * yaml_from_json returns NULL. */
+StrYamlResult yaml_from_json_r(const char *json);
 const char *yaml_from_json(const char *json);
 const char *yaml_to_json(const char *yaml);
 
