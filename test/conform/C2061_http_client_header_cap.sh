@@ -17,7 +17,10 @@
 #
 # A loopback server (127.0.0.1, a port in 48237-48239) answers by path:
 #   1. an endless header block (64 MiB of header lines, no blank line),
-#      cap 1000: $err at once; the server could not send it all
+#      cap 1000: $err at once -- proved by the server's own count, not a
+#      clock (127.566: was "in under 3000 ms"): it stops sending only when
+#      the client closes, so fewer than 64 MiB sent means the client gave up
+#      before the block ended
 #   2. a 60000-byte header block + 10-byte body, cap 100: $ok 200 10
 #   3. a header block of exactly 65536 bytes, cap 100: $ok 200 10
 #   4. a header block of 65537 bytes, cap 100: $err (the header cap)
@@ -28,7 +31,7 @@
 # connection closed before the header block ended" only when the server
 # closes; 4 answers $ok 200 10.  2, 3 and 5 pass on both.
 #
-# Story: 138.49, 127.565
+# Story: 138.49, 127.565, 127.566
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
@@ -124,15 +127,19 @@ if ! "${TKC}" --allow-all --out cl_bin cl.tk > cl.build 2>&1; then
     echo ""; echo "C2061: ${PASS} passed, ${FAIL} failed"; exit 1
 fi
 U="http://127.0.0.1:${P}"
-run() { perl -e 'alarm 30; exec @ARGV' ./cl_bin "$@" > out 2>&1; R="$(sed -n 1p out)"; MS="$(sed -n 2p out)"; }
+run() { tk_run ./cl_bin "$@" > out 2>&1; R="$(sed -n 1p out)"; MS="$(sed -n 2p out)"; }
 expect() { if [ "${R}" = "$2" ]; then pass "$1: '${R}'"; else fail "$1: got '${R}', want '$2'"; fi; }
-sent() { for _ in $(seq 1 50); do grep -q "^$1 " srv.log 2>/dev/null && break; sleep 0.1; done
-         grep "^$1 " srv.log | tail -1 | cut -d' ' -f2; }
+# sent PATH -- the bytes the server sent for PATH.  It logs that once its
+# send loop ends (the client closed, or all was sent), which can be after the
+# client has exited: wait for the line while the server runs (127.566: was
+# 5 s of polling).
+logged() { grep -q "^$1 " srv.log 2>/dev/null; }
+sent() { tk_wait_until "${SRV}" logged "$1" && grep "^$1 " srv.log | tail -1 | cut -d' ' -f2; }
 CAPMSG="err response header block exceeds the cap (65536 bytes)"
 
 run "${U}" /endless 1000
 S="$(sent /endless)"
-if [ "${R}" = "${CAPMSG}: no blank line yet" ] && [ -n "${S}" ] && [ "${S}" -lt 67108864 ] && [ "${MS:-9999}" -lt 3000 ]; then
+if [ "${R}" = "${CAPMSG}: no blank line yet" ] && [ -n "${S}" ] && [ "${S}" -lt 67108864 ]; then
     pass "1 endless header block, cap 1000: \$err in ${MS} ms; the server sent ${S} of 67108864 bytes"
 else fail "1 /endless: '${R}' (${MS} ms), server sent '${S}'"; fi
 
