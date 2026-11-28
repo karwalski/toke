@@ -1525,6 +1525,7 @@ All functions are declared in `tk_runtime.h` and linked from
 | `tk_str_cmp` | `i64 (ptr, ptr)` | NULL-safe three-way string compare; backs `==` `!=` `<` `>` `<=` `>=` on `$str`. NULL is the `?(T)` miss sentinel, is **not** equal to `""`, and orders before every string | None |
 | `tk_str_char_at` | `i64 (ptr, i64)` | Return char code at index (unsigned byte) | None |
 | `tk_overflow_trap` | `void (i32)` | Print RT002 diagnostic and exit(1) | None (terminates) |
+| `tk_match_trap` | `void (ptr, i64)` | Print RT012 diagnostic (sum name, tag) and exit(1) | None (terminates) |
 
 ---
 
@@ -1543,6 +1544,7 @@ can prove the fault is impossible.
 | RT005 | nil struct-field dereference | `tk_nil_trap` | `RT005: nil dereference` |
 | RT008 | invalid regex pattern reached `str.containsre`/`countre`/`findall`/`matches`/`replacere` at run time (a literal one is E4075 at compile time; 137.9 — `str.checkre` returns the same error as a `regexerr` value instead, 121.45) | `regex_trap_invalid` (static, `str_glue.c`) | `RT008: invalid regex pattern in str.<fn>: <reason> (at byte N of "<pattern>")` |
 | RT009 | a regex call spent its step budget (121.35; see [str.md](stdlib/str.md#regular-expressions)) | `regex_trap_budget` (static, `str_glue.c`) | `RT009: regex step budget exceeded in str.<fn> (pattern "<pattern>", subject N bytes)` |
+| RT012 | a sum match reached with a variant no arm names (127.581; the checker's E4010 requires every variant of a sum it establishes, so only a value it could not follow gets here) | `tk_match_trap` | `RT012: match on a $<sum> value: no arm for its variant (tag N)` |
 
 (See [memory-model.md §6.6](spec/memory-model.md) for the normative spatial/
 arithmetic-safety properties, and ADR-0012 for the design.)
