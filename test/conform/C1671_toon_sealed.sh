@@ -154,7 +154,7 @@ f=main():i64{
   let n=mt toon.str(t;str.concat("na";"me")){$ok:v v;$err:e "?"};
   io.println("str=\(n) \(n.len)");
   let tj=toon.fromjson("[{\"k\":\"v\"}]");
-  let back=toon.tojson(tj);
+  let back=mt toon.tojson(tj){$ok:s s;$err:e "E"};
   io.println("json=\(tj.len) \(back) \(back.len)");
   <0
 };

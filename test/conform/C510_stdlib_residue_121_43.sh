@@ -69,9 +69,9 @@ i=toon:std.toon;
 i=io:std.io;
 f=main():i64{
   let t="data[2]{id,name}:\n1|Alice\n2|Bob\n";
-  let j=toon.tojson(t);
+  let j=mt toon.tojson(t){$ok:s s;$err:e "E"};
   io.println(j);
-  let back=toon.tojson(toon.fromjson("[{\"k\":\"v\"}]"));
+  let back=mt toon.tojson(toon.fromjson("[{\"k\":\"v\"}]")){$ok:s s;$err:e "E"};
   io.println(back);
   < 0
 };

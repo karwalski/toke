@@ -10,23 +10,23 @@
 #
 # THE FIX: types.c check_combinator_fn_sig: reduce / fold take (A;T):A, the
 # seed must be an A (types_compat or a fitting literal, as a direct call
-# judges it) and the return must flow back into A; sort takes (T;T) and
-# returns a number or a bool (tk_arr_sort reads the comparator's sign; both
-# are accepted today and stay accepted).  E4031 on the argument (on the seed
-# for a seed that is not an A), no `fix`.
+# judges it) and the return must flow back into A; sort takes (T;T):i64.
+# E4031 on the argument (on the seed for a seed that is not an A), no `fix`.
+# (127.552 accepted a bool or any numeric comparator return; 127.557 narrowed
+# it to exactly i64, the one canonical three-way form: see C2315.)
 #
 # WHAT THIS CHECKS (`tkc --check`, structured JSON, schema 1.0):
 #   1. E4031 with exact expected/got and no `fix` for each shape above, a
 #      fold through a closure, a reduce whose return is not its accumulator,
 #      a fallible accumulator function, and a str-returning comparator;
 #   2. clean: matching reduce / fold (&f, closure, mixed (i64;f64):i64 over
-#      @f64), an i64 and a bool comparator over @i64, an f64 comparator over
-#      @f64, an untyped closure;
+#      @f64), an i64 comparator over @i64, an untyped closure (bool and f64
+#      comparators are E4031 since 127.557);
 #   3. E4026 on the combinator's own arity unchanged.
 #
 # Negative control: 127.551 (26881357) reports nothing for the cases in 1.
 #
-# Story: 127.552
+# Story: 127.552 (sort return narrowed by 127.557)
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
@@ -89,8 +89,8 @@ check "fold: matching i64 clean"           'let a=ns.fold(0;&addi);'            
 check "reduce: mixed accumulator clean"    'let a=fs.reduce(0;&cnt);'                 'clean'
 check "reduce: closure clean"              'let a=fs.reduce(0.0;fn(a:f64;b:f64):f64{<a+b});' 'clean'
 check "sort: i64 comparator clean"         'let a=ns.sort(&cmp);'                     'clean'
-check "sort: bool comparator clean"        'let a=ns.sort(&lt);'                      'clean'
-check "sort: f64 comparator clean"         'let a=fs.sort(&cmpf);'                    'clean'
+check "sort: bool comparator (127.557)"    'let a=ns.sort(&lt);'                      'E4031|(i64;i64):i64|(i64;i64):bool|returns a'
+check "sort: f64 comparator (127.557)"     'let a=fs.sort(&cmpf);'                    'E4031|(f64;f64):i64|(f64;f64):f64|returns a'
 check "reduce: closure, no declared return" 'let a=ns.reduce(0;fn(a:i64;b:i64){<a+b});' 'clean'
 check "E4026 arity (1) unchanged"          'let a=fs.reduce(0.0);'                    'E4026|-|-'
 

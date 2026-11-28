@@ -81,7 +81,8 @@ int64_t tk_toon_enc_w(int64_t v) {
 /* toon.dec(s) -> Toon!ToonErr.  127.241: a failure stores a {tag, msg} box
  * of ToonErr's sum layout — the tag is ToonErrKind itself ($parse 0, $type 1,
  * $missing 2; toon.h) — and a success clears the slot, so the $err arm binds
- * the variant; until 127.241 it returned a bare 0 and bound nil.  toon.c's
+ * the variant ($toolarge 3 since 127.546); until 127.241 it returned a bare
+ * 0 and bound nil.  toon.c's
  * messages are string literals, so the box never dangles.  (tk_err_box is
  * declared by hand: this file spells the slot itself rather than including
  * tk_runtime.h, see above.) */
@@ -120,16 +121,21 @@ int64_t tk_toon_dec_w(int64_t s) {
     return (int64_t)(intptr_t)heap;
 }
 
-/* 121.43 (1): toon.tojson(t:$str):$str -- stdlib/toon.tki, docs/stdlib/toon.md
+/* 121.43 (1): toon.tojson(t:$str) -- stdlib/toon.tki, docs/stdlib/toon.md
  * and both documented examples pass TOON *text*, the string toon.fromjson
  * returns.  This wrapper read its argument as a `Toon *` handle and loaded
  * t->raw from the first eight bytes of the string, so the documented call
  * `toon.tojson("data[2]{id,name}:...")` segfaulted.  It takes the string, as
  * declared -- the same shape as its twin tk_toon_fromjson_w below. */
 int64_t tk_toon_tojson_w(int64_t v) {
-    if (!v) return 0;
-    const char *json = toon_to_json((const char *)(intptr_t)v);
-    return (int64_t)(intptr_t)json;
+    if (!v) return toon_raise(TOON_ERR_PARSE, "toon.tojson: null input");
+    /* 127.546: toon.tojson(t:$str):$str!$toonerr -- the JSON is refused,
+     * never truncated, past 1 MiB + 64 bytes per input byte (at most
+     * 256 MiB): $toolarge, whose message is a literal in toon.c. */
+    StrToonResult r = toon_to_json_r((const char *)(intptr_t)v);
+    if (r.is_err) return toon_raise(r.err.kind, r.err.msg);
+    tk_current_error = 0;   /* 127.123: an ok return MUST clear the slot. */
+    return (int64_t)(intptr_t)r.ok;
 }
 
 int64_t tk_toon_i64_w(int64_t v, int64_t key) {
