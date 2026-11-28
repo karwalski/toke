@@ -2310,6 +2310,34 @@ static void respawn_fork_failed(RespawnSlot *rs, uint64_t slot, long now)
     respawn_schedule(rs, slot, now, respawn_delay(rs, now));
 }
 
+/* ── Supervisor events (127.583) ───────────────────────────────────────
+ *
+ * The two pre-fork supervisors said nothing at the two points a caller or a
+ * test most needs to know about: when the initial fork loop has finished,
+ * and when a drain ran out of time and the workers were SIGKILLed.  A test
+ * could tell "SIGTERM honoured at once" from "waited out the drain, then
+ * killed" only by elapsed time, and could not prove the pool was complete
+ * when it counted the workers.  Each point now writes one line to stderr:
+ *
+ *   DIAGNOSTIC: kind=workers_started n=N     every worker of the initial
+ *                                            fork loop is forked (N of them)
+ *   DIAGNOSTIC: kind=drain_timeout killed=N  HTTP_DRAIN_TIMEOUT_SECS passed
+ *                                            and N workers were SIGKILLed
+ *
+ * The single-process path (workers <= 1) forks nothing and writes neither. */
+static void report_workers_started(uint64_t n)
+{
+    fprintf(stderr, "DIAGNOSTIC: kind=workers_started n=%llu\n",
+            (unsigned long long)n);
+    fflush(stderr);
+}
+
+static void report_drain_timeout(unsigned killed)
+{
+    fprintf(stderr, "DIAGNOSTIC: kind=drain_timeout killed=%u\n", killed);
+    fflush(stderr);
+}
+
 /* worker_loop — accept and handle connections; exits when shutdown is set. */
 static void worker_loop(int srv_fd, TkHttpRouter *r)
 {
@@ -2392,6 +2420,7 @@ TkHttpErr http_serve_workers(TkHttpRouter *r, const char *host,
         g_worker_pids[i] = pid;
         respawn_started(&rs[i], http_now_ms());
     }
+    report_workers_started(nworkers);                   /* 127.583 */
 
     /* Parent keeps srv open so respawned workers can inherit it. */
 
@@ -2433,13 +2462,16 @@ TkHttpErr http_serve_workers(TkHttpRouter *r, const char *host,
                 }
                 if (all) break;
                 if (time(NULL) >= rd) {
+                    unsigned killed = 0;                    /* 127.583 */
                     for (uint64_t i = 0; i < nworkers; i++) {
                         if (g_worker_pids[i] > 0) {
                             kill(g_worker_pids[i], SIGKILL);
                             waitpid(g_worker_pids[i], NULL, 0);
                             g_worker_pids[i] = -1;
+                            killed++;
                         }
                     }
+                    report_drain_timeout(killed);
                     break;
                 }
                 struct timespec rts;
@@ -2490,13 +2522,16 @@ TkHttpErr http_serve_workers(TkHttpRouter *r, const char *host,
                 if (all_done) break;
                 if (time(NULL) >= deadline) {
                     /* Drain timeout: SIGKILL remaining workers */
+                    unsigned killed = 0;                    /* 127.583 */
                     for (uint64_t i = 0; i < nworkers; i++) {
                         if (g_worker_pids[i] > 0) {
                             kill(g_worker_pids[i], SIGKILL);
                             waitpid(g_worker_pids[i], NULL, 0);
                             g_worker_pids[i] = -1;
+                            killed++;
                         }
                     }
+                    report_drain_timeout(killed);
                     break;
                 }
                 /* Brief yield to avoid busy-spin */
@@ -6829,6 +6864,7 @@ TkHttpErr http_serve_tls_workers(TkHttpRouter *r, const char *host,
         tls_pids[i] = pid;
         respawn_started(&rs[i], http_now_ms());
     }
+    report_workers_started(nworkers);                   /* 127.583 */
 
     /* Parent keeps srv open so respawned workers can inherit it. */
 
@@ -6872,13 +6908,16 @@ TkHttpErr http_serve_tls_workers(TkHttpRouter *r, const char *host,
                 }
                 if (all_done) break;
                 if (time(NULL) >= deadline) {
+                    unsigned killed = 0;                    /* 127.583 */
                     for (uint64_t i = 0; i < nworkers; i++) {
                         if (tls_pids[i] > 0) {
                             kill(tls_pids[i], SIGKILL);
                             waitpid(tls_pids[i], NULL, 0);
                             tls_pids[i] = -1;
+                            killed++;
                         }
                     }
+                    report_drain_timeout(killed);
                     break;
                 }
                 struct timespec ts2;

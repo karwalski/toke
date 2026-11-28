@@ -767,6 +767,22 @@ Tests: `C1860`–`C1866`, `D605`–`D608` (`6055e9ca`, `c79119a7`, `e5678505`, `
 
 ### Fixed — standard library
 
+- **A pre-fork HTTP supervisor reports when its pool is up and when it had to
+  kill workers** (127.583). `http_serve_workers` and `http_serve_tls_workers` wrote
+  nothing when their initial fork loop finished or when the 10 s drain deadline
+  passed and they SIGKILLed the workers still running, so a caller could tell a
+  clean shutdown from a timed-out one only by how long it took, and could not know
+  the pool was complete when it counted processes. Each supervisor now writes
+  `DIAGNOSTIC: kind=workers_started n=N` to stderr once its initial forks are done
+  (N is the count actually forked), and `DIAGNOSTIC: kind=drain_timeout killed=N`
+  when a shutdown drain (or the plain supervisor's `SIGHUP` reload drain) runs out
+  and kills N workers. The single-process path writes neither. Documented in
+  `docs/stdlib/http.md` ("What a pre-fork supervisor reports"). S002's verdict is
+  now "exit 0 and no `drain_timeout` line" instead of an 8 s budget (with the
+  handler put back on `signal()`/`SA_RESTART` it reads `drain_timeout killed=4`),
+  and C081 waits for `workers_started` and asserts `n=3` before counting children
+  (with the program falling back to `TK_HTTP_WORKERS=5` it reads `n=5`).
+
 - **`df.filter(d;col;op;val)` reads its `op` and `val` strings** (138.66). The
   glue passed `op`'s pointer to the C filter as its operator code and `val`'s
   pointer bits as the f64 threshold, so every documented call

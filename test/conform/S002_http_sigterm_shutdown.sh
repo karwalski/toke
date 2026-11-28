@@ -11,22 +11,26 @@
 # workers.  Measured on this tree before the fix: 9.36 / 9.45 / 10.02 s.
 #
 # With sigaction() and sa_flags = 0 the accept() returns EINTR at once and the
-# pool is gone in well under a tenth of a second.  This test asserts the
-# supervisor is reaped inside SHUTDOWN_BUDGET_S — under the drain timeout, so
-# it cannot pass by accident if the regression returns.
+# pool is gone in well under a tenth of a second.
 #
-# Timing (127.566).  "At once" here IS a time, and the supervisor reports
-# nothing that tells a clean drain from a drain-timeout SIGKILL, so the
-# verdict keeps one bound: SHUTDOWN_BUDGET_S, a SEPARATION from the 10 s
-# HTTP_DRAIN_TIMEOUT_SECS (the regression measured 9.36-10.02 s; time()'s
-# whole seconds put its floor at 9 s), not a scheduling margin.  It was 2 s,
-# which a loaded host could spend on an ordinary shutdown; it is now 8 s.  A
-# drain-timeout diagnostic from the supervisor would make this an event
-# (filed as a follow-up with 127.566).  Every other wait is for an event
-# under the TK_CONFORM_RUN_SECS hang guard: the port line, the port
-# accepting, two workers forked, the supervisor's exit.
+# The verdict (127.583) is what the supervisor reports, not how long it took.
+# When the drain deadline passes and it SIGKILLs workers it writes
+# "DIAGNOSTIC: kind=drain_timeout killed=N" to stderr, so the case asserts
+# that the supervisor exits 0, writes no drain_timeout line, and leaves no
+# worker behind.  The regression always writes the line (its workers never
+# see the flag, so all of them are killed at the deadline), however fast or
+# slow the host.  Until 127.583 the supervisor reported nothing there and the
+# verdict was a time: SHUTDOWN_BUDGET_S, 2 s and then 8 s (127.566), a
+# separation from the 10 s HTTP_DRAIN_TIMEOUT_SECS.  The elapsed time is still
+# printed, for information only.  Every wait is for an event under the
+# TK_CONFORM_RUN_SECS hang guard: the port line, the port accepting,
+# "DIAGNOSTIC: kind=workers_started n=4" (the fork loop has finished), the
+# supervisor's exit.
 #
-# Story: 127.69, 127.566
+# Negative control: with install_shutdown_handler() on signal() (SA_RESTART)
+# the supervisor writes "drain_timeout killed=4" and the first check fails.
+#
+# Story: 127.69, 127.566, 127.583
 
 set -uo pipefail
 
@@ -39,11 +43,6 @@ TKC="${TKC:-${REPO_ROOT}/tkc}"
 
 PASS=0
 FAIL=0
-
-# Budget in seconds.  HTTP_DRAIN_TIMEOUT_SECS is 10; the fixed path measures
-# 0.08-0.23 s, the regression at least 9 s.  8 s separates the two with room
-# for a loaded machine (see "Timing" above).
-SHUTDOWN_BUDGET_S=8.0
 
 if [ ! -x "${TKC}" ]; then
     echo "FAIL: tkc binary not found at ${TKC} (run 'make' first)"
@@ -109,36 +108,49 @@ if [ "${UP}" -ne 1 ]; then
     exit 1
 fi
 
-tk_wait_until "${SRV_PID}" tk_has_children "${SRV_PID}" 2
+# The supervisor says when its fork loop has finished (127.583).
+started() { grep -a -q '^DIAGNOSTIC: kind=workers_started n=[0-9][0-9]*$' server.log 2>/dev/null; }
+tk_wait_until "${SRV_PID}" started
+NSTARTED="$(sed -n 's/^DIAGNOSTIC: kind=workers_started n=\([0-9][0-9]*\)$/\1/p' server.log | head -1)"
 NWORKERS=$(tk_children "${SRV_PID}")
-if [ "${NWORKERS}" -lt 2 ]; then
-    echo "  FAIL: expected a pre-fork pool, saw ${NWORKERS} worker(s)"
+if [ "${NSTARTED}" != 4 ] || [ "${NWORKERS}" != 4 ]; then
+    echo "  FAIL: expected a pool of 4, the supervisor reported n=${NSTARTED:-none} and has ${NWORKERS} worker(s)"
+    sed 's/^/      /' server.log | head -5
     echo "Results: 0 passed, 1 failed"
     exit 1
 fi
-echo "  workers forked: ${NWORKERS} (supervisor ${SRV_PID}, port ${PORT})"
+echo "  workers forked: ${NWORKERS} (workers_started n=${NSTARTED}; supervisor ${SRV_PID}, port ${PORT})"
 
 # Every worker is now blocked in accept() with nothing in flight — exactly the
-# state the regression could not interrupt.
+# state the regression could not interrupt.  (workers_started says the forks
+# are done, not that each worker has reached accept(); a SIGTERM that lands
+# before a worker's accept() is lost, so the case gives them a moment --
+# that window is a runtime defect of its own, filed with 127.583.)
 sleep 0.5
 
 T0=$(python3 -c 'import time;print(time.time())')
 kill -TERM "${SRV_PID}"
-tk_wait_exit "${SRV_PID}"   # an exit, under the hang guard; the budget is below
+tk_wait_exit "${SRV_PID}"   # an exit, under the hang guard
+RC="${TK_WAIT_RC}"
 T1=$(python3 -c 'import time;print(time.time())')
 ELAPSED=$(python3 -c "print('%.2f' % (${T1} - ${T0}))")
+DRAIN="$(grep -a '^DIAGNOSTIC: kind=drain_timeout' server.log | head -1)"
 
-if kill -0 "${SRV_PID}" 2>/dev/null; then
-    echo "  FAIL: supervisor still alive ${ELAPSED}s after SIGTERM"
+if [ "${RC}" = 142 ]; then
+    echo "  FAIL: supervisor still alive ${ELAPSED}s after SIGTERM (hang guard)"
     FAIL=$((FAIL + 1))
-elif python3 -c "import sys; sys.exit(0 if ${ELAPSED} < ${SHUTDOWN_BUDGET_S} else 1)"; then
-    echo "  PASS: pool exited ${ELAPSED}s after SIGTERM (budget ${SHUTDOWN_BUDGET_S}s)"
-    PASS=$((PASS + 1))
-else
-    echo "  FAIL: pool took ${ELAPSED}s to honour SIGTERM (budget ${SHUTDOWN_BUDGET_S}s)"
-    echo "        workers blocked in accept() are not seeing the shutdown flag —"
+elif [ -n "${DRAIN}" ]; then
+    echo "  FAIL: the supervisor waited out the drain and killed its workers: ${DRAIN}"
+    echo "        workers blocked in accept() are not seeing the shutdown flag --"
     echo "        the handler is back on signal()/SA_RESTART (story 127.69)"
     FAIL=$((FAIL + 1))
+elif [ "${RC}" != 0 ]; then
+    echo "  FAIL: supervisor exited with status $(tk_rc "${RC}") after SIGTERM, want 0"
+    sed 's/^/      /' server.log | head -5
+    FAIL=$((FAIL + 1))
+else
+    echo "  PASS: pool drained on SIGTERM: exit 0, no drain_timeout line (${ELAPSED}s, for information)"
+    PASS=$((PASS + 1))
 fi
 
 STRAGGLERS=$(pgrep -P "${SRV_PID}" 2>/dev/null | wc -l | tr -d ' ')
