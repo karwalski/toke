@@ -14,7 +14,8 @@
 # interface_hash has no caller in the driver today, so this compiles src/ir.c
 # (with src/diag.c, which it links against) into a small harness.
 #
-# WHAT IS ASSERTED (every run bounded at 20 s; 124 = hung and killed)
+# WHAT IS ASSERTED (every run under the hang guard, TK_CONFORM_RUN_SECS;
+# 142 = hung and killed)
 #   1. the djb2-xor hash of "abc\n" is 2087551791, and a missing path is 0;
 #   2. a 300,000-byte file holding every byte value hashes to the value an
 #      independent Python djb2-xor gives (high bytes taken unsigned);
@@ -23,10 +24,11 @@
 #
 # Negative control: C692_SRC=<a src tree>.  With main's tree case 3 hangs.
 #
-# Story: 121.77
+# Story: 121.77, 127.566
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+. "${REPO_ROOT}/test/conform_timing.sh"
 SRC="${C692_SRC:-${REPO_ROOT}/src}"
 CC="${CC:-cc}"
 PASS=0; FAIL=0
@@ -52,17 +54,10 @@ if ! "${CC}" -std=c99 -D_GNU_SOURCE -I"${SRC}" ih.c "${SRC}/ir.c" "${SRC}/diag.c
     echo "  FAIL: compile harness"; sed 's/^/      | /' ih.cl | head -5; exit 1
 fi
 
-run_bounded() {   # run_bounded SECS OUT CMD...: stdout to OUT; 124 if killed
-    local secs="$1" out="$2"; shift 2
-    "$@" > "${out}" 2>/dev/null & local p=$! t=0
-    while kill -0 "${p}" 2>/dev/null; do
-        if [ "${t}" -ge $((secs * 10)) ]; then
-            kill -9 "${p}" 2>/dev/null; wait "${p}" 2>/dev/null; return 124
-        fi
-        sleep 0.1; t=$((t + 1))
-    done
-    wait "${p}"
-}
+# run_bounded OUT CMD...: stdout to OUT, stderr to OUT.err, under the hang
+# guard (tk_run, TK_CONFORM_RUN_SECS; 127.566: was a 20 s counter loop that a
+# loaded host could reach).  CMD's status, or 142 when the guard killed it.
+run_bounded() { local out="$1"; shift; tk_run "$@" > "${out}" 2> "${out}.err"; }
 
 printf 'abc\n' > a.tki
 got="$(./ih a.tki missing.tki | tr '\n' ' ')"
@@ -81,20 +76,24 @@ got="$(./ih big.tki)"
 [ "${got}" = "${want}" ] && pass "2 300,000 bytes: ${got}" || fail "2 got '${got}', want '${want}'"
 
 mkfifo empty.fifo
-rc=0; run_bounded 20 o3 ./ih empty.fifo || rc=$?
+rc=0; run_bounded o3 ./ih empty.fifo || rc=$?
 if [ "${rc}" -eq 0 ] && [ "$(cat o3)" = "5381" ]; then
     pass "3 writerless FIFO: prompt, 5381"
 else
-    fail "3 writerless FIFO: rc=${rc} (124 = hung, killed at 20 s) out '$(cat o3)'"
+    fail "3 writerless FIFO: rc=${rc} (142 = hung: killed by the hang guard) out '$(cat o3)'"
 fi
 
 mkfifo data.fifo
+# 127.566: no "sleep 0.3, then write".  300,000 bytes are more than a FIFO
+# holds, so the blocking writes below finish only once the reader has opened
+# the FIFO and drained it -- and a FIFO a reader has open keeps its bytes
+# when the writer closes.  The order is an event, not a delay; the wait for
+# the reader is under the hang guard (argv[3]).
 cat > feed.py <<'EOF'
 import os, subprocess, sys, time
-fifo, prog = sys.argv[1], sys.argv[2]
+fifo, prog, guard = sys.argv[1], sys.argv[2], float(sys.argv[3])
 fd = os.open(fifo, os.O_RDWR)            # a writer is open before the reader
 p = subprocess.Popen([prog, fifo], stdout=subprocess.PIPE)
-time.sleep(0.3)
 os.set_blocking(fd, True)
 data = open("big.tki", "rb").read()
 off = 0
@@ -102,12 +101,12 @@ while off < len(data):
     off += os.write(fd, data[off:off + 8192])
 os.close(fd)                             # the writer's close is end-of-file
 try:
-    out, _ = p.communicate(timeout=20)
+    out, _ = p.communicate(timeout=guard)
 except subprocess.TimeoutExpired:
-    p.kill(); p.wait(); print("TIMEOUT"); sys.exit(0)
+    p.kill(); p.wait(); print("TIMEOUT (hang guard)"); sys.exit(0)
 print(out.decode().strip())
 EOF
-got="$(python3 feed.py "${WORK}/data.fifo" "${WORK}/ih")"
+got="$(python3 feed.py "${WORK}/data.fifo" "${WORK}/ih" "${TK_RUN_SECS}")"
 [ "${got}" = "${want}" ] && pass "4 FIFO with a writer hashes like the file" || fail "4 got '${got}', want '${want}'"
 
 echo "-------------------------------------------------------"

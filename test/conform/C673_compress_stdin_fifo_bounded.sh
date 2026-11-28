@@ -23,10 +23,11 @@
 # machine (C210's note on 127.254 has the measured rate).  Cases 1-2 pin the
 # output so the read path cannot change what the modes produce.
 #
-# Story: 127.263
+# Story: 127.263, 127.566
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+. "${REPO_ROOT}/test/conform_timing.sh"
 TKC="${TKC:-${REPO_ROOT}/tkc}"
 PASS=0; FAIL=0
 pass() { echo "  PASS: $1"; PASS=$((PASS + 1)); }
@@ -38,18 +39,10 @@ cd "${WORK}" || exit 1
 echo "C673: --compress/--decompress read a FIFO on stdin, bounded (127.263)"
 echo "---------------------------------------------------------------------"
 
-# run_bounded SECS OUT IN CMD...: CMD < IN > OUT; 124 if it overran.
-run_bounded() {
-    local secs="$1" out="$2" in="$3"; shift 3
-    "$@" < "${in}" > "${out}" 2>/dev/null & local p=$! t=0
-    while kill -0 "${p}" 2>/dev/null; do
-        if [ "${t}" -ge $((secs * 10)) ]; then
-            kill -9 "${p}" 2>/dev/null; wait "${p}" 2>/dev/null; return 124
-        fi
-        sleep 0.1; t=$((t + 1))
-    done
-    wait "${p}"
-}
+# run_bounded OUT IN CMD...: CMD < IN > OUT under the hang guard (tk_run,
+# TK_CONFORM_RUN_SECS; 127.566: was a 30 s counter loop that a loaded host
+# could reach).  CMD's status, or 142 when the guard killed it.
+run_bounded() { local out="$1" in="$2"; shift 2; tk_run "$@" < "${in}" > "${out}" 2>/dev/null; }
 # The writer blocks in open(2) until tkc's stdin redirection opens the FIFO.
 # If tkc never gets that far it is killed, never waited on unbounded.
 reap() {
@@ -69,19 +62,19 @@ for c in "--compress|in.json" "--compress|in.csv" "--compress|in.txt" \
     "${TKC}" "${mode}" < "${src}" > want 2>/dev/null
     rm -f s.fifo; mkfifo s.fifo
     (cat "${src}" > s.fifo) & w=$!
-    rc=0; run_bounded 30 got s.fifo "${TKC}" "${mode}" || rc=$?
+    rc=0; run_bounded got s.fifo "${TKC}" "${mode}" || rc=$?
     reap "${w}"
     if [ "${rc}" -eq 0 ] && cmp -s want got && [ -s want ]; then
         pass "1 ${mode} ${src} from a FIFO: same bytes as from a file"
     else
-        fail "1 ${mode} ${src} from a FIFO: rc=${rc} (124 = hung), outputs $(cmp -s want got && echo equal || echo differ)"
+        fail "1 ${mode} ${src} from a FIFO: rc=${rc} (142 = hung: killed by the hang guard), outputs $(cmp -s want got && echo equal || echo differ)"
     fi
 done
 "${TKC}" --compress < in.txt > comp.txt 2>/dev/null
 "${TKC}" --decompress < comp.txt > want 2>/dev/null
 rm -f s.fifo; mkfifo s.fifo
 (cat comp.txt > s.fifo) & w=$!
-rc=0; run_bounded 30 got s.fifo "${TKC}" --decompress || rc=$?
+rc=0; run_bounded got s.fifo "${TKC}" --decompress || rc=$?
 reap "${w}"
 if [ "${rc}" -eq 0 ] && cmp -s want got; then
     pass "1 --decompress from a FIFO: same bytes as from a file"
@@ -92,7 +85,7 @@ fi
 # ── 2: empty FIFO ─────────────────────────────────────────────────────────
 rm -f s.fifo; mkfifo s.fifo
 (: > s.fifo) & w=$!
-rc=0; run_bounded 30 got s.fifo "${TKC}" --compress || rc=$?
+rc=0; run_bounded got s.fifo "${TKC}" --compress || rc=$?
 reap "${w}"
 if [ "${rc}" -eq 0 ]; then pass "2 empty FIFO: exit 0"; else fail "2 empty FIFO: rc=${rc}"; fi
 
@@ -104,7 +97,7 @@ batch() {   # batch DIR N: N sequential FIFO-fed runs; prints the failures
     for i in $(seq 1 "${n}"); do
         rm -f "${d}/f"; mkfifo "${d}/f"
         (cat in.json > "${d}/f") & w=$!
-        run_bounded "${C673_TIMEOUT:-30}" "${d}/out" "${d}/f" "${TKC}" --compress \
+        run_bounded "${d}/out" "${d}/f" "${TKC}" --compress \
             && cmp -s want.json "${d}/out" || bad=$((bad + 1))
         kill "${w}" 2>/dev/null; wait "${w}" 2>/dev/null
     done
