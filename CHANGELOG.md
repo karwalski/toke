@@ -417,6 +417,14 @@ programs only, never a recommendation, a `--fix` rule or a diagnostic `fix`.
   the fixed case failed 0 of 60. With another listener holding port 48247, the old case
   failed every time with the Z296 signature, and the fixed case passed.
 
+- **C1887 serves on a kernel-chosen port, and C2380 has no exceptions left**
+  (127.589). C1887's pages server listened on a fixed port, 48215, which two
+  overlapping conform runs would both bind, as C2140 did (127.584); a port already
+  taken failed the case as "5c port 48215 is in use". It now serves on port 0, reads
+  the port from the server's `server_listening` line, and reports the server's
+  stderr if it never listens. C2380's `ALLOWED` list is empty and it also checks
+  that C1887 serves on port 0; with C1887 as it was, C2380 fails two checks.
+
 - **C663 and C850 no longer fail because the host is busy** (127.558). At load
   averages of 60-250, 4 of C850's 17 checks failed because a compile ran past its 20 s
   alarm and left no binary. C663 failed with "largest delay 400" because 3 s of
