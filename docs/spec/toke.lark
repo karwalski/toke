@@ -88,16 +88,17 @@ cmpx_nt: arx_nt | arx ws cmpop ws arx_nt
 un: ("-" | "~") ws un
     | "!" ws un_nsl
     | cp
-    | "s" "p" "a" "w" "n" expr_aw
+    | sctask
 un_p: ("-" | "~") ws un | "!" ws un_nsl | cp_p
 un_nsl: ("-" | "~") ws un
     | "!" ws un_nsl
     | cp_nsl
-    | "s" "p" "a" "w" "n" expr_aw
+    | sctask
 un_nt: ("-" | "~") ws un_nt
     | "!" ws un_nt
     | cp_nt
-    | "s" "p" "a" "w" "n" expr_aw
+    | sctask
+sctask: "s" "c" (ws1 prim | ws prim_p) tl_ep
 un_nt_p: ("-" | "~") ws un_nt | "!" ws un_nt | cp_nt_p
 cast_w: (ws1 "a" "s" asty)? prop?
 cast_p: (ws "a" "s" asty)? prop?
@@ -110,6 +111,7 @@ cp: prim_ew cast_w
     | prim tl_ew cast_w
     | prim tl_ep cast_p
     | "f" "n" cast_w
+    | sctype
 cp_p: prim_p_ew cast_w
     | prim_p_ep cast_p
     | prim_p tl_ew cast_w
@@ -120,12 +122,14 @@ cp_nsl: prim_ew cast_w
     | prim tl_ew cast_w
     | prim tl_ep cast_p
     | "f" "n" cast_w
+    | sctype
 cp_nt: prim_ew_nt cast_w
     | prim_tr cast1_w
     | prim_ep cast_p
     | prim tl_ew cast_w
     | prim tl_ep cast_p
     | "f" "n" cast_w
+    | sctype
 cp_nt_p: prim_ref cast_w
     | prim_typ cast1_w
     | prim_p_ep cast_p
@@ -167,7 +171,11 @@ finit: (ident | typeident) ws ":" ws expr
 finit_d: ("$" ws)? (ident | typeident) ws ":" ws expr
 aitems: expr (ws ";" ws expr)* (ws ";")? | expr ws ":" ws expr (ws ";" ws expr ws ":" ws expr)* (ws ";")?
 type: type_w | type_p
-type_w: scalar | typeident | ident ws "." ws "$" ws ident
+type_w: scalar
+    | typeident
+    | ident ws "." ws "$" ws ident
+    | sctype
+sctype: "s" "c" ws "(" ws ")" ws ":" ws retspec
 type_p: type_np_p | functype
 type_np_p: "$" ws ident
     | "*" ws type

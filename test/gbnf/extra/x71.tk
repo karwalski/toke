@@ -1,1 +1,1 @@
-m=a;f=g():i64{sc{x=spawn};<1};
+m=a;f=g():i64{sc{x=sc};<1};
