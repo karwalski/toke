@@ -402,6 +402,22 @@ programs only, never a recommendation, a `--fix` rule or a diagnostic `fix`.
 
 ### Build and CI gates
 
+- **C2140 no longer fails when two conform runs overlap** (127.584). Its router served
+  on a fixed port, 48247, and the machine-wide gate runs two suites at once. When both
+  reached C2140 together, the later server could not bind, so it exited 7 after its
+  registration diagnostics, and the other run's server answered its requests. The case
+  then reported `kept req: ... |000` and "the server died", and the last stderr line
+  it quoted was the forged route's expected `router_register_failed ... "the handler is
+  not a function"`. That looked like a genuine handler refused at run time. It was not:
+  the runtime and its handle registry were not at fault (`router.serve` is a
+  single-threaded accept loop). The case now serves on port 0 and reads the port from
+  the server's `server_listening` line. When the server stops, the case reports its
+  exit status. New guard C2380 fails any conformance script that assigns a fixed
+  number to a `*PORT` variable. C1887 is listed as an exception until its own story,
+  127.589, lands. With three copies run at once, the old case failed 4 of 15 runs and
+  the fixed case failed 0 of 60. With another listener holding port 48247, the old case
+  failed every time with the Z296 signature, and the fixed case passed.
+
 - **C663 and C850 no longer fail because the host is busy** (127.558). At load
   averages of 60-250, 4 of C850's 17 checks failed because a compile ran past its 20 s
   alarm and left no binary. C663 failed with "largest delay 400" because 3 s of
