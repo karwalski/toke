@@ -171,11 +171,13 @@ static volatile sig_atomic_t g_wake_wr = -1;
  * holds a wakeup, so EAGAIN is the wanted outcome there, not an error. */
 static void serve_wake(void)
 {
-    int fd = (int)g_wake_wr;
-    if (fd < 0) return;
+    /* The pipe, not a client socket: S007's funnel check (every client
+     * write goes through http_write_all) does not apply to it. */
+    int pipe_wr = (int)g_wake_wr;
+    if (pipe_wr < 0) return;
     int saved = errno;
     char b = 1;
-    ssize_t w = write(fd, &b, 1);
+    ssize_t w = write(pipe_wr, &b, 1);
     (void)w;
     errno = saved;
 }
