@@ -19,9 +19,11 @@
 #      it proves the kill really bypassed close, so A's survival is flush's
 #      doing and nothing else's.  a2's absence proves flush is a point in
 #      time, not a mode.
-#   3. no `.vecs.tmp` is left behind by the atomic write.
-#   4. flush returns FALSE when the write cannot happen (a directory squats on
-#      the temporary path), and the previous complete file is left intact.
+#   3. no `.vecs.tmp*` temporary is left behind by the atomic write.
+#   4. flush returns FALSE when the write cannot happen (the store's
+#      directory is read-only, so no temporary can be created; until 127.595
+#      a directory squatting on the then-fixed `.vecs.tmp` name did this),
+#      and the previous complete file is left intact.
 #   5. flush on a store with nothing dirty returns true.
 #   6. flush without the fs.write grant is CAP001 (capability gate, 121.22).
 #
@@ -30,7 +32,7 @@
 # (c15dd11 .. 8efba9ea) the program does not compile: vecstore.flush does not
 # exist.
 #
-# Story: 136.15, 127.565
+# Story: 136.15, 127.565, 127.595
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
@@ -155,17 +157,21 @@ if [ "$rc" -eq 0 ]; then ok "after SIGKILL: flushed a1 survives; unflushed a2 an
 else bad "read-back after SIGKILL (exit $rc): $out"; fi
 
 # 3. the atomic write leaves no temporary behind.
-if ls A B | /usr/bin/grep -a -q '\.tmp$'; then bad "a .vecs.tmp file was left behind: $(ls A B)"
+if ls A B | /usr/bin/grep -a -q '\.tmp'; then bad "a .vecs.tmp file was left behind: $(ls A B)"
 else ok "no .vecs.tmp left behind"; fi
 
 # 4. a failed write is reported, and the previous complete file survives it.
+if [ "$(id -u)" = 0 ]; then
+    echo "  SKIP: flush over a read-only directory (running as root, which writes there anyway)"
+else
 before="$(cksum < A/docs.vecs)"
-mkdir A/docs.vecs.tmp
+chmod a-w A
 out="$(VFPHASE=fail ./vf --allow-write --allow-read 2>&1)"; rc=$?
+chmod u+w A
 after="$(cksum < A/docs.vecs)"
 if [ "$rc" -eq 0 ] && [ "$before" = "$after" ]; then ok "flush returns false when it cannot write; the previous file is untouched"
-else bad "flush over an unwritable temp path (exit $rc, file changed: $([ "$before" = "$after" ] && echo no || echo yes)): $out"; fi
-rmdir A/docs.vecs.tmp
+else bad "flush into a read-only directory (exit $rc, file changed: $([ "$before" = "$after" ] && echo no || echo yes)): $out"; fi
+fi
 
 # 5. flush with nothing dirty is a successful no-op.
 out="$(VFPHASE=clean ./vf --allow-write --allow-read 2>&1)"; rc=$?

@@ -751,6 +751,21 @@ Tests: `C1860`–`C1866`, `D605`–`D608` (`6055e9ca`, `c79119a7`, `e5678505`, `
 
 ### Fixed — standard library
 
+- **A `std.vecstore` handle shared between tasks is defined, and concurrent
+  saves of one collection file leave one save's whole content** (127.595).
+  A collection had no lock: `vecstore.upsert`, `vecstore.delete`,
+  `vecstore.deletebefore`, `vecstore.search` and `vecstore.count` touched the
+  entry array while a flush wrote it, so a handle shared between `sc` tasks
+  was a data race (a growth under a concurrent search read freed memory).
+  And every save wrote the fixed temporary `{name}.vecs.tmp`, so two saves of
+  one file at once (two stores opened on one directory) wrote into the same
+  temporary, could install a mix of both, and the second save's rename
+  failed (`vecstore.flush` returned `false`). Each collection now has its own
+  lock, held by every operation and by its save, and each save creates its
+  own temporary (`{name}.vecs.tmp.{pid}.{n}`, exclusive create, the file mode
+  unchanged) before the atomic rename. No toke-visible signature changes.
+  Tests: C2421 (TSan-clean; every case fails on the base), C435 updated.
+
 - **A `std.file` failure belongs to the call that failed, in every task**
   (127.594). The byte calls (`file.readbytes`, `file.writebytes`,
   `file.readrange`, `file.size`) still wrote a process-wide last-error slot
