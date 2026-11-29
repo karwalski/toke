@@ -2338,6 +2338,37 @@ static void report_drain_timeout(unsigned killed)
     fflush(stderr);
 }
 
+/*
+ * forget_reaped -- a drain must not wait for, or SIGKILL, a worker the
+ * supervision loop's waitpid(-1) has already reaped (127.591).
+ *
+ * The loop reaps first and acts on the reload and shutdown flags after, so
+ * a worker that exited in the same iteration as a SIGTERM or SIGHUP still
+ * had its pid in the table when the drain began: kill() and waitpid() on it
+ * failed (ECHILD), the drain counted it as running until
+ * HTTP_DRAIN_TIMEOUT_SECS, then SIGKILLed the pid -- by then possibly another
+ * process's -- and wrote "drain_timeout killed=1".  Once workers stop at
+ * their first flag test (the rest of 127.591) this is the normal shape of a
+ * SIGTERM during start (every worker forked with the flag set exits at
+ * once): measured 3 of 3 SIGTERMs sent as server_listening was read.  So the
+ * drain forgets the
+ * reaped pid before it signals anyone, and treats ECHILD from its own
+ * waitpid() as "gone" (drain_reaped).
+ */
+static void forget_reaped(pid_t *pids, uint64_t n, pid_t died)
+{
+    if (died <= 0) return;
+    for (uint64_t i = 0; i < n; i++)
+        if (pids[i] == died) pids[i] = -1;
+}
+
+/* drain_reaped -- the drain's waitpid(pid, WNOHANG) result says the worker
+ * is gone: reaped now, or no longer a child (reaped elsewhere). */
+static int drain_reaped(pid_t pid, pid_t got)
+{
+    return got == pid || (got < 0 && errno == ECHILD);
+}
+
 /* worker_loop — accept and handle connections; exits when shutdown is set. */
 static void worker_loop(int srv_fd, TkHttpRouter *r)
 {
@@ -2442,6 +2473,7 @@ TkHttpErr http_serve_workers(TkHttpRouter *r, const char *host,
         /* ── SIGHUP graceful reload (Story 59.4.8) ── */
         if (g_reload_requested) {
             g_reload_requested = 0;
+            forget_reaped(g_worker_pids, nworkers, died);   /* 127.591 */
             /* Send SIGTERM to old workers, then fork fresh ones */
             for (uint64_t i = 0; i < nworkers; i++) {
                 if (g_worker_pids[i] > 0)
@@ -2455,7 +2487,7 @@ TkHttpErr http_serve_workers(TkHttpRouter *r, const char *host,
                     if (g_worker_pids[i] <= 0) continue;
                     int ws2 = 0;
                     pid_t p2 = waitpid(g_worker_pids[i], &ws2, WNOHANG);
-                    if (p2 == g_worker_pids[i])
+                    if (drain_reaped(g_worker_pids[i], p2))   /* 127.591 */
                         g_worker_pids[i] = -1;
                     else
                         all = 0;
@@ -2500,6 +2532,7 @@ TkHttpErr http_serve_workers(TkHttpRouter *r, const char *host,
         }
 
         if (g_shutdown_requested) {
+            forget_reaped(g_worker_pids, nworkers, died);   /* 127.591 */
             /* Send SIGTERM to all live workers */
             for (uint64_t i = 0; i < nworkers; i++) {
                 if (g_worker_pids[i] > 0)
@@ -2514,7 +2547,7 @@ TkHttpErr http_serve_workers(TkHttpRouter *r, const char *host,
                     if (g_worker_pids[i] <= 0) continue;
                     int ws = 0;
                     pid_t p = waitpid(g_worker_pids[i], &ws, WNOHANG);
-                    if (p == g_worker_pids[i])
+                    if (drain_reaped(g_worker_pids[i], p))   /* 127.591 */
                         g_worker_pids[i] = -1;
                     else
                         all_done = 0;
@@ -6886,11 +6919,15 @@ TkHttpErr http_serve_tls_workers(TkHttpRouter *r, const char *host,
         if (g_reload_requested) {                 /* 121.53 (1) */
             g_reload_requested = 0;
             tk_log_reopen_files();
+            /* 127.591: not a worker reaped just now (forget_reaped) -- its
+             * slot is respawned below, and its pid may be reused already. */
             for (uint64_t i = 0; i < nworkers; i++)
-                if (tls_pids[i] > 0) kill(tls_pids[i], SIGHUP);
+                if (tls_pids[i] > 0 && tls_pids[i] != died)
+                    kill(tls_pids[i], SIGHUP);
         }
 
         if (g_shutdown_requested) {
+            forget_reaped(tls_pids, nworkers, died);   /* 127.591 */
             for (uint64_t i = 0; i < nworkers; i++) {
                 if (tls_pids[i] > 0) kill(tls_pids[i], SIGTERM);
             }
@@ -6901,7 +6938,7 @@ TkHttpErr http_serve_tls_workers(TkHttpRouter *r, const char *host,
                     if (tls_pids[i] <= 0) continue;
                     int ws = 0;
                     pid_t p = waitpid(tls_pids[i], &ws, WNOHANG);
-                    if (p == tls_pids[i])
+                    if (drain_reaped(tls_pids[i], p))   /* 127.591 */
                         tls_pids[i] = -1;
                     else
                         all_done = 0;
