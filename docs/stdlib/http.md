@@ -264,6 +264,15 @@ later to replace one that died are not reported here (a delayed replacement
 writes `kind=worker_respawn_backoff`). The single-process path (`workers`
 `1`) forks nothing and writes neither line.
 
+A `SIGTERM` or `SIGINT` may be sent at any moment from the `server_listening`
+line on -- including the moment that line, or `workers_started`, is read -- and
+the server exits with status 0: a worker that is idle, still starting, or just
+finishing a connection exits without waiting for another one, and the same holds
+for the single-process server (story 127.591). Until then a signal that reached
+a worker before it was waiting for a connection was missed, and the supervisor
+waited the full 10 seconds and killed it (`drain_timeout`). A connection in
+progress is handled as before: the worker stops when it returns.
+
 ## Abandoned requests
 
 A client that sends a request and goes away before reading the answer is

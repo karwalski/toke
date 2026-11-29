@@ -791,6 +791,42 @@ Tests: `C1860`–`C1866`, `D605`–`D608` (`6055e9ca`, `c79119a7`, `e5678505`, `
   and C081 waits for `workers_started` and asserts `n=3` before counting children
   (with the program falling back to `TK_HTTP_WORKERS=5` it reads `n=5`).
 
+- **A pre-fork HTTP worker no longer misses a `SIGTERM` that arrives before it is
+  waiting for a connection** (127.591). `worker_loop()` and `tls_worker_loop()`
+  blocked in `accept()` and tested the shutdown flag only when `accept()` came back
+  `EINTR`, so a signal that reached a worker still starting (or between one
+  connection and the next) set the flag and was lost: the worker blocked until the
+  next connection, and the supervisor waited the 10 s drain, SIGKILLed it and wrote
+  `drain_timeout`. Measured with a SIGTERM sent as `workers_started` was read: 7 of
+  20 and 79 of 100 pools before (the 100 under heavier load); 0 of 1,000 after. The three accept loops
+  (`http_serve`, the plain and TLS workers, single-process paths included) are now
+  one, `serve_accept_loop()`: a per-process self-pipe that the shutdown and
+  log-reopen handlers write to, the flags tested before every wait, and `poll()` on
+  the listener and the pipe with a non-blocking listener (a worker that loses a
+  connection to another goes back to `poll()`); the accepted socket is set blocking
+  explicitly, since macOS `accept()` copies `O_NONBLOCK`. No timer, and no
+  `select()` `FD_SETSIZE` limit. Every serving entry point also holds `SIGTERM`
+  and `SIGINT` blocked from before its bind until its handler is installed, so a
+  signal sent as `server_listening` is read is delivered to the handler (exit 0)
+  instead of taking the default action (it was status 0 or death by SIGTERM
+  depending on timing: 1 of 300 single-process runs before the hold, 0 of 1,000
+  with it); a failed start releases it
+  first. With workers that now stop at their first flag test, a SIGTERM during
+  start exposed a supervisor defect: a worker the supervision loop's
+  `waitpid(-1)` reaped in the same iteration as the signal stayed in the drain's
+  table, so the drain waited the full 10 s and then SIGKILLed that pid (by then
+  possibly another process's) and wrote `drain_timeout killed=1` (3 of 3 SIGTERMs
+  at `server_listening`). The drains now forget the reaped pid before signalling
+  and treat `ECHILD` as gone, and the TLS supervisor's `SIGHUP` forward skips it;
+  0 of 300 after. A `SIGHUP` log reopen in an idle worker now happens
+  at once instead of at the next connection, and `http_shutdown()` wakes an idle
+  loop. A worker that cannot create its pipe prints an `error:` line and exits 1
+  (respawned on the 121.29 backoff); the single-process path returns a start
+  failure. New conformance case C2400 (SIGTERM at `workers_started`, 8 plain and 4
+  TLS pools, 4 of 12 rounds `drain_timeout` on the old loops; and at
+  `server_listening`, a plain pool and a single process, 4 rounds each); S002
+  drops its 0.5 s settle.
+
 - **`df.filter(d;col;op;val)` reads its `op` and `val` strings** (138.66). The
   glue passed `op`'s pointer to the C filter as its operator code and `val`'s
   pointer bits as the f64 threshold, so every documented call

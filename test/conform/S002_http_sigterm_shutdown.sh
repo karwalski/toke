@@ -30,7 +30,7 @@
 # Negative control: with install_shutdown_handler() on signal() (SA_RESTART)
 # the supervisor writes "drain_timeout killed=4" and the first check fails.
 #
-# Story: 127.69, 127.566, 127.583
+# Story: 127.69, 127.566, 127.583, 127.591
 
 set -uo pipefail
 
@@ -121,12 +121,13 @@ if [ "${NSTARTED}" != 4 ] || [ "${NWORKERS}" != 4 ]; then
 fi
 echo "  workers forked: ${NWORKERS} (workers_started n=${NSTARTED}; supervisor ${SRV_PID}, port ${PORT})"
 
-# Every worker is now blocked in accept() with nothing in flight — exactly the
-# state the regression could not interrupt.  (workers_started says the forks
-# are done, not that each worker has reached accept(); a SIGTERM that lands
-# before a worker's accept() is lost, so the case gives them a moment --
-# that window is a runtime defect of its own, filed with 127.583.)
-sleep 0.5
+# The workers are idle with nothing in flight (the port answered above, so
+# at least one is in its accept loop) -- the state the regression could not
+# interrupt.  No settle: until 127.591 a SIGTERM that reached a worker before
+# it was blocked in accept() was lost, and the case slept 0.5 s here to avoid
+# that window.  serve_accept_loop() now tests the flag before every wait and
+# the handler wakes the wait, so a SIGTERM at any point is honoured; C2400
+# sends one the moment workers_started is read.
 
 T0=$(python3 -c 'import time;print(time.time())')
 kill -TERM "${SRV_PID}"
