@@ -21,6 +21,7 @@
 #include <netinet/in.h>
 #include <arpa/inet.h>
 #include "tk_bind.h"   /* 135.33 */
+#include "tk_nosigpipe.h" /* 127.576: net.write sends every byte, one unit */
 #include "tk_strhdr.h" /* 127.170: net.read returns a sealed string */
 #include "tk_array.h"   /* 138.25: net.resolve returns [str] */
 #include "tk_runtime.h" /* 138.25: tk_current_error, tk_err_box, tk_err_msg */
@@ -105,11 +106,19 @@ int64_t tk_net_read_w(int64_t conn) {
     return (int64_t)(intptr_t)buf;
 }
 
+/* net.write(conn; data) -- the byte count, which is data's length, or 0 on
+ * failure.  127.576: this was ONE write(2).  A socket that took part of a
+ * long buffer returned the short count and left the rest to a second call,
+ * which another task's net.write could precede -- a torn message; a peer that
+ * had closed raised SIGPIPE and ended the program.  tk_send_all sends every
+ * byte under the descriptor's lock (tk_fdlock.h), with MSG_NOSIGNAL, so one
+ * net.write is one unit on the stream and a closed peer is a 0, not a death. */
 int64_t tk_net_write_w(int64_t conn, int64_t data) {
     const char *s = (const char *)(intptr_t)data;
     if (!s) return 0;
-    ssize_t n = write((int)conn, s, tk_strlen(s));
-    return (n < 0) ? 0 : (int64_t)n;
+    size_t len = tk_strlen(s);
+    if (tk_send_all((int)conn, s, len) != 0) return 0;
+    return (int64_t)len;
 }
 
 int64_t tk_net_close_w(int64_t conn) {

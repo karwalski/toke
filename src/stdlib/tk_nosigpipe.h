@@ -29,6 +29,9 @@
  *                     http_write_all, ENOTSOCK falls back to write(2): the
  *                     *_handle_fd hooks are also handed pipes and files, and
  *                     a non-socket cannot be the closed-peer case.
+ *                     127.576: the loop holds fd's lock (tk_fdlock.h), so
+ *                     another thread's tk_send_all / os.write / net.write to
+ *                     the same descriptor never lands inside this buffer.
  *
  * http.c's HTTP_SEND_FLAGS and http_sock_nosigpipe() are these.
  */
@@ -37,6 +40,7 @@
 #include <sys/types.h>
 #include <sys/socket.h>
 #include <unistd.h>
+#include "tk_fdlock.h"   /* 127.576 */
 
 #ifdef MSG_NOSIGNAL
 #define TK_SEND_FLAGS MSG_NOSIGNAL
@@ -58,19 +62,27 @@ static inline int tk_send_all(int fd, const void *buf, size_t len)
 {
     const char *p   = (const char *)buf;
     size_t      off = 0;
+    int         rc  = 0;
     if (fd < 0) { errno = EBADF; return -1; }   /* a closed handle's -1 */
+    tk_fd_lock(fd);
     while (off < len) {
         ssize_t n = send(fd, p + off, len - off, TK_SEND_FLAGS);
         if (n < 0 && errno == ENOTSOCK)          /* a pipe or file handed to */
             n = write(fd, p + off, len - off);   /* a *_handle_fd test hook  */
         if (n < 0) {
             if (errno == EINTR) continue;
-            return -1;
+            rc = -1;
+            break;
         }
-        if (n == 0) return -1;
+        if (n == 0) { rc = -1; break; }
         off += (size_t)n;
     }
-    return 0;
+    {
+        int e = errno;      /* callers read errno after a -1 */
+        tk_fd_unlock(fd);
+        errno = e;
+    }
+    return rc;
 }
 
 #endif /* TK_NOSIGPIPE_H */

@@ -504,6 +504,13 @@ static int eff_granted(int ci) {
 
 /* ── Diagnostics ──────────────────────────────────────────────────── */
 
+/* 127.576: a CAPnnn diagnostic is several stdio calls (a text line, then,
+ * under TK_DIAG_JSON, a JSON record built field by field), so stderr's lock
+ * is held for the whole of it: another task's io.eprintln cannot land inside
+ * the record a repair loop parses line by line. */
+#define TK_DIAG_LOCK()   flockfile(stderr)
+#define TK_DIAG_UNLOCK() funlockfile(stderr)
+
 static void json_str(FILE *f, const char *s) {
     fputc('"', f);
     for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
@@ -529,6 +536,7 @@ static void deny_class(uint32_t cap) {
     int ci = class_index(cap);
     const char *cls = tk_cap_class_name(cap);
     const char *flag = cap_flag_hint(cap);
+    TK_DIAG_LOCK();
     if (!g_narrow || ci < 0) {
         fprintf(stderr,
             "CAP001: capability '%s' required but not granted\n"
@@ -541,6 +549,7 @@ static void deny_class(uint32_t cap) {
                 "{\"diagnostic_id\":\"CAP001\",\"severity\":\"error\",\"stage\":\"runtime\","
                 "\"capability\":\"%s\",\"fix\":\"grant %s or tkc.toml [capabilities] %s = true\"}\n",
                 cls, flag, ci >= 0 ? k_key[ci] : "all");
+        TK_DIAG_UNLOCK();
         exit(1);
     }
     fprintf(stderr,
@@ -555,6 +564,7 @@ static void deny_class(uint32_t cap) {
             fprintf(stderr, ",\"fix\":\"tkc.toml [capabilities] %s = true\"", k_key[ci]);
         fputs("}\n", stderr);
     }
+    TK_DIAG_UNLOCK();
     exit(1);
 }
 
@@ -604,6 +614,7 @@ static void deny_scope(int ci, const char *scope, int canon_ok, int b, int r, co
     else if (want == 2 && toml_unsafe(scope)) cant = CANT_TOML;
     int where = cant == CAN ? want : 0;
 
+    TK_DIAG_LOCK();
     if (why && !*scope) {
         fprintf(stderr, "CAP002: capability '%s' is granted, but only for listed scopes\n", k_dot[ci]);
     } else {
@@ -651,6 +662,7 @@ static void deny_scope(int ci, const char *scope, int canon_ok, int b, int r, co
         }
         fputs("}\n", stderr);
     }
+    TK_DIAG_UNLOCK();
     exit(1);
 }
 
@@ -921,6 +933,7 @@ const char *tk_cap_sockname(int fd, char buf[TK_CAP_ADDRSTRLEN], uint64_t *port)
 /* CAP004: the OS layer is weaker than the grants, or absent.  A warning:
  * the program runs, and the broker still enforces every grant. */
 static void os_warn(const char *layer, const char *reason) {
+    TK_DIAG_LOCK();
     fputs("CAP004: OS-level enforcement (os_enforce) is partial: ", stderr);
     text_str(stderr, reason);
     fputs("; the in-process broker still enforces every grant\n", stderr);
@@ -932,6 +945,7 @@ static void os_warn(const char *layer, const char *reason) {
         json_str(stderr, reason);
         fputs("}\n", stderr);
     }
+    TK_DIAG_UNLOCK();
 }
 
 /* The grant(s) whose scopes the OS layer admits for class ci, which is not
@@ -1048,6 +1062,7 @@ static int flag_class(const char *arg, const char **val) {
  * the flag and the reason can hold text from the command line, so the text
  * line escapes them as deny_scope does. */
 static void refuse(const char *flag, const char *why) {
+    TK_DIAG_LOCK();
     fputs("CAP003: ", stderr);
     text_str(stderr, flag);
     fputs(" refused: ", stderr);
@@ -1061,6 +1076,7 @@ static void refuse(const char *flag, const char *why) {
         json_str(stderr, why);
         fputs("}\n", stderr);
     }
+    TK_DIAG_UNLOCK();
     exit(1);
 }
 

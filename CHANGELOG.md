@@ -751,6 +751,36 @@ Tests: `C1860`–`C1866`, `D605`–`D608` (`6055e9ca`, `c79119a7`, `e5678505`, `
 
 ### Fixed — standard library
 
+- **One output call is one unit: concurrent writers no longer tear lines**
+  (127.576; `docs/spec/semantics.md` 7.1.8 now states the guarantee per
+  writer class). The audit of every stdlib writer found `io.print`,
+  `io.println`, `io.eprint`, `io.eprintln` and the single-call printers
+  already atomic (one stdio call, which holds the stream's lock), and five
+  classes that were not. (1) `os.write` looped over write(2) with no lock,
+  so a long buffer to a pipe or socket was split by another thread's write;
+  on fd 1 / fd 2 it also wrote past stdio's buffer, into the middle of a line
+  `io.print` had half flushed. (2) `json.print` of a string or an array
+  (`tk_json_print_str`/`_arr`/`_arr_bool`/`_arr_str`), `db.print` and the
+  `CAPnnn` runtime diagnostics made one stdio call per piece. (3)
+  `file.write` / `file.append` (and `appendline`, `writelines`, `copy`'s
+  destination) wrote through stdio in buffer-sized pieces after an `O_TRUNC`
+  open, so two appenders tore lines and two writers of one path left a mix
+  of both; `file.writebytes` had the same truncate race. (4) `net.write` was
+  one write(2) that could return a short count (and raised `SIGPIPE` on a
+  closed peer); `sse.emit` likewise; `tk_send_all` (ws frames, router
+  replies) looped with no lock. Now: a per-descriptor mutex
+  (`src/stdlib/tk_fdlock.h`) is held across every descriptor writer's loop,
+  and on fd 1 / fd 2 it also holds the stdio lock and flushes first; the
+  multi-call printers hold `flockfile` for the whole value; the file writers
+  take `flock(LOCK_EX)` on a regular file for the whole write, truncate under
+  it, and write with direct write(2) calls; `net.write` and `sse` send every
+  byte through `tk_send_all` (`MSG_NOSIGNAL`). `net.write` now returns the
+  full length or `0`, never a short count. HTTP server responses are written
+  by the connection's own thread and were not changed.
+  `test/conform/C2410_output_write_atomicity.sh` (8 threads, 20 KB lines;
+  12 of its 16 cases fail on the previous tree; all pass now, the mixed
+  stdout case also under TSan).
+
 - **`df.filter(d;col;op;val)` reads its `op` and `val` strings** (138.66). The
   glue passed `op`'s pointer to the C filter as its operator code and `val`'s
   pointer bits as the f64 threshold, so every documented call

@@ -35,6 +35,12 @@ Each line is a single JSON object (NDJSON) written to stderr:
 `ts` is the UTC wall-clock time in ISO 8601 with milliseconds, a string —
 not a number of milliseconds.
 
+Each line, in either format, is built in memory and written with one
+`fwrite` to the sink's stdio stream, so lines from concurrent tasks are never
+torn: one comes whole before or after another (`docs/spec/semantics.md`
+7.1.8). A line logged to a file by *another process* is ordered only by the
+kernel's per-write(2) rule for `O_APPEND`.
+
 ### Text
 
 When the format is set to `text`, output is human-readable, and carries no

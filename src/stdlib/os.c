@@ -11,6 +11,7 @@
 #include "os.h"
 #include "capabilities.h"   /* 124.4c2: fs/env capability gates */
 #include "tk_exitfail.h"    /* 127.231: os.exit(0) keeps a recorded failure */
+#include "tk_fdlock.h"      /* 127.576: one os.write is one unit */
 
 #include <fcntl.h>
 #include <unistd.h>
@@ -74,22 +75,29 @@ int64_t tk_os_read(int64_t fd, int64_t count) {
  * This loops until every byte is written, retries EINTR, and reports the
  * errno with the count that did reach the descriptor.  EAGAIN on a
  * non-blocking descriptor is an error, not a retry: spinning on it would be
- * a busy-wait the caller did not ask for. */
+ * a busy-wait the caller did not ask for.
+ *
+ * 127.576: the loop runs under fd's lock (tk_fdlock.h), so another task's
+ * os.write (or net.write, ws.send ...) to the same descriptor cannot land
+ * between two of its write(2) calls, and on fd 1 / fd 2 it lands between two
+ * whole io.print calls, not inside a line stdio has half written. */
 OsWriteResult os_write_all(int fd, const char *s, size_t len) {
     OsWriteResult r = {0, 0};
+    tk_fd_lock(fd);
     while ((size_t)r.written < len) {
         ssize_t n = write(fd, s + r.written, len - (size_t)r.written);
         if (n < 0) {
             if (errno == EINTR) continue;
             r.err = errno;
-            return r;
+            break;
         }
         if (n == 0) {          /* no progress and no errno: do not spin */
             r.err = EIO;
-            return r;
+            break;
         }
         r.written += (int64_t)n;
     }
+    tk_fd_unlock(fd);
     return r;
 }
 

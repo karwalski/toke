@@ -28,6 +28,7 @@
 #include <sys/time.h>
 #include <signal.h>      /* 121.84: SIGPIPE held off around stream writes */
 #include <pthread.h>     /* 121.84: pthread_sigmask (per-thread mask) */
+#include <sys/file.h>    /* 127.576: flock -- one write call is one unit */
 
 /* Map errno to a FileErrKind after a failed POSIX call.
  *
@@ -121,15 +122,48 @@ static FileErr make_open_err(const char *path, int err_no, const char *fallback)
  * stream is used so stdio's writes are ordinary blocking writes: a write to a
  * FIFO whose reader is slow waits for it instead of failing with EAGAIN after
  * a short write.  On a regular file the flag changes nothing.
+ *
+ * 127.576: a write-mode open of a regular file takes write_lock() -- flock
+ * LOCK_EX, and for "w" the truncation, which used to be O_TRUNC at open and
+ * so happened outside any lock.  The lock is held until the stream (and so
+ * the descriptor) is closed: one file.write / file.append / file.copy is one
+ * unit against every other on the same file.
  */
+/* 127.576: lock a descriptor just opened for writing, for the length of one
+ * stdlib write call; the close releases it.  Concurrent writers of one file
+ * open separate descriptors, so a per-descriptor mutex cannot serialise them:
+ * flock(2) on the file can, across tasks and across toke processes.
+ *   - file.append: with the lock held, every byte of one call lands
+ *     contiguously at end-of-file (O_APPEND alone promises that only per
+ *     write(2), and a long content takes several).
+ *   - file.write: truncating AFTER the lock is taken means the file ends up
+ *     as one writer's whole content.  With O_TRUNC at open, two writers both
+ *     truncated first and then both wrote from offset 0, so the longer one's
+ *     tail survived under the shorter one's bytes -- a mix of the two.
+ * Only a regular file is locked: a FIFO or device has no contents to mix.
+ * flock is advisory; a filesystem that does not support it (some network
+ * mounts) returns an error that is ignored -- the write then goes ahead
+ * unlocked, as it always did.  An ftruncate failure is the call's error. */
+static int write_lock(int fd, int truncate)
+{
+    struct stat st;
+    if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) return 0;
+    while (flock(fd, LOCK_EX) != 0 && errno == EINTR) { }
+    if (truncate && ftruncate(fd, 0) != 0) return errno ? errno : EIO;
+    return 0;
+}
+
 static FILE *fopen_nofollow(const char *path, const char *mode)
 {
     int flags;
     if      (mode[0] == 'r') flags = O_RDONLY;
-    else if (mode[0] == 'w') flags = O_WRONLY | O_CREAT | O_TRUNC;
+    else if (mode[0] == 'w') flags = O_WRONLY | O_CREAT;   /* truncated under the lock */
     else if (mode[0] == 'a') flags = O_WRONLY | O_CREAT | O_APPEND;
     else return fopen(path, mode);   /* unknown mode: fall back */
-    int fd = open(path, flags | O_NOFOLLOW | O_NONBLOCK, 0644);
+    /* 127.576: O_CLOEXEC -- a write holds flock on this descriptor, and a
+     * child another task spawns mid-write would otherwise inherit it and keep
+     * the lock (shared by the open file description) until the child exits. */
+    int fd = open(path, flags | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC, 0644);
     if (fd < 0) return NULL;          /* errno set (ELOOP on symlink, ENXIO on a readerless FIFO) */
 #ifdef F_SETNOSIGPIPE
     /* 127.273: on Darwin the SIGPIPE a failed write(2) raises is sent to the
@@ -145,6 +179,10 @@ static FILE *fopen_nofollow(const char *path, const char *mode)
     int fl = fcntl(fd, F_GETFL);
     if (fl < 0 || fcntl(fd, F_SETFL, fl & ~O_NONBLOCK) < 0) {
         int e = errno; close(fd); errno = e; return NULL;
+    }
+    if (mode[0] != 'r') {
+        int e = write_lock(fd, mode[0] == 'w');
+        if (e) { close(fd); errno = e; return NULL; }
     }
     FILE *f = fdopen(fd, mode);
     if (!f) { int e = errno; close(fd); errno = e; }
@@ -389,7 +427,13 @@ static void sigpipe_release(SigpipeGuard *g)
 /* file_write / file_append: open, write, flush, close -- every step checked.
  * fclose is checked even after a successful fflush: it can still report a
  * deferred error (NFS and some FUSE filesystems report write-back failures at
- * close). */
+ * close).
+ *
+ * 127.576: the content goes to the descriptor in direct write(2) calls, not
+ * through fputs: stdio cut a long content at its buffer size, and each piece
+ * was a separate write.  The calls run under write_lock (fopen_nofollow), so
+ * the whole content is one unit; the stream holds no buffered bytes, and the
+ * fflush / fclose checks stay for the close-time errors above. */
 static BoolFileResult file_put(const char *path, const char *content,
                                const char *mode, const char *fallback)
 {
@@ -399,7 +443,20 @@ static BoolFileResult file_put(const char *path, const char *content,
     SigpipeGuard g;
     sigpipe_hold(&g);
     int saved = 0;
-    if (fputs(content, f) == EOF) saved = errno ? errno : EIO;
+    {
+        int fd = fileno(f);
+        size_t len = tk_strlen(content), done = 0;   /* a sealed str's length is its C length */
+        while (done < len) {
+            ssize_t n = write(fd, content + done, len - done);
+            if (n < 0) {
+                if (errno == EINTR) continue;
+                saved = errno ? errno : EIO;
+                break;
+            }
+            if (n == 0) { saved = EIO; break; }
+            done += (size_t)n;
+        }
+    }
     if (!saved && fflush(f) != 0) saved = errno ? errno : EIO;
     if (fclose(f) != 0 && !saved) saved = errno ? errno : EIO;
     sigpipe_release(&g);
@@ -1152,7 +1209,9 @@ BoolFileResult file_writebytes(const char *path, const uint8_t *data, uint64_t l
     /* O_NONBLOCK for the same reason as the read side: opening a FIFO for
      * writing with no reader blocks, and ENXIO is the non-blocking form of
      * that — reported as "not a regular file", which is what it means. */
-    int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW | O_NONBLOCK, 0644);
+    /* 127.576: no O_TRUNC -- the file is truncated under write_lock below,
+     * so concurrent writebytes of one path leave one writer's whole bytes. */
+    int fd = open(path, O_WRONLY | O_CREAT | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC, 0644);
     if (fd < 0) {
         int saved = errno;
         FileErrKind k = file_open_kind_at(path, errno, &saved);
@@ -1180,6 +1239,17 @@ BoolFileResult file_writebytes(const char *path, const uint8_t *data, uint64_t l
                                                : "not a regular file (fifo, socket or device)",
                           path);
         return r;
+    }
+
+    {
+        int le = write_lock(fd, 1);   /* 127.576: lock, then truncate */
+        if (le) {
+            close(fd);
+            r.is_err = 1;
+            r.err = file_fail(FILE_ERR_IO, "file.writebytes: truncate failed: %s: %s",
+                              strerror(le), path);
+            return r;
+        }
     }
 
     uint64_t done = 0;

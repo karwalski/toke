@@ -174,7 +174,7 @@ Reads available data. Returns `0` (the none sentinel) when the peer has closed t
 
 ### tls.write(conn: tlsconn; data: str): bool
 
-Writes `data`. `false` if the write failed, typically because the connection is closed.
+Writes `data`. `false` if the write failed, typically because the connection is closed. One call is one `SSL_write` of the whole of `data` under the connection's lock, so writes from two tasks on one connection are never interleaved (`docs/spec/semantics.md` 7.1.8).
 
 ### tls.close(conn: tlsconn): bool
 

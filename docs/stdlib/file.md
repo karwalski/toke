@@ -88,9 +88,13 @@ f=writefile():i64{
 };
 ```
 
+**Concurrent writers (127.576).** On a regular file the call holds an exclusive `flock` on the file for the whole write and truncates it under that lock (not at open). After concurrent `file.write` calls to one path, from tasks or from other toke processes, the file holds one call's whole content, never a mix. Until 127.576 the content went out through stdio in buffer-sized pieces after an `O_TRUNC` open, so two writers both truncated and both wrote from offset 0 and the file could end with one writer's bytes over the other's tail. The lock is advisory (a program that does not `flock` is not held back; a filesystem without `flock` writes unlocked) and readers take none: a `file.read` during the write can see the file empty or part written. For an atomic replace, write a temporary file and `file.move` it over the target. A fifo is not locked; two writers of one fifo are ordered only up to `PIPE_BUF` bytes per write.
+
 ### file.append(path: $str; content: $str): bool!$fileerr
 
 Appends `content` to the end of the file at `path`, creating the file if it does not exist. Returns `true` on success; does not truncate existing content.
+
+**Concurrent writers (127.576).** The content of one call is added as one contiguous run at the end of the file: the call holds an exclusive `flock` on a regular file for its whole write, so another task's (or another toke process's) `file.append` comes before or after it, never inside it. `file.appendline` and `file.writelines` are one unit each in the same way. Before 127.576 a content longer than stdio's buffer left in several write(2) calls, and lines from two appenders were torn.
 
 A fifo with no reader is `$fileerr.$notregular` at once, and a full disk or a reader that closes early is `$fileerr.$io`, as for `file.write`.
 
@@ -296,7 +300,9 @@ set as above: `$notfound` (a parent directory is missing), `$permission`, `$isdi
 `$notregular`, `$symlink`, `$io`, `$badarg`.
 
 **There is no atomic replace.** The file is opened create-or-truncate, mode
-`0644`, and written in place, exactly like `file.write`. A failure partway
+`0644`, and written in place, exactly like `file.write` -- truncated under an
+exclusive `flock` that is held for the whole write, so concurrent
+`file.writebytes` calls to one path leave one call's whole bytes (127.576). A failure partway
 through therefore leaves a partially written file; the `$io` message says how
 many bytes reached the disk, and deleting the remains is the caller's decision.
 
