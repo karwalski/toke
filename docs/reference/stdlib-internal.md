@@ -89,16 +89,16 @@ Every `tk_*` function defined in `src/stdlib/*.c` that no `.tki` export resolves
 
 | Class | Meaning | Symbols |
 |---|---|---|
-| `emitted` | the compiler emits a call to it by name: a lowering target | 74 |
+| `emitted` | the compiler emits a call to it by name: a lowering target | 75 |
 | `c-internal` | called only from other C in `src/stdlib/` | 173 |
 | `alias` | reachable from toke only under a spelling generation will not publish -- a legacy alias of a published name | 9 |
 | `c-api` | a documented C entry point: no toke spelling and no caller in `src/`, but a header, doc page or test names it as API (`scripts/stdlib_c_api.txt` cites which) | 29 |
 | `dead` | nothing in `src/` calls it, no toke spelling reaches it and it is not a documented C API (a unit test under `test/` may call it); each is acknowledged in `scripts/stdlib_c_api.txt` with the reason | 1 |
-| | **total** | **286** |
+| | **total** | **287** |
 
 A `c-api` symbol is kept for C callers -- an embedder, a C unit test, the conformance harness -- and is listed with the file that documents it. A `dead` symbol is finished or half-finished code with no way in: wiring it up is an interface decision, and deleting it is a glue decision. Neither is made by this page.
 
-### `emitted` (74)
+### `emitted` (75)
 
 | Symbol | Defined in | Detail |
 |---|---|---|
@@ -153,6 +153,7 @@ A `c-api` symbol is kept for C callers -- an embedder, a C unit test, the confor
 | `tk_map_put` | `collections_glue.c` | - |
 | `tk_map_set_inplace_w` | `collections_glue.c` | - |
 | `tk_map_set_w` | `collections_glue.c` | - |
+| `tk_match_trap` | `tk_runtime.c` | - |
 | `tk_nil_trap` | `tk_runtime.c` | - |
 | `tk_os_o_append` | `os.c` | - |
 | `tk_os_o_creat` | `os.c` | - |

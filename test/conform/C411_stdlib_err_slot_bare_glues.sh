@@ -84,7 +84,7 @@ f=main():i64{
 
 expect "6-toon-dec-parse" "$(run 'm=main;i=io:std.io;i=toon:std.toon;i=s:std.str;
 f=main():i64{
-  io.println(mt toon.dec("") {$ok:v "ok";$err:e mt e {$parse:m s.concat("parse|";m);$type:m s.concat("type|";m);$missing:m s.concat("missing|";m)}});
+  io.println(mt toon.dec("") {$ok:v "ok";$err:e mt e {$parse:m s.concat("parse|";m);$type:m s.concat("type|";m);$missing:m s.concat("missing|";m);$toolarge:m s.concat("toolarge|";m)}});
   <0
 };')" "parse|empty input|"
 
