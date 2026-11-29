@@ -11,7 +11,7 @@
 #include "file.h"
 #include "tk_strhdr.h"  /* 127.295: tk_strlen (O(1) for a sealed str) */
 #include <stdio.h>
-#include <stdarg.h>   /* 135.10: formatted last-error messages */
+#include <stdarg.h>   /* 135.10: formatted failure messages */
 #include <stdlib.h>
 #include <string.h>
 #include "tk_c99_string.h" /* 127.439: C99 strchr & co. on glibc */
@@ -978,61 +978,52 @@ StrArrayFileResult file_listall(const char *dir) {
  *
  * THE RULE THESE TWO CALLS ARE BUILT AROUND: an empty result must never stand
  * for a failure.  A zero-length `@(byte)` means the file was read and is
- * empty; the error arm is a bare 0 (the compiled T!E ABI carries no payload —
- * 127.97), and file_lasterrkind() says which of the nine outcomes occurred.
+ * empty; the error arm binds which of the outcomes occurred and why (127.102b: the
+ * FileErr travels with the result; 127.594: so does its message).
  */
 
-/* Last-error channel.  Messages are formatted (they name the path and the
- * numbers), so unlike zip's literal-only channel this needs storage; the
- * buffer is static and overwritten by the next failure, which is exactly the
- * lifetime the accessor documents. */
-static char        g_file_err_msg[1024] = "";
-static const char *g_file_err_kind      = "ok";
-
-static const char *file_kind_token(FileErrKind k)
-{
-    switch (k) {
-        case FILE_ERR_NOT_FOUND:   return "notfound";
-        case FILE_ERR_PERMISSION:  return "permission";
-        case FILE_ERR_IS_DIR:      return "isdir";
-        case FILE_ERR_NOT_REGULAR: return "notregular";
-        case FILE_ERR_SYMLINK:     return "symlink";
-        case FILE_ERR_TOO_LARGE:   return "toolarge";
-        case FILE_ERR_NO_MEM:      return "nomem";
-        case FILE_ERR_BAD_ARG:     return "badarg";
-        case FILE_ERR_INVALID:     return "invalid";
-        case FILE_ERR_IO:          return "io";
-    }
-    return "io";
-}
-
-void file_setlasterr(FileErrKind kind, const char *msg)
-{
-    g_file_err_kind = file_kind_token(kind);
-    snprintf(g_file_err_msg, sizeof g_file_err_msg, "%s", msg ? msg : "");
-}
-
-const char *file_lasterr(void)     { return g_file_err_msg; }
-const char *file_lasterrkind(void) { return g_file_err_kind; }
-
-static void file_clear_lasterr(void)
-{
-    g_file_err_kind  = "ok";
-    g_file_err_msg[0] = '\0';
-}
+/* The message a failure carries (127.594).
+ *
+ * file.c's messages are formatted (they name the path and the numbers), so a
+ * FileErr's msg needs storage that outlives the call.  Until 127.594 that was
+ * ONE process-wide buffer, together with a process-wide "last error" kind
+ * (g_file_err_msg / g_file_err_kind, written by every byte call on success
+ * and on failure): with ADR-0017's tasks running on pool threads, two tasks
+ * calling std.file at once raced on it (TSan: write-write in
+ * file_clear_lasterr), and the message one task's $err arm bound could be the
+ * text of ANOTHER task's failure.  The C accessors file_lasterr(),
+ * file_lasterrkind() and file_setlasterr() had no toke caller left -- the
+ * toke accessors were retired by 127.102b, because the error travels in the
+ * result -- so they are withdrawn rather than made thread-local.
+ *
+ * What remains is storage, not state: file_fail formats into the next slot
+ * of a small ring that belongs to the calling thread, and the FileErr the
+ * result carries points at it.  Nothing reads the ring except through that
+ * pointer, so no call's outcome depends on another call's.  The message
+ * stays exact until FILE_ERR_RING - 1 further failures on the same thread;
+ * the glue copies it into the error box at once (tk_err_msg), and a C caller
+ * that keeps a message longer copies it. */
+#define FILE_ERR_RING 4
+#if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L
+static _Thread_local
+#else
+static __thread
+#endif
+struct { char msg[FILE_ERR_RING][1024]; int next; } file_err_ring;
 
 /* Record a failure and build the FileErr the result carries. */
 static FileErr file_fail(FileErrKind kind, const char *fmt, ...)
 {
+    char *m = file_err_ring.msg[file_err_ring.next];
+    file_err_ring.next = (file_err_ring.next + 1) % FILE_ERR_RING;
     va_list ap;
     va_start(ap, fmt);
-    vsnprintf(g_file_err_msg, sizeof g_file_err_msg, fmt, ap);
+    vsnprintf(m, sizeof file_err_ring.msg[0], fmt, ap);
     va_end(ap);
-    g_file_err_kind = file_kind_token(kind);
 
     FileErr e;
     e.kind = kind;
-    e.msg  = g_file_err_msg;
+    e.msg  = m;
     return e;
 }
 
@@ -1166,7 +1157,6 @@ BytesFileResult file_readbytes(const char *path)
     }
 
     buf[want] = 0;   /* convenience for C callers only; never a terminator */
-    file_clear_lasterr();
     r.ok.data = buf;
     r.ok.len  = want;
     return r;
@@ -1278,7 +1268,6 @@ BoolFileResult file_writebytes(const char *path, const uint8_t *data, uint64_t l
         return r;
     }
 
-    file_clear_lasterr();
     r.ok = 1;
     return r;
 }
@@ -1415,7 +1404,6 @@ U64FileResult file_size(const char *path)
     if (fd < 0) { r.is_err = 1; r.err = e; return r; }
     close(fd);
 
-    file_clear_lasterr();
     r.ok = (uint64_t)st.st_size;
     return r;
 }
@@ -1533,7 +1521,6 @@ BytesFileResult file_readrange(const char *path, int64_t offset, int64_t len)
     }
 
     buf[want] = 0;   /* convenience for C callers only; never a terminator */
-    file_clear_lasterr();
     r.ok.data = buf;
     r.ok.len  = want;
     return r;

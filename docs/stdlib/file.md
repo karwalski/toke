@@ -450,6 +450,15 @@ rather than the process: a `let`-bound result keeps its own variant, and its
 message stays exact across the next seven failures on the same thread. It is
 set by every fallible call, not only the byte calls the accessors covered.
 
+**Concurrent tasks.** No `std.file` call reads or writes state another call
+can see: each failure's variant and message travel with that call's result.
+Two `sc` tasks that call `std.file` at once each get their own error, never
+the other task's. Until 127.594 the byte calls (`file.readbytes`,
+`file.writebytes`, `file.readrange`, `file.size`) still wrote a process-wide
+last-error slot in the C runtime, and a failing call's message pointed into
+it, so a concurrent task's failure could replace the message an `$err` arm
+bound. That slot is gone.
+
 ## Usage Examples
 
 List a directory, filter to `.tk` files, read each one, count lines, and print a summary:

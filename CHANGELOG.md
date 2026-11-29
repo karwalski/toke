@@ -751,6 +751,19 @@ Tests: `C1860`–`C1866`, `D605`–`D608` (`6055e9ca`, `c79119a7`, `e5678505`, `
 
 ### Fixed — standard library
 
+- **A `std.file` failure belongs to the call that failed, in every task**
+  (127.594). The byte calls (`file.readbytes`, `file.writebytes`,
+  `file.readrange`, `file.size`) still wrote a process-wide last-error slot
+  in the C runtime (`g_file_err_kind` / `g_file_err_msg`, left over from the
+  `file.lasterr` accessors 127.102b retired), on success and on failure, and
+  a failing call's message pointed into it. Two `sc` tasks calling them at
+  once were a data race, and the message one task's `$err` arm bound could
+  name another task's path and reason. The slot and its C accessors
+  (`file_lasterr`, `file_lasterrkind`, `file_setlasterr`) are withdrawn; a
+  failure's message is formatted into storage owned by the calling thread
+  and travels in the result. No toke-visible signature changes. Test: C2420
+  (TSan-clean; every case fails on the base).
+
 - **One output call is one unit: concurrent writers no longer tear lines**
   (127.576; `docs/spec/semantics.md` 7.1.8 now states the guarantee per
   writer class). The audit of every stdlib writer found `io.print`,

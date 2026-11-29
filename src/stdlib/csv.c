@@ -569,7 +569,7 @@ StrArray *csv_parse(const char *data, uint64_t len, uint64_t *nrows_out)
 /* ── last-error state ───────────────────────────────────────────────────
  * The compiled T!E ABI carries no payload (127.97), so the $err arm binds
  * nothing and these three values ARE the error.  Process-wide, like
- * zip_lasterr and file_lasterr: std.csv has no thread story yet, and a
+ * zip_lasterr (file.c's was withdrawn by 127.594): std.csv has no thread story yet, and a
  * per-reader slot would not cover csv_sniff, which has no reader. */
 
 static char     g_csv_err[512] = "";
