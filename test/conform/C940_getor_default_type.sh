@@ -49,10 +49,10 @@ rejects() {
     if [ "${rc}" -ne 1 ] || [ "${n_e}" -ne 1 ] || [ "${n_all}" -ne 1 ]; then
         fail "${desc}: want exit 1 and one getor-default E4031, got exit ${rc}, ${n_e}/${n_all}: ${out}"; return
     fi
-    if ! printf '%s' "${out}" | grep -qF "\"expected\":\"${want_exp}\",\"got\":\"${want_got}\""; then
+    if ! grep -qF "\"expected\":\"${want_exp}\",\"got\":\"${want_got}\"" <<<"${out}"; then
         fail "${desc}: expected/got not '${want_exp}'/'${want_got}': ${out}"; return
     fi
-    if printf '%s' "${out}" | grep -q '"fix"'; then
+    if grep -q '"fix"' <<<"${out}"; then
         fail "${desc}: carries a fix: ${out}"; return
     fi
     pass "${desc}"

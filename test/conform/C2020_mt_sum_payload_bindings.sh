@@ -63,9 +63,9 @@ rejects() {
     local name=$1 desc=$2 code=$3 exp=$4 got=$5 out rc
     { printf 'm=%s;\n' "${name}"; cat; } > "${name}.tk"
     out="$("${TKC}" --check "${name}.tk" 2>&1)"; rc=$?
-    if [ "${rc}" -eq 1 ] && printf '%s' "${out}" | grep -qF "\"error_code\":\"${code}\"" \
-       && printf '%s' "${out}" | grep -qF "\"expected\":\"${exp}\",\"got\":\"${got}\"" \
-       && ! printf '%s' "${out}" | grep -qF '"fix"'; then
+    if [ "${rc}" -eq 1 ] && grep -qF "\"error_code\":\"${code}\"" <<<"${out}" \
+       && grep -qF "\"expected\":\"${exp}\",\"got\":\"${got}\"" <<<"${out}" \
+       && ! grep -qF '"fix"' <<<"${out}"; then
         pass "${desc} is ${code} (${exp} vs ${got}, no fix)"
     else fail "${desc}: want exit 1 and ${code} ${exp} vs ${got}, got exit ${rc}: ${out}"; fi
 }

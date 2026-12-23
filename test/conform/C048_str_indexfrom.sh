@@ -144,7 +144,7 @@ f=main():i64{
 };
 EOF
     out="$(tk_run "${TKC}" --check bad.tk 2>&1)"
-    if printf '%s' "${out}" | grep -q '"error_code":"E4026"'; then
+    if grep -q '"error_code":"E4026"' <<<"${out}"; then
         echo "  PASS: ${bad} — E4026"
         PASS=$((PASS + 1))
     else

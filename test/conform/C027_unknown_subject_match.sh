@@ -83,7 +83,7 @@ reject_build() {
     local out rc=0
     rm -f case_bin
     out="$("${TKC}" --allow-all --out case_bin "case.tk" 2>&1)" || rc=$?
-    if [ "${rc}" -ne 0 ] && [ ! -x case_bin ] && printf '%s' "${out}" | grep -q "${code}"; then
+    if [ "${rc}" -ne 0 ] && [ ! -x case_bin ] && grep -q "${code}" <<<"${out}"; then
         echo "  PASS: ${name} refused with ${code}"
         PASS=$((PASS + 1))
     else
@@ -259,8 +259,8 @@ f=main():i64{
   <0
 };" > idx.tk
 idx_out="$("${TKC}" --check idx.tk 2>&1)"
-if printf '%s' "${idx_out}" | grep -q '"error_code":"E4010"' &&
-   printf '%s' "${idx_out}" | grep -q "missing variant(s) 'tri'"; then
+if grep -q '"error_code":"E4010"' <<<"${idx_out}" &&
+   grep -q "missing variant(s) 'tri'" <<<"${idx_out}"; then
     echo "  PASS: 2-arm match on an indexed \$shape is E4010 (missing 'tri')"
     PASS=$((PASS + 1))
 else

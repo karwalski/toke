@@ -134,7 +134,7 @@ if "${TKC}" ox.tk -o ox > b2.log 2>&1 && "${TKC}" tf.tk -o tf >> b2.log 2>&1; th
   ./ox 2> ox0.err; rc=$?
   if [ "$rc" = 3 ] && [ ! -s ox0.err ]; then ok "os.exit(3) without the variable: no report"; else bad "os.exit off: rc=${rc} [$(cat ox0.err)]"; fi
   TK_MEM_STATS=1 ./tf > /dev/null 2> tf.err; rc=$?
-  if [ "$rc" = 1 ] && tail -1 tf.err | grep -Eq "${LINE_RE}" && grep -q 'kind=exit_status' tf.err \
+  if [ "$rc" = 1 ] && tail -1 tf.err | grep -E "${LINE_RE}" >/dev/null && grep -q 'kind=exit_status' tf.err \
      && [ "$(grep -c '^tk-mem-stats:' tf.err)" = 1 ]; then
     ok "failed test.eq reports once, last, and exits 1"
   else

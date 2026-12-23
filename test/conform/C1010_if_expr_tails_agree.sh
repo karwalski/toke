@@ -47,8 +47,8 @@ rejects() {
        && printf '%s' "${out}" | grep -F '"error_code":"E4011"' \
           | grep -F '"message":"if branches have inconsistent types' \
           | grep -F "\"line\":${line}," \
-          | grep -qF "\"expected\":\"${want_e}\",\"got\":\"${want_g}\"" \
-       && ! printf '%s' "${out}" | grep -qF '"fix"'; then
+          | grep -F "\"expected\":\"${want_e}\",\"got\":\"${want_g}\"" >/dev/null \
+       && ! grep -qF '"fix"' <<<"${out}"; then
         pass "${desc} is E4011 (${want_e} vs ${want_g}, line ${line})"
     else fail "${desc}: want exit 1 and E4011 ${want_e} vs ${want_g} at line ${line}, got exit ${rc}: ${out}"; fi
 }

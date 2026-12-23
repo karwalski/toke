@@ -115,7 +115,7 @@ fi
 # port line, an answer, the worker count, B's exit.  A request is one curl
 # whose limit is the hang guard, not 1-2 s, which a loaded host can spend.
 REQ="${TK_RUN_SECS}"
-answers_ok() { curl -s -m 5 "http://127.0.0.1:${PORT}/ok" 2>/dev/null | grep -q '^ok$'; }
+answers_ok() { curl -s -m 5 "http://127.0.0.1:${PORT}/ok" 2>/dev/null | grep '^ok$' >/dev/null; }
 up() {   # up PID -> 0 once something answers GET /ok on PORT; else not 0
     tk_wait_until "$1" answers_ok
 }
@@ -137,7 +137,7 @@ tk_wait_until "${A_PID}" tk_has_children "${A_PID}" 2
 NW="$(tk_children "${A_PID}")"
 OKS=0
 for _i in 1 2 3 4 5 6; do
-    curl -s -m "${REQ}" "http://127.0.0.1:${PORT}/ok" 2>/dev/null | grep -q '^ok$' && OKS=$((OKS + 1))
+    curl -s -m "${REQ}" "http://127.0.0.1:${PORT}/ok" 2>/dev/null | grep '^ok$' >/dev/null && OKS=$((OKS + 1))
 done
 expect "server A is a pool of >= 2 workers that answered 6 of 6 requests" \
     "$([ "${NW}" -ge 2 ] && echo pool || echo "${NW} workers") ${OKS}" "pool 6"

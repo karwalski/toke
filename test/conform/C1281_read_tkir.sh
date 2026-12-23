@@ -141,7 +141,7 @@ check_bad "bad magic"    "${WORK}/magic.tkir" "failed to read .tkir file"
 check_bad "truncated"    "${WORK}/trunc.tkir" "failed to read .tkir file"
 
 # ── 5. --help ───────────────────────────────────────────────────────────────
-if "${TKC}" --help 2>/dev/null | grep -q '^  --read-tkir  '; then
+if "${TKC}" --help 2>/dev/null | grep '^  --read-tkir  ' >/dev/null; then
     pass "--help lists --read-tkir"
 else
     fail "--help does not list --read-tkir"

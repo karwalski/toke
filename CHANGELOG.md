@@ -466,6 +466,18 @@ programs only, never a recommendation, a `--fix` rule or a diagnostic `fix`.
 
 ### Build and CI gates
 
+- **No test script ends a pipe in `grep -q` under `pipefail`** (127.673).
+  C037 failed now and then under load with every output correct. Its checks
+  were `printf '%s' "${out}" | grep -q PAT` under `set -uo pipefail`: `grep -q`
+  exits at its first match, the writer still holding bytes gets SIGPIPE and
+  exits 141, and pipefail makes that the pipeline's status, so a match read
+  as a failure. Measured on macOS: with a 70 KB value whose first line
+  matches, the pipe form fails 98 times in 100 and a here-string 0. The same
+  shape was in 96 scripts under `test/` (207 sites). Each now reads a value
+  through a here-string (`grep -q PAT <<<"${out}"`) or, where a command
+  writes the input, lets grep read to the end (`cmd | grep PAT >/dev/null`).
+  New guard C2594 runs `scripts/check_test_pipes.py`, which fails any other
+  `| grep -q` in a tracked test script that sets pipefail.
 - **C2140 no longer fails when two conform runs overlap** (127.584). Its router served
   on a fixed port, 48247, and the machine-wide gate runs two suites at once. When both
   reached C2140 together, the later server could not bind, so it exited 7 after its

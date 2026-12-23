@@ -41,7 +41,7 @@ check_stream_placeholder_preserved() {
     local placeholder="$3"
 
     out=$(printf '%s' "$input" | "$TKC" --compress-stream 2>/dev/null)
-    if printf '%s' "$out" | grep -qF "$placeholder"; then
+    if grep -qF "$placeholder" <<<"$out"; then
         echo "PASS [$desc] placeholder preserved"
         PASS=$((PASS+1))
     else
@@ -126,8 +126,8 @@ batch_out=$(printf '%s' "$INPUT" | "$TKC" --compress 2>/dev/null)
 
 # Both should preserve the placeholders
 for ph in "\$PERSON_1" "\$EMAIL_1" "\$COMPANY_1"; do
-    if printf '%s' "$stream_out" | grep -qF "$ph" && \
-       printf '%s' "$batch_out"  | grep -qF "$ph"; then
+    if grep -qF "$ph" <<<"$stream_out" && \
+       grep -qF "$ph" <<<"$batch_out"; then
         echo "PASS [stream-batch placeholder $ph]"
         PASS=$((PASS+1))
     else

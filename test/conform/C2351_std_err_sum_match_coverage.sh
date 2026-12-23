@@ -65,7 +65,7 @@ chk() {
     printf '%s\n' "$out" > "${WORK}/c.out"
     local cs; cs="$(printf '%s\n' "$out" | grep -o '"error_code":"[A-Z0-9]*".*"line":[0-9]*' \
       | sed -E 's/"error_code":"([A-Z0-9]*)".*"line":([0-9]*)/\2:\1/' | tr '\n' ' ')"
-    local fx=0; printf '%s' "$out" | grep -q '"fix"' && fx=1
+    local fx=0; grep -q '"fix"' <<<"$out" && fx=1
     echo "rc=${rc} ${cs}fix=${fx}"
 }
 # the last chk's diagnostics name variant $1 as missing (1) or not (0)

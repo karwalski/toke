@@ -255,12 +255,12 @@ console.log('ALERTS ' + alerted);
 console.log('TEXT ' + JSON.stringify(texts[0]));
 JS
     out="$(node "${WORK}/run.js" "${WORK}/out/canvas_hostile.js" 2>&1)"
-    if printf '%s\n' "${out}" | grep -q '^ALERTS 0$'; then
+    if grep -q '^ALERTS 0$' <<<"${out}"; then
         pass "canvas: the hostile JavaScript parses and runs without calling alert()"
     else
         fail "canvas: hostile JavaScript: $(printf '%s' "${out}" | head -2 | tr '\n' ' ')"
     fi
-    if printf '%s\n' "${out}" | grep -qF 'TEXT "'"');alert(2);//</script><script>alert(3)</script>"'"'; then
+    if grep -qF 'TEXT "'"');alert(2);//</script><script>alert(3)</script>"'"' <<<"${out}"; then
         pass "canvas: fillText receives the planted text exactly"
     else
         fail "canvas: fillText text not preserved: $(printf '%s' "${out}" | grep TEXT)"

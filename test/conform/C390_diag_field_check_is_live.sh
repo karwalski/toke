@@ -75,7 +75,7 @@ run() {  # -> OUT, RC
 
 case_file schema_version 1.0
 run
-if [ "${RC}" -eq 0 ] && printf '%s\n' "${OUT}" | grep -q '^PASS DX'; then
+if [ "${RC}" -eq 0 ] && grep -q '^PASS DX' <<<"${OUT}"; then
     pass "schema_version 1.0 passes"
 else
     fail "schema_version 1.0 should pass (rc=${RC}): ${OUT}"
@@ -83,7 +83,7 @@ fi
 
 case_file schema_version 9.9
 run
-if [ "${RC}" -ne 0 ] && printf '%s\n' "${OUT}" | grep -q "diag field 'schema_version' expected '9.9' not found"; then
+if [ "${RC}" -ne 0 ] && grep -q "diag field 'schema_version' expected '9.9' not found" <<<"${OUT}"; then
     pass "schema_version 9.9 fails and names the field"
 else
     fail "schema_version 9.9 should fail (rc=${RC}): ${OUT}"
@@ -91,7 +91,7 @@ fi
 
 case_file pos.line 7
 run
-if [ "${RC}" -ne 0 ] && printf '%s\n' "${OUT}" | grep -q "diag field 'pos.line' expected '7' not found"; then
+if [ "${RC}" -ne 0 ] && grep -q "diag field 'pos.line' expected '7' not found" <<<"${OUT}"; then
     pass "nested pos.line 7 (actual 2) fails"
 else
     fail "nested pos.line 7 should fail (rc=${RC}): ${OUT}"
@@ -99,7 +99,7 @@ fi
 
 case_file severity error feild
 run
-if [ "${RC}" -ne 0 ] && printf '%s\n' "${OUT}" | grep -q "expected_diag_field is declared but its field/value could not be read"; then
+if [ "${RC}" -ne 0 ] && grep -q "expected_diag_field is declared but its field/value could not be read" <<<"${OUT}"; then
     pass "a misspelt child key fails instead of skipping"
 else
     fail "a misspelt child key should fail (rc=${RC}): ${OUT}"

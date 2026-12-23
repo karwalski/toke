@@ -31,7 +31,7 @@ printf 'm=main;\nf=main():i64{\n  <0\n};\nf=foo(x:i64 barbaz):i64{<x};\n' > e.tk
 "${TKC}" --check --diag-text e.tk > text.out 2>&1
 # the first diagnostic is the xp() E2002 at 'barbaz' (col 13, 6 chars)
 caret="$(awk '/^error\[E2002\]: expected .\)., got .barbaz./{f=1} f&&/\^/{print; exit}' text.out)"
-if printf '%s\n' "${caret}" | grep -Eq '\|             \^~~~~~( |$)'; then
+if grep -Eq '\|             \^~~~~~( |$)' <<<"${caret}"; then
     echo "  PASS: text mode underlines all of 'barbaz'"; PASS=$((PASS+1))
 else
     echo "  FAIL: text mode caret line: '${caret}'"; FAIL=$((FAIL+1))
@@ -39,7 +39,7 @@ fi
 
 "${TKC}" --check --diag-json e.tk > json.out 2>&1
 rec="$(grep -m1 '"message":"expected .)., got .barbaz.' json.out)"
-if printf '%s' "${rec}" | grep -q '"span_start":42,"span_end":48'; then
+if grep -q '"span_start":42,"span_end":48' <<<"${rec}"; then
     echo "  PASS: JSON span covers the token (42..48)"; PASS=$((PASS+1))
 else
     echo "  FAIL: JSON record: ${rec:0:300}"; FAIL=$((FAIL+1))

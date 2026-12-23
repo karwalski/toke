@@ -136,7 +136,7 @@ fi
 if "${CC}" -std=c11 -D_GNU_SOURCE -O1 -c -o "${WORK}/metrics.o" "${S}/metrics.c" >"${WORK}/mb.cc" 2>&1; then
     syms="$(nm "${WORK}/metrics.o" 2>/dev/null)"
     defined="$(printf '%s\n' "${syms}" | awk '$2 ~ /^[TD]$/ {print $3}')"
-    if printf '%s\n' "${defined}" | grep -a -q -E '^_?metrics_log_(access|error)$'; then
+    if grep -a -q -E '^_?metrics_log_(access|error)$' <<<"${defined}"; then
         fail "metrics: metrics_log_access/metrics_log_error still defined"
     else
         pass "metrics: metrics_log_access and metrics_log_error are not defined"
@@ -150,7 +150,7 @@ if "${CC}" -std=c11 -D_GNU_SOURCE -O1 -c -o "${WORK}/metrics.o" "${S}/metrics.c"
     # 121.51 (4): this used to require metrics_reopen_logs, for server_ops.c's
     # SIGHUP path.  121.49 (1) removed that caller and 121.51 (4) the empty
     # function; C541 checks nothing in the stdlib still names it.
-    if printf '%s\n' "${defined}" | grep -a -q -E '^_?metrics_reopen_logs$'; then
+    if grep -a -q -E '^_?metrics_reopen_logs$' <<<"${defined}"; then
         fail "metrics: the empty metrics_reopen_logs is still defined (121.51 (4))"
     else
         pass "metrics: the empty metrics_reopen_logs is gone"
@@ -205,7 +205,7 @@ if "${CC}" "${CFM[@]}" -o "${WORK}/t_md" "${WORK}/t_md.c" \
 else
     fail "md: build: $(grep -a -m3 -E 'error' "${WORK}/md.cc" | head -c 400)"
 fi
-if awk 'NR <= 30' "${S}/md.c" | grep -a -q 'CMARK_OPT_UNSAFE'; then
+if awk 'NR <= 30' "${S}/md.c" | grep -a 'CMARK_OPT_UNSAFE' >/dev/null; then
     fail "md: the file-top comment still describes CMARK_OPT_UNSAFE"
 else
     pass "md: the file-top comment no longer describes CMARK_OPT_UNSAFE"

@@ -245,7 +245,7 @@ PY
 : > "${WORK}/candidates.txt"
 while IFS= read -r f; do
     "${TKC}" --check "$f" >/dev/null 2>&1 || continue
-    "${TKC}" --lint "$f" 2>/dev/null | grep -q '"fix"' || continue
+    "${TKC}" --lint "$f" 2>/dev/null | grep '"fix"' >/dev/null || continue
     echo "$f" >> "${WORK}/candidates.txt"
 done < <(find "${REPO_ROOT}" -name '*.tk' -type f ! -path '*/.git/*' | sort)
 

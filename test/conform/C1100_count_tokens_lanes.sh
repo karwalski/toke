@@ -34,5 +34,5 @@ OUT="$("${PY}" -m pytest -q -p no:cacheprovider scripts/patterns/tests/test_lane
 RC=$?
 echo "${OUT}" | grep -E 'passed|failed|error|skipped' | tail -3
 if [ ${RC} -ne 0 ]; then echo "${OUT}" | tail -40; echo "FAIL: C1100"; exit 1; fi
-if echo "${OUT}" | grep -q ' skipped'; then echo "FAIL: C1100 -- a lane test skipped (tkc or tokenizers missing?)"; exit 1; fi
+if grep -q ' skipped' <<<"${OUT}"; then echo "FAIL: C1100 -- a lane test skipped (tkc or tokenizers missing?)"; exit 1; fi
 echo "PASS: C1100 count_tokens lanes"

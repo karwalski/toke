@@ -156,7 +156,7 @@ run_tk() {   # name expected-output
 check_rejects() {   # name code description
     local name=$1 code=$2 desc=$3 out rc
     out="$(TKC_STDLIB_DIR="${S}" "${TKC}" --check "${name}.tk" 2>&1)"; rc=$?
-    if [ "${rc}" -ne 0 ] && printf '%s' "${out}" | grep -q "\"error_code\":\"${code}\""; then
+    if [ "${rc}" -ne 0 ] && grep -q "\"error_code\":\"${code}\"" <<<"${out}"; then
         echo "  PASS: ${desc} (${code})"; PASS=$((PASS + 1))
     else
         echo "  FAIL: ${desc}: expected ${code}, rc=${rc}: $(printf '%s' "${out}" | head -c 300)"; FAIL=$((FAIL + 1))

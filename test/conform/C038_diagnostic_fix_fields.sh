@@ -114,7 +114,7 @@ fixsays() {
         echo "  FAIL: ${name}: no ${code} emitted at all"
         FAIL=$((FAIL + 1)); return
     fi
-    if printf '%s' "${rec}" | grep -qa -- "${want}"; then
+    if grep -qa -- "${want}" <<<"${rec}"; then
         echo "  PASS: ${name} — fix contains: ${want}"
         PASS=$((PASS + 1))
     else
@@ -138,7 +138,7 @@ fixlacks() {
         echo "  FAIL: ${name}: no ${code} emitted at all"
         FAIL=$((FAIL + 1)); return
     fi
-    if printf '%s' "${rec}" | grep -qa -- "${bad}"; then
+    if grep -qa -- "${bad}" <<<"${rec}"; then
         echo "  FAIL: ${name}: fix still contains the retired text: ${bad}"
         FAIL=$((FAIL + 1))
     else

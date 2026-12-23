@@ -49,7 +49,7 @@ rejects() {
     local codes
     codes="$(printf '%s\n' "${out}" | grep -o '"error_code":"[A-Z][0-9]*"' | sort -u | tr '\n' ' ')"
     if [ "${rc}" -ne 0 ] && [ "${codes}" = "\"error_code\":\"${code}\" " ] \
-       && ! printf '%s\n' "${out}" | grep -q '"fix"'; then
+       && ! grep -q '"fix"' <<<"${out}"; then
         echo "  PASS: ${name}"
         PASS=$((PASS + 1))
     else

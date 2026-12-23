@@ -88,7 +88,7 @@ if ! "${TKC}" --allow-all --out p_bin p.tk >compile.log 2>&1; then
 else
     out="$(./p_bin 2>&1)"
     while IFS= read -r want; do
-        if printf '%s\n' "${out}" | grep -qxF "${want}"; then
+        if grep -qxF "${want}" <<<"${out}"; then
             echo "  PASS: ${want}"
             PASS=$((PASS + 1))
         else

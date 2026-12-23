@@ -50,7 +50,7 @@ chk() {
     printf '%s\n' "$out" > c.out
     local cs; cs="$(printf '%s\n' "$out" | grep -o '"error_code":"[A-Z0-9]*".*"line":[0-9]*' \
       | sed -E 's/"error_code":"([A-Z0-9]*)".*"line":([0-9]*)/\2:\1/' | tr '\n' ' ')"
-    local fx=0; printf '%s' "$out" | grep -q '"fix"' && fx=1
+    local fx=0; grep -q '"fix"' <<<"$out" && fx=1
     echo "rc=${rc} ${cs}fix=${fx}"
 }
 # the last chk's first diagnostic message, from its first 40 characters

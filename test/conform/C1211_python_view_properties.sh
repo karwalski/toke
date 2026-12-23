@@ -46,7 +46,7 @@ for f in "${FILES[@]}"; do
     "${TKC}" --python-view "${REPO_ROOT}/${f}" > "${WORK}/a.py" 2>/dev/null && n_ok=$((n_ok + 1))
     "${TKC}" --python-view "${REPO_ROOT}/${f}" > "${WORK}/b.py" 2>/dev/null
     cmp -s "${WORK}/a.py" "${WORK}/b.py" && n_det=$((n_det + 1))
-    sed -n 2p "${WORK}/a.py" | grep -q '^# Display only: not executable, not round-trippable' && n_hdr=$((n_hdr + 1))
+    sed -n 2p "${WORK}/a.py" | grep '^# Display only: not executable, not round-trippable' >/dev/null && n_hdr=$((n_hdr + 1))
     if [ "${HAVE_PY}" = 1 ]; then
         python3 -I -c 'import ast,sys; ast.parse(open(sys.argv[1]).read())' "${WORK}/a.py" 2>/dev/null \
             && n_py=$((n_py + 1))
@@ -82,7 +82,7 @@ expect "5 parse error is a structured E2002" "${code}" "E2002"
 "${TKC}" --python-view "${FIX}/errors.tk" "${FIX}/edges.tk" > "${WORK}/two.py" 2>/dev/null; rc=$?
 expect "6 two files exit 0" "${rc}" "0"
 expect "6 two files give two headers" "$(grep -c '^# Python view of ' "${WORK}/two.py")" "2"
-"${TKC}" --help 2>&1 | grep -q -- '--python-view' && h=listed || h=missing
+"${TKC}" --help 2>&1 | grep -- '--python-view' >/dev/null && h=listed || h=missing
 expect "6 --help lists --python-view" "${h}" "listed"
 
 echo "C1211: ${PASS} passed, ${FAIL} failed"

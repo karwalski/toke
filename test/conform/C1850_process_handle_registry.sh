@@ -295,7 +295,7 @@ prog() {
     local name=$1 refusable=$2 want=$3 ck krc out rc
     ck="$("${TKC}" --check "${name}.tk" 2>&1)"; krc=$?
     if [ "${krc}" -ne 0 ]; then
-        if [ "${refusable}" = 1 ] && printf '%s' "${ck}" | grep -q '"error_code":"E4031"'; then
+        if [ "${refusable}" = 1 ] && grep -q '"error_code":"E4031"' <<<"${ck}"; then
             pass "toke ${name}: refused at --check (E4031, the checker half, 138.35)"
         else
             fail "toke ${name}: --check rc=${krc}: $(printf '%s' "${ck}" | grep -o '"message":"[^"]*"' | head -1)"

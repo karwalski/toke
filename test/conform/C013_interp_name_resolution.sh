@@ -66,7 +66,7 @@ check_reports() {
         FAIL=$((FAIL + 1))
         return
     fi
-    if printf '%s' "${out}" | grep -q "${code}"; then
+    if grep -q "${code}" <<<"${out}"; then
         echo "  PASS: ${name} (${code} at check time)"
         PASS=$((PASS + 1))
     else

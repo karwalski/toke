@@ -98,7 +98,7 @@ expect "4 editing args.c rebuilds args.c only; only its path changes" \
 # 5: edit a header -> exactly its includers
 H="${T}/encoding.h"
 while IFS= read -r f; do
-    "${CC}" "${CF[@]}" -M "${f}" 2>/dev/null | tr ' \\' '\n\n' | grep -qxF "${H}" && echo "${f}"
+    "${CC}" "${CF[@]}" -M "${f}" 2>/dev/null | tr ' \\' '\n\n' | grep -xF "${H}" >/dev/null && echo "${f}"
 done < "${WORK}/srcs" | sort > "${WORK}/want5"
 printf '\n/* c703: a header edit */\n#define C703_HEADER_EDIT 1\n' >> "${H}"
 objs "${WORK}/o5" "${WORK}/l5"

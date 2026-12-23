@@ -261,7 +261,7 @@ run_test() {
     done < <(yaml_get_list "${yaml_file}" "expected_error_codes")
 
     for code in "${expected_codes[@]+"${expected_codes[@]}"}"; do
-        if ! echo "${diag_json_output}" | grep -q "\"${code}\""; then
+        if ! grep -q "\"${code}\"" <<<"${diag_json_output}"; then
             pass=false
             fail_reasons+=("expected error code ${code} not found in diagnostic output")
         fi
@@ -274,7 +274,7 @@ run_test() {
     done < <(yaml_get_list "${yaml_file}" "expected_absent_codes")
 
     for code in "${absent_codes[@]+"${absent_codes[@]}"}"; do
-        if echo "${diag_json_output}" | grep -q "\"${code}\""; then
+        if grep -q "\"${code}\"" <<<"${diag_json_output}"; then
             pass=false
             fail_reasons+=("code ${code} expected absent but found in diagnostic output")
         fi
@@ -325,7 +325,7 @@ sys.exit(0)
         # so it matched the value in any later field, and a fix containing a
         # bracket (E1003's "replace '[' ...") was an unbalanced-bracket regex
         # error that could never pass.
-        if ! printf '%s\n' "${diag_json_output}" | grep -qF "\"fix\":\"${expected_fix}\""; then
+        if ! grep -qF "\"fix\":\"${expected_fix}\"" <<<"${diag_json_output}"; then
             pass=false
             fail_reasons+=("fix field expected \"${expected_fix}\" not found in diagnostic output")
         fi

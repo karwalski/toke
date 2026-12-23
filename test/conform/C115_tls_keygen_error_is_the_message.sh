@@ -87,8 +87,8 @@ l() { sed -n "${1}p" "${WORK}/out"; }
     && pass "success after a failure -> \$ok, certof is a PEM (slot not stale)" || fail "success after failure: '$(l 4)'"
 printf '%s\n' 'm=tlsz;i=tls:std.tls;f=main():i64{let z=tls.genselfsignedalg("host";30;"bogus");if(z==0){<1};<0};' > "${WORK}/z.tk"
 zout="$("${TKC}" --check "${WORK}/z.tk" 2>&1)"
-printf '%s' "${zout}" | grep -q '"error_code":"E4031"' && printf '%s' "${zout}" | grep -qF 'tlskeypair!$str' \
-    && ! printf '%s' "${zout}" | grep -q '"fix"' \
+grep -q '"error_code":"E4031"' <<<"${zout}" && grep -qF 'tlskeypair!$str' <<<"${zout}" \
+    && ! grep -q '"fix"' <<<"${zout}" \
     && pass "the sentinel test kp==0 is E4031 'tlskeypair!\$str', no fix (127.319)" || fail "sentinel: $(printf '%s' "${zout}" | head -c 200)"
 
 TKI="${REPO_ROOT}/stdlib/tls.tki"

@@ -121,7 +121,7 @@ for c in curl /opt/homebrew/opt/curl/bin/curl /usr/local/opt/curl/bin/curl; do
     v="$("${c}" -V 2>/dev/null)"
     case "${v}" in *SecureTransport*) continue ;; esac
     case "${v}" in *OpenSSL*|*LibreSSL*|*BoringSSL*|*quictls*) ;; *) continue ;; esac
-    if printf '%s\n' "${v}" | grep -q '^Features:.*HTTP2'; then H2CURL="${c}"; break; fi
+    if grep -q '^Features:.*HTTP2' <<<"${v}"; then H2CURL="${c}"; break; fi
 done
 
 hdr() {   # hdr FILE NAME -> value of header NAME (lower-cased name match)
@@ -141,7 +141,7 @@ cases() {
     if [ "${HAVE_PNG}" = 1 ]; then
         r="$("${cu}" -sk "$@" --max-time 10 -o got.png -D got.hdr -w '%{http_code} %{size_download}' "${u}/s/img.png")"
         if [ "${r}" = "200 ${PNGLEN}" ] && cmp -s got.png pub/s/img.png \
-            && hdr got.hdr content-type | grep -q '^image/png'; then
+            && hdr got.hdr content-type | grep '^image/png' >/dev/null; then
             pass "${label}: img.png (${PNGLEN} B) whole, image/png"
         else fail "${label}: img.png: '${r}' (want '200 ${PNGLEN}')"; fi
     else echo "  SKIP: ${label}: img.png -- no python3 to generate it"; fi

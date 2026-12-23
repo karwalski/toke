@@ -111,10 +111,10 @@ refuses() {
     rm -f r_bin
     "${TKC}" --allow-all --out r_bin "r.tk" >/dev/null 2>&1 || brc=$?
     if [ "${crc}" -ne 0 ] \
-       && printf '%s' "${cout}" | grep -q '"error_code":"E4031"' \
-       && printf '%s' "${cout}" | grep -q '"expected":"\(\[byte\]\|@(byte)\)"' \
-       && printf '%s' "${cout}" | grep -q '"got":"str"' \
-       && printf '%s' "${cout}" | grep -q '"fix":"' \
+       && grep -q '"error_code":"E4031"' <<<"${cout}" \
+       && grep -q '"expected":"\(\[byte\]\|@(byte)\)"' <<<"${cout}" \
+       && grep -q '"got":"str"' <<<"${cout}" \
+       && grep -q '"fix":"' <<<"${cout}" \
        && [ ! -x r_bin ]; then
         echo "  PASS: ${name} — E4031 names both types, fix is non-empty, no binary"
         PASS=$((PASS + 1))
@@ -136,11 +136,11 @@ accepts() {
     printf '%s\n' "${src}" > "a.tk"
     local out
     out="$("${TKC}" --check "a.tk" 2>&1)"
-    if printf '%s' "${out}" | grep -q 'unpacked as a byte array by the runtime'; then
+    if grep -q 'unpacked as a byte array by the runtime' <<<"${out}"; then
         echo "  FAIL: ${name}: the byte-argument check rejected a correct program"
         printf '%s\n' "${out}" | sed 's/^/      /' | head -2
         FAIL=$((FAIL + 1))
-    elif printf '%s' "${out}" | grep -q '"stage":"parse"'; then
+    elif grep -q '"stage":"parse"' <<<"${out}"; then
         # A control that does not PARSE asserts nothing: the check under test
         # runs in type_check and is never reached, so the case would pass for
         # the wrong reason.  Caught while writing C8.

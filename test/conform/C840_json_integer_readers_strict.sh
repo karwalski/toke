@@ -120,7 +120,7 @@ if ! TKC_STDLIB_DIR="${S}" "${TKC}" --out d d.tk > d.log 2>&1; then
 else
     got="$(./d 2>&1)"
     for part in ${want}; do
-        if printf '%s\n' "${got}" | tr ' ' '\n' | grep -qxF "${part}"; then
+        if printf '%s\n' "${got}" | tr ' ' '\n' | grep -xF "${part}" >/dev/null; then
             echo "  PASS: e2e ${part}"; PASS=$((PASS + 1))
         else
             echo "  FAIL: e2e expected ${part}, got '${got}'"; FAIL=$((FAIL + 1))

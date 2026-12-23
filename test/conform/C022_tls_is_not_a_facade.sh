@@ -138,7 +138,7 @@ while IFS= read -r sym; do
         $0 ~ "^int64_t " s "\\(" {inb=1}
         inb {print}
         inb && /^}/ {exit}' "${GLUE}" | tail -n +2)"
-    if ! echo "${body}" | grep -qE '(^|[^A-Za-z0-9_])(tls_[a-z_]+\(|make_cfg\(|cfg_of\(|conn_of\(|kp->|c->)'; then
+    if ! grep -qE '(^|[^A-Za-z0-9_])(tls_[a-z_]+\(|make_cfg\(|cfg_of\(|conn_of\(|kp->|c->)' <<<"${body}"; then
         stubs="${stubs} ${sym}"
     fi
 done < <(grep -oE '^int64_t tk_tls_[a-z]+_w' "${GLUE}" | sed 's/^int64_t //')
@@ -317,7 +317,7 @@ for cand in /opt/homebrew/opt/openssl@3/bin/openssl \
 done
 MLDSA_AVAILABLE=0
 if [ -n "${OSSL}" ] && "${OSSL}" list -signature-algorithms 2>/dev/null \
-        | grep -qi 'ML-DSA-65'; then
+        | grep -i 'ML-DSA-65' >/dev/null; then
     MLDSA_AVAILABLE=1
     ok "premise: this OpenSSL offers ML-DSA-65, so toke is the only thing under test"
 else
@@ -381,14 +381,14 @@ if "${TKC}" --allow-all -o alg.bin alg.tk >alg.build 2>&1; then
         # DER is what distinguishes "it worked" from "it fell back".
         if [ -s "${WORK}/m.crt" ] && \
            "${OSSL}" x509 -in "${WORK}/m.crt" -noout -text 2>/dev/null \
-             | grep -qi 'ML-DSA-65'; then
+             | grep -i 'ML-DSA-65' >/dev/null; then
             ok "the ml-dsa-65 certificate really is signed with ML-DSA-65"
         else
             bad "the ml-dsa-65 certificate is not ML-DSA — a silent fallback to classical"
         fi
         if [ -s "${WORK}/e.crt" ] && \
            "${OSSL}" x509 -in "${WORK}/e.crt" -noout -text 2>/dev/null \
-             | grep -qi 'ecdsa'; then
+             | grep -i 'ecdsa' >/dev/null; then
             ok "the ecdsa-p384 certificate really is ECDSA — the two paths differ"
         else
             bad "the ecdsa-p384 certificate is not ECDSA"
@@ -431,13 +431,13 @@ fi
 if [ "${built}" -eq 1 ]; then
     authout="$(tk_run ./cli.bin auth 2>&1)"
 
-    if echo "${authout}" | grep -q '^proto=TLSv1.3$'; then
+    if grep -q '^proto=TLSv1.3$' <<<"${authout}"; then
         ok "client negotiated TLSv1.3 on the wire (SSL_get_version, not a source claim)"
     else
         bad "client did not negotiate TLS 1.3: [${authout}]"
     fi
 
-    if echo "${authout}" | grep -q '^reply=echo:ping$'; then
+    if grep -q '^reply=echo:ping$' <<<"${authout}"; then
         ok "an application payload round-tripped through the encrypted connection"
     else
         bad "no encrypted round trip: [${authout}]"
@@ -446,7 +446,7 @@ if [ "${built}" -eq 1 ]; then
     tk_wait_until "${SRV_PID}" got_lines 1
     srvlog="$(cat srv.log 2>/dev/null)"
 
-    if echo "${srvlog}" | grep -q '^proto=TLSv1.3$'; then
+    if grep -q '^proto=TLSv1.3$' <<<"${srvlog}"; then
         ok "server side negotiated TLSv1.3 too"
     else
         bad "server did not report TLSv1.3: [${srvlog}]"
@@ -464,13 +464,13 @@ if [ "${built}" -eq 1 ]; then
         bad "peer-certificate fingerprint mismatch: wire=[${wirefp}] file=[${filefp}]"
     fi
 
-    if echo "${srvlog}" | grep -qE '^pairing=[0-9]{6}$'; then
+    if grep -qE '^pairing=[0-9]{6}$' <<<"${srvlog}"; then
         ok "tls.pairingcode returned a 6-digit code derived from both fingerprints"
     else
         bad "tls.pairingcode did not return 6 digits: [${srvlog}]"
     fi
 
-    if echo "${srvlog}" | grep -q '^got=ping$'; then
+    if grep -q '^got=ping$' <<<"${srvlog}"; then
         ok "the server's handler ran and read the plaintext — an authenticated peer gets in"
     else
         bad "the server handler never received the payload: [${srvlog}]"
@@ -571,13 +571,13 @@ if [ "${built}" -eq 1 ]; then
     tk_wait_until "${SRV_PID}" got_lines 2
     pafter="$(wc -l < srv.log 2>/dev/null | tr -d ' ')"
 
-    if echo "${peerauth}" | grep -q '^version=TLSv1.3$'; then
+    if grep -q '^version=TLSv1.3$' <<<"${peerauth}"; then
         ok "an INDEPENDENT TLS 1.3 implementation interoperates: $(echo "${peerauth}" | grep '^cipher=')"
     else
         bad "the independent peer did not negotiate TLS 1.3: [${peerauth}]"
     fi
 
-    if echo "${peerauth}" | grep -q '^reply=echo:ping$'; then
+    if grep -q '^reply=echo:ping$' <<<"${peerauth}"; then
         ok "control arm: the authenticated peer completed the exchange"
     else
         bad "control arm: the authenticated peer was refused, so the next assertion would prove nothing: [${peerauth}]"
@@ -603,7 +603,7 @@ if [ "${built}" -eq 1 ]; then
         bad "the unauthenticated peer reported no refusal at all: [${peeranon:-<no output — the witness itself failed>}]"
     fi
 
-    if echo "${peeranon}" | grep -q '^reply='; then
+    if grep -q '^reply=' <<<"${peeranon}"; then
         bad "FAIL-OPEN: the unauthenticated peer got application data: [${peeranon}]"
     else
         ok "the unauthenticated peer received no application data"

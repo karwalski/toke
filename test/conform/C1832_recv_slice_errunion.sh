@@ -43,10 +43,10 @@ rejects() {
     local name=$1 desc=$2 where=$3 out rc
     printf '%s\n' "$4" > "${name}.tk"
     out="$("${TKC}" --check "${name}.tk" 2>&1)"; rc=$?
-    if [ "${rc}" -ne 0 ] && printf '%s' "${out}" | grep -q '"error_code":"E4031"' \
-       && printf '%s' "${out}" | grep -qF "${where}" \
-       && printf '%s' "${out}" | grep -qF '"got":"str!$sliceerr"' \
-       && ! printf '%s' "${out}" | grep -q '"fix"'; then
+    if [ "${rc}" -ne 0 ] && grep -q '"error_code":"E4031"' <<<"${out}" \
+       && grep -qF "${where}" <<<"${out}" \
+       && grep -qF '"got":"str!$sliceerr"' <<<"${out}" \
+       && ! grep -q '"fix"' <<<"${out}"; then
         echo "  PASS: ${desc} (E4031 'str!\$sliceerr', no fix)"; PASS=$((PASS + 1))
     else
         echo "  FAIL: ${desc}: expected E4031 [${where}] naming 'str!\$sliceerr' without a fix, rc=${rc}: $(printf '%s' "${out}" | head -c 300)"; FAIL=$((FAIL + 1))

@@ -55,17 +55,17 @@ chmod +x "${WORK}/gcc-colless" "${WORK}/gcc-bare"
 
 cd "${REPO_ROOT}" || exit 1
 OUT="$(CC="${WORK}/gcc-colless" python3 scripts/check_stdlib_analysis.py --nonhost --only src/version.h 2>&1)"
-if printf '%s\n' "${OUT}" | grep -q 'FAIL:  NONHOST: src/version.h:17: ISO C forbids an empty translation unit'; then
+if grep -q 'FAIL:  NONHOST: src/version.h:17: ISO C forbids an empty translation unit' <<<"${OUT}"; then
     ok "1-colless-error-names-file"
 else bad "1-colless-error-names-file" "$(printf '%s\n' "${OUT}" | grep FAIL)"; fi
 
 OUT="$(CC="${WORK}/gcc-bare" python3 scripts/check_stdlib_analysis.py --nonhost --only src/version.h 2>&1)"
-if printf '%s\n' "${OUT}" | grep -q 'FAIL:  NONHOST: src/version.h: cc1: all warnings being treated as errors'; then
+if grep -q 'FAIL:  NONHOST: src/version.h: cc1: all warnings being treated as errors' <<<"${OUT}"; then
     ok "2-unlocated-error-names-source"
 else bad "2-unlocated-error-names-source" "$(printf '%s\n' "${OUT}" | grep FAIL)"; fi
 
 DRY="$(make -n --no-print-directory lint-nonhost LINT_CC=c1961-cc 2>/dev/null)"
-if printf '%s\n' "${DRY}" | grep -q "CC='c1961-cc' python3 scripts/check_stdlib_analysis.py --nonhost"; then
+if grep -q "CC='c1961-cc' python3 scripts/check_stdlib_analysis.py --nonhost" <<<"${DRY}"; then
     ok "3-lint-nonhost-uses-LINT_CC"
 else bad "3-lint-nonhost-uses-LINT_CC" "$(printf '%s\n' "${DRY}" | grep check_stdlib_analysis)"; fi
 
@@ -90,7 +90,7 @@ print("4c" if len(err) == 2 and not e else "x4c %r" % err)
 PY
 )"
 for k in 4a 4b 4c; do
-    if printf '%s\n' "${R}" | grep -qx "${k}"; then ok "${k}-host-scoped-skip"
+    if grep -qx "${k}" <<<"${R}"; then ok "${k}-host-scoped-skip"
     else bad "${k}-host-scoped-skip" "${R}"; fi
 done
 
