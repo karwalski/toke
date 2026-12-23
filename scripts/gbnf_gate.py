@@ -70,8 +70,9 @@ _DUP = ("E2015 duplicate field name: the parser compares field names as it goes;
         "a CFG cannot remember a set of names")
 _E1006 = ("E1006: the lexer rejects a single upper-case M/F/T/I/C directly followed by `=` "
           "(`C==1`), a one-character lookahead on an otherwise ordinary type name")
-_SPAWN = ("`spawn` is an expression keyword only inside `sc{...}` (parser in_sc state); the "
-          "grammar allows it everywhere instead of duplicating every statement and expression rule")
+_SPAWN = ("127.569: the withdrawn `spawn &f` / `spawn g` / `spawn fn..` form (ADR-0017 D7.2) is still parsed "
+          "inside `sc{...}` so the std.task path keeps compiling until 127.572 makes it E2038; the "
+          "grammar, which constrains generation, leaves it out (`spawn` is an ordinary identifier)")
 _NOTSL = ("`!` on a PARENTHESISED struct literal: the parser unwraps any depth of parentheses "
           "before its E2002 check; the grammar rejects only the bare `!$t{..}` form")
 _FN = ("`fn` used as a plain name with a postfix (`fn.x`): `fn(` opens a closure, and the grammar "
@@ -80,7 +81,9 @@ _FN = ("`fn` used as a plain name with a postfix (`fn.x`): `fn(` opens a closure
 KNOWN: dict[str, str] = {
     "78888dc2f4d4": _DUP, "655ed8fa089e": _DUP, "f134f743d983": _DUP,
     "f1de6173a24a": _E1006, "84b9b547153c": _E1006, "aeefef26f76a": _E1006,
-    "f1a53297b683": _SPAWN, "83c54895094f": _SPAWN, "97dbd731b905": _SPAWN,
+    "acdfd10f30f8": _SPAWN, "5724ce49911d": _SPAWN, "7724a6b913d7": _SPAWN,
+    "70d469182e1b": _SPAWN, "0b00eb982f79": _SPAWN, "66e20183d7de": _SPAWN,
+    "4cd0ad6da67e": _SPAWN,
     "001e3711c97b": _NOTSL, "8e1523f78654": _NOTSL, "9adf20ab762d": _NOTSL,
     "801672a6590f": _FN, "c1512f75758a": _FN,
 }

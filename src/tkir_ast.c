@@ -308,7 +308,7 @@ static Node *dec_node(AstDec *d, int depth)
     for (int i = 0; i < 8; i++)
         if (rd_u32(&d->r, &f[i]) < 0) { d->err = "AST section: truncated node"; return NULL; }
     if (rd_u32(&d->r, &kids) < 0) { d->err = "AST section: truncated node"; return NULL; }
-    if (kind > NODE_SPAWN_EXPR) { d->err = "AST section: unknown node kind (written by a newer tkc?)"; return NULL; }
+    if (kind > NODE_SC_TYPE) { d->err = "AST section: unknown node kind (written by a newer tkc?)"; return NULL; }
     if (op > TK_ERROR) { d->err = "AST section: unknown operator token"; return NULL; }
 
     int start = (int)f[0], line = (int)f[1], col = (int)f[2];

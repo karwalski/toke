@@ -12,7 +12,7 @@
 # compiles nothing and needs no stdlib.
 #
 # CASES.
-#   1. A good format-1.2 file: exit 0; the header names v1.2; the function
+#   1. A good file (format 1.3 since 127.569): exit 0; the header names v1.3; the function
 #      table lists main with its params; the data and export tables are
 #      present; TEXT and AST sizes are printed; nothing is written beside it.
 #   2. Two inputs: each summary is headed `== <path> ==`.
@@ -68,14 +68,14 @@ before="$(ls "${WORK}" | sort)"
 rc=$?
 after="$(ls "${WORK}" | sort | grep -v -e '^ok\.out$' -e '^ok\.err$')"
 if [ "${rc}" -eq 0 ] &&
-   grep -q '^TKIR Module v1\.2 ' "${WORK}/ok.out" &&
+   grep -q '^TKIR Module v1\.3 ' "${WORK}/ok.out" &&
    grep -q "^  \[[0-9]*\] 'add' .*params=2 " "${WORK}/ok.out" &&
    grep -q "^  \[[0-9]*\] 'main' .*params=0 " "${WORK}/ok.out" &&
    grep -q '^Data: [0-9]' "${WORK}/ok.out" &&
    grep -q "^  \[[0-9]*\] 'main'  kind=func" "${WORK}/ok.out" &&
    grep -Eq '^Program sections: TEXT=[1-9][0-9]* bytes AST=[1-9][0-9]* bytes$' "${WORK}/ok.out" &&
    [ ! -s "${WORK}/ok.err" ] && [ "${before}" = "${after}" ]; then
-    pass "good 1.2 file: header, functions, data, exports, TEXT/AST sizes; nothing written"
+    pass "good 1.3 file: header, functions, data, exports, TEXT/AST sizes; nothing written"
 else
     fail "good file: rc=${rc}: $(head -c 400 "${WORK}/ok.out") $(head -c 200 "${WORK}/ok.err")"
 fi

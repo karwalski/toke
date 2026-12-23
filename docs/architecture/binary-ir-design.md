@@ -216,6 +216,12 @@ at their original offsets. A reader rebuilds a buffer of `src_len` bytes,
 spaces everywhere else, so every node offset, line and column is unchanged.
 Comments and inter-token whitespace are not carried.
 
+**Format 1.3** (story 127.569) changes no layout: it adds two AST node kinds,
+`NODE_SC_TASK_EXPR` (the task expression `sc E`) and `NODE_SC_TYPE` (the
+handle type `sc():T`, ADR-0017), appended after `NODE_SPAWN_EXPR` so every
+earlier kind keeps its number. A 1.2 reader refuses a file that holds either
+("unknown node kind"); a 1.3 reader reads 1.2 files unchanged.
+
 ```
 AST   section_id u8 = 0x09, section_len u32
   profile     u8                  0 = default, 1 = legacy syntax

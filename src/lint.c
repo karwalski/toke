@@ -1700,7 +1700,8 @@ static const Node *find_ref_ctx(const Node *n, const Node *parent, int idx,
         return n;
     }
     if (n->kind == NODE_LOOP_STMT || n->kind == NODE_CLOSURE || n->kind == NODE_MATCH_STMT ||
-        n->kind == NODE_SCOPE_STMT || n->kind == NODE_SPAWN_EXPR)
+        n->kind == NODE_SCOPE_STMT || n->kind == NODE_SPAWN_EXPR ||
+        n->kind == NODE_SC_TASK_EXPR)   /* 127.569: runs on another thread */
         unsafe = 1;
     for (int i = 0; i < n->child_count; i++) {
         const Node *r = find_ref_ctx(n->children[i], n, i, name, len, src, unsafe, unsafe_out);
@@ -2627,7 +2628,8 @@ static int pattern_walk(PatCtx *c, const Node *n, const Node *fn, int unsafe, in
 {
     if (!n) return 0;
     if (n->kind == NODE_FUNC_DECL) { fn = n; unsafe = 0; }
-    if (n->kind == NODE_CLOSURE || n->kind == NODE_SCOPE_STMT || n->kind == NODE_SPAWN_EXPR)
+    if (n->kind == NODE_CLOSURE || n->kind == NODE_SCOPE_STMT || n->kind == NODE_SPAWN_EXPR ||
+        n->kind == NODE_SC_TASK_EXPR)   /* 127.569 */
         unsafe = 1;
     if (n->kind == NODE_IF_STMT && fn && check_nested_if_ladder(c, n, value_pos) < 0)
         return -1;

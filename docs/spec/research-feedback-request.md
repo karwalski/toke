@@ -48,7 +48,7 @@ LLMs waste tokens on syntactic overhead that provides no semantic value. Comment
 
 The full normative specification is available at:
 - **Spec:** [toke-spec-v0.3.md](/docs/spec/toke-spec-v0.3/) (142KB, 31 sections)
-- **Grammar:** [grammar.ebnf](https://github.com/karwalski/toke/blob/main/docs/spec/grammar.ebnf) (EBNF, 53 productions; Appendix A gives the FIRST-sets and the enumerated bounded-lookahead exceptions)
+- **Grammar:** [grammar.ebnf](https://github.com/karwalski/toke/blob/main/docs/spec/grammar.ebnf) (EBNF, 56 productions; Appendix A gives the FIRST-sets and the enumerated bounded-lookahead exceptions)
 - **Gate 1 decision:** [gate1-decision.md](/docs/decisions/gate1-decision/)
 - **Gate 2 decision:** [gate2-decision.md](/docs/decisions/gate2-decision/) (2026-11-15: the PASS withdrawn, no standing verdict); the withdrawn record of 2026-05-24: [gate2-decision.md @ `1c5ffce`](https://github.com/karwalski/toke/blob/1c5ffce/docs/spec/gate2-decision.md)
 

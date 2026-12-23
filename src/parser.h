@@ -73,7 +73,14 @@ typedef enum {
     NODE_FUNC_REF,
     NODE_CLOSURE,         /* closure expression: params + body (story 76.1.9a) */
     NODE_SCOPE_STMT,      /* sc { ... } structured concurrency block (story 76.1.1b) */
-    NODE_SPAWN_EXPR       /* spawn expr inside sc block (story 76.1.1b) */
+    NODE_SPAWN_EXPR,      /* spawn expr inside sc block (story 76.1.1b); since
+                           * 127.569 only `spawn &f` / `spawn g` / `spawn fn..`, the
+                           * withdrawn form ADR-0017 D7.2 keeps recognising */
+    /* 127.569 (ADR-0017 S2).  Appended, never inserted: a .tkir stores the
+     * kind as its number (src/tkir_ast.c), so earlier kinds keep theirs. */
+    NODE_SC_TASK_EXPR,    /* `sc E`: start the call E as a task; children[0] = E
+                           * (the checker requires a call, D4.2, 127.570) */
+    NODE_SC_TYPE          /* `sc():T`, a task handle type; children[0] = T */
 } NodeKind;
 
 /* ────────────────────────────────────────────────────────────────────────── */

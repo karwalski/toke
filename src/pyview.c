@@ -34,6 +34,7 @@
  *   @(1;2)  @(k:v)         [1, 2]  {k: v}
  *   "v=\(x)"               f"v={x}"
  *   &&  ||  !              and  or  not
+ *   sc f(x)  sc():T        task(f(x))  Task[T]   (127.569)
  *
  * An expression-position `if` whose branches are single expressions prints as
  * a Python conditional expression.  A `let` / assignment / return / statement
@@ -275,6 +276,13 @@ static void pv_type(PV *pv, const Node *n)
         if (n->child_count > 1) pv_type(pv, n->children[1]);
         putc_(pv, ']');
         return;
+    case NODE_SC_TYPE:        /* 127.569: sc():T, a task handle */
+        put(pv, "Task[");
+        if (n->child_count > 1) put(pv, "Result[");   /* sc():T!E, as pv_retspec */
+        if (n->child_count > 0) pv_type(pv, n->children[0]); else put(pv, "None");
+        if (n->child_count > 1) { put(pv, ", "); pv_type(pv, n->children[1]); putc_(pv, ']'); }
+        putc_(pv, ']');
+        return;
     case NODE_FUNC_TYPE: {
         int last = n->child_count - 1;
         put(pv, "Callable[[");
@@ -465,6 +473,14 @@ static void pv_expr_inner(PV *pv, const Node *n)
         put(pv, "spawn(");
         if (n->child_count > 0) pv_expr(pv, n->children[0], P_LAMBDA);
         putc_(pv, ')');
+        return;
+    case NODE_SC_TASK_EXPR:   /* 127.569: `sc f(x)` starts the call as a task */
+        put(pv, "task(");
+        if (n->child_count > 0) pv_expr(pv, n->children[0], P_LAMBDA);
+        putc_(pv, ')');
+        return;
+    case NODE_SC_TYPE:        /* 127.569: `@(sc():i64)` */
+        pv_type(pv, n);
         return;
     case NODE_BINARY_EXPR: {
         int p = bin_prec(n->op);

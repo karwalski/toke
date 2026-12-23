@@ -132,7 +132,7 @@ Reserved series per slice (numbers assigned when each slice is a story):
 
 - **D-series (YAML)** for every D4 route: E1 heap (E5001, `expected_fix_absent`), E1 scalar (clean), E2 (clean), E3 (E5001), E4 retained / unaudited (E5001) and borrowed (clean), E5 (clean), nested blocks, a block in a loop with `br`. The existing D049–D051 stay clean.
 - **C-series**, each in the C2200 style: (a) IR shape — `tk_rgn_enter` once, `tk_rgn_leave` on every exit edge including `br`, `<` and `!`; (b) a run under ASan+UBSan with `TK_STR_VERIFY=1` (quarantine on) of every escape route, the stdlib built through the same ASan wrapper; (c) a fork case (http worker, 127.0.0.1, a port of the slice's batch) and a threaded case (`sc` tasks allocating while the parent's block releases); (d) **negative controls**: a scratch build that releases one edge early or skips copy-out must fail (b) with `heap-use-after-free` or a poisoned read.
-- **Gates.** `make conform` 100%, `make test-asan-compiler`, `make check-gbnf` (unchanged grammar), `make check-facts` (53 productions), ooke `make check-toke-candidate` + `make test`, the website's `make check-toke`.
+- **Gates.** `make conform` 100%, `make test-asan-compiler`, `make check-gbnf` (unchanged grammar), `make check-facts` (this ADR adds no production), ooke `make check-toke-candidate` + `make test`, the website's `make check-toke`.
 
 ## Measurement plan
 

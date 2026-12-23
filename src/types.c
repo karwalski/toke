@@ -10381,9 +10381,40 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
  *   -1  — also returned immediately if any input pointer is NULL
  *          (defensive guard).
  */
+/*
+ * sc_forms_pending — 127.569 (ADR-0017 stage S2 of S5): the parser reads the
+ * task expression `sc E` and the handle type `sc():T`, and the rules that
+ * type them (ADR-0017 D4: the handle type, its read `h()` and the task rules) land with
+ * the checker, 127.570.  Until then each occurrence is one E9036 -- this
+ * compiler does not implement the construct yet -- and the checker stops
+ * there: a program holding these nodes is never inferred, lowered or run,
+ * so it cannot crash the checker or be compiled into wrong code.  No `fix`:
+ * the program is not wrong.  127.570 replaces this pass.
+ * Returns the number of diagnostics emitted.
+ */
+static int sc_forms_pending(const Node *n) {
+    if (!n) return 0;
+    if (n->kind == NODE_SC_TASK_EXPR || n->kind == NODE_SC_TYPE) {
+        int task = n->kind == NODE_SC_TASK_EXPR;
+        diag_emit_span(DIAG_ERROR, E9036, n->start, n->line, n->col, n->tok_len,
+                  task ? "not yet implemented: the task expression `sc E` (ADR-0017) parses, "
+                         "but this compiler does not type-check or compile it until story 127.570 "
+                         "(stage S3); use std.task meanwhile"
+                       : "not yet implemented: the task handle type `sc():T` (ADR-0017) parses, "
+                         "but this compiler does not type-check or compile it until story 127.570 "
+                         "(stage S3); use std.task meanwhile",
+                  "got", task ? "sc E" : "sc():T", (const char *)NULL);
+        return 1;   /* one per construct: a nested form is not reported again */
+    }
+    int k = 0;
+    for (int i = 0; i < n->child_count; i++) k += sc_forms_pending(n->children[i]);
+    return k;
+}
+
 int type_check(const Node *ast, const char *src,
                NameEnv *names, Arena *arena, TypeEnv *out) {
     if (!ast||!src||!names||!arena||!out) return -1;
+    if (sc_forms_pending(ast) > 0) return -1;   /* 127.569, see above */
     out->names=names; out->arena=arena; out->arena_depth=0;
     Ctx cx; cx.env=out; cx.src=src; cx.fn_ret=NULL; cx.had_error=0; cx.fn_node=NULL;
     cx.scope_depth=0; cx.bind_count=0; cx.fn_error_count=0; cx.bind_infer_depth=0;

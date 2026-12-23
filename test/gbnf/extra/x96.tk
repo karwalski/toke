@@ -1,0 +1,1 @@
+m=a;f=g(n:i64):i64{let spawn=mut.n;sc{let h:sc():i64=sc w(spawn);let hs=mut.@(sc():i64);let m=@($str:sc():$p!$e);let e=@($str:@(sc():@i64));hs=hs.append(sc fn():i64{<spawn+1}());sc m.f(1);spawn=h()+hs.get(0)()};<spawn};

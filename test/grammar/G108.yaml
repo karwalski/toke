@@ -1,0 +1,11 @@
+id: G108
+series: G
+description: "A handle type takes no parameters: sc(i64):i64 is E2002 naming the form (127.569)"
+input: |
+  m=test;
+  f=main():i64{
+    sc{ let h:sc(i64):i64=1; };
+    <0
+  };
+expected_exit_code: 1
+expected_error_codes: ["E2002"]

@@ -1,7 +1,7 @@
 {
  "story": "131.52",
  "generator": "scripts/gbnf_gate.py --write-fragments",
- "count": 2549,
+ "count": 2601,
  "fragments": [
   {
    "id": "19d7a1a4de0e",
@@ -2272,6 +2272,186 @@
    "id": "5344bfe304b9",
    "src": "grammar/G101#0~ws",
    "text": "m=test;\nf=sign(n:i64):str{ <if(n>0){\"pos\"}el if(n<0){\"neg\"}el{\"zero\"} };\nf=main():i64{\n  let a=1;\n  let g=if(a>1){2}elif(a>0){1}el{0};\n  let h=if(a>1){2}el if(a>0){1};\n  <g+h\n};\n"
+  },
+  {
+   "id": "7f5ce51a284b",
+   "src": "grammar/G102#0",
+   "text": "m=test;\nf=main():i64{\n  let n=mut.0;\n  sc{ n=n+1; };\n  sc {let a=2; n=n+a};\n  sc(* a block *){ n=n+3 };\n  <n\n};\n"
+  },
+  {
+   "id": "c64ffaf0f975",
+   "src": "grammar/G102#0~del",
+   "text": "m=test;\nf=main():i64{\n  let n=mut.0;\n  sc{ n=n+1; };\n  sc {let a=2; n=n+a};\n  sc(* a lock *){ n=n+3 };\n  <n\n};\n"
+  },
+  {
+   "id": "1a8b10965514",
+   "src": "grammar/G102#0~ins",
+   "text": "m=test;\nf=main():i64{\n  let n=mut.0;\n  sc{ n=n+1; };\n  sc {let a=2; n=n+a};\n=  sc(* a block *){ n=n+3 };\n  <n\n};\n"
+  },
+  {
+   "id": "a5cfaac1924c",
+   "src": "grammar/G102#0~ws",
+   "text": "m=test;\nf=main():i64{\n  let n=mut.0;\n  sc{ n=n+1; };\n  sc {let a=2; n=n+a};sc(* a block *){ n=n+3 };\n  <n\n};\n"
+  },
+  {
+   "id": "a5f59b341241",
+   "src": "grammar/G103#0",
+   "text": "m=test;\nf=w(x:i64):i64{<x+1};\nf=main():i64{\n  let g=&w;\n  let total=mut.0;\n  sc{\n    sc w(1);\n    let h=sc w(2);\n    let k=sc g(3);\n    let c=sc fn():i64{<4}();\n    let p=sc(g)(5);\n    total=total+h()+k()+c()+p();\n  };\n  <total\n};\n"
+  },
+  {
+   "id": "f98bfb6a3cfa",
+   "src": "grammar/G103#0~del",
+   "text": "m=test;\nf=w(x:i64):i64{<x+1};\nf=main():i64{\n  let g=&w;\n  let total=mut.0;\n  sc{\n    c w(1);\n    let h=sc w(2);\n    let k=sc g(3);\n    let c=sc fn():i64{<4}();\n    let p=sc(g)(5);\n    total=total+h()+k()+c()+p();\n  };\n  <total\n};\n"
+  },
+  {
+   "id": "a6d3e6be88b1",
+   "src": "grammar/G103#0~ins",
+   "text": "m=test;\nf=w(x:i64):i64{<x+1};\nf=main():i64{\n  let g=&w;\n  let total=mut.0;\n  sc{\n    sc w(1);\n    let h=sc w(2);\n;    let k=sc g(3);\n    let c=sc fn():i64{<4}();\n    let p=sc(g)(5);\n    total=total+h()+k()+c()+p();\n  };\n  <total\n};\n"
+  },
+  {
+   "id": "42d97825bb8c",
+   "src": "grammar/G103#0~ws",
+   "text": "m=test;\nf=w(x:i64):i64{<x+1};\nf=main():i64{\n  letg=&w;\n  let total=mut.0;\n  sc{\n    sc w(1);\n    let h=sc w(2);\n    let k=sc g(3);\n    let c=sc fn():i64{<4}();\n    let p=sc(g)(5);\n    total=total+h()+k()+c()+p();\n  };\n  <total\n};\n"
+  },
+  {
+   "id": "7ec7bc7bd24e",
+   "src": "grammar/G104#0",
+   "text": "m=test;\nt=$oops{code:i64};\nf=w():i64{<1};\nf=main():i64{\n  sc{\n    let h:sc():i64=sc w();\n    let s:sc():$str=sc w();\n    let e:sc():i64!$oops=sc w();\n  };\n  <0\n};\n"
+  },
+  {
+   "id": "7179cc12fecc",
+   "src": "grammar/G104#0~del",
+   "text": "m=test;\nt=$oops{code:i64};\nf=w():i64{<1};\nf=main():i64{\n  sc{\n    let h:sc():i64=sc w();\n    let s:sc():$str=sc w();\n    let e:sc():i64!$oos=sc w();\n  };\n  <0\n};\n"
+  },
+  {
+   "id": "47db46b1d267",
+   "src": "grammar/G104#0~ins",
+   "text": "m=test;\nt=$oops{code:i64};\nf=w():i64{<1};\nf=main():i64{\n  >sc{\n    let h:sc():i64=sc w();\n    let s:sc():$str=sc w();\n    let e:sc():i64!$oops=sc w();\n  };\n  <0\n};\n"
+  },
+  {
+   "id": "623561b56179",
+   "src": "grammar/G104#0~ws",
+   "text": "m=test;\nt=$oops{code:i64};\nf=w():i64{<1};\nf=main():i64{\n  sc{let h:sc():i64=sc w();\n    let s:sc():$str=sc w();\n    let e:sc():i64!$oops=sc w();\n  };\n  <0\n};\n"
+  },
+  {
+   "id": "ca3f6417a5df",
+   "src": "grammar/G105#0",
+   "text": "m=test;\nf=main():i64{\n  sc{\n    let hs=mut.@(sc():i64);\n    let byname=mut.@($str:sc():i64);\n    let groups=@($str:@(sc():$str));\n  };\n  <0\n};\n"
+  },
+  {
+   "id": "6a7e53f9857e",
+   "src": "grammar/G105#0~del",
+   "text": "m=test;\nf=main():i64{\n  sc{\n    let hs=mut.(sc():i64);\n    let byname=mut.@($str:sc():i64);\n    let groups=@($str:@(sc():$str));\n  };\n  <0\n};\n"
+  },
+  {
+   "id": "108db0404ff1",
+   "src": "grammar/G105#0~ins",
+   "text": "m=test;\nf=main():i64{\n  sc{\n    let hs=mut.@(sc():i64);\n    let byname=mut.@($str:sc():i64);\n    @let groups=@($str:@(sc():$str));\n  };\n  <0\n};\n"
+  },
+  {
+   "id": "2cceb41cbde9",
+   "src": "grammar/G105#0~ws",
+   "text": "m=test;\nf=main():i64{\n  sc{\n    let hs=mut.@(sc():i64);\n    let byname=mut.@($str:sc():i64);let groups=@($str:@(sc():$str));\n  };\n  <0\n};\n"
+  },
+  {
+   "id": "7e9b6e3910fe",
+   "src": "grammar/G106#0",
+   "text": "m=test;\nf=spawn(x:i64):i64{<x*2};\nf=main():i64{\n  let spawn2=3;\n  let n=mut.0;\n  sc{ let x=spawn(spawn2)+1; n=x; };\n  <n\n};\n"
+  },
+  {
+   "id": "91dba79ad83f",
+   "src": "grammar/G106#0~del",
+   "text": "m=test;\nf=spawn(x:i64):i64{<x*2};\nf=main():i64{\n  le spawn2=3;\n  let n=mut.0;\n  sc{ let x=spawn(spawn2)+1; n=x; };\n  <n\n};\n"
+  },
+  {
+   "id": "781fa3e144da",
+   "src": "grammar/G106#0~ins",
+   "text": "m=test;\nf=spawn(x:i64):i64{<x*2};\nf=main():i64{\n  let spawn2=3;\n  let n=mutel.0;\n  sc{ let x=spawn(spawn2)+1; n=x; };\n  <n\n};\n"
+  },
+  {
+   "id": "770a18c72265",
+   "src": "grammar/G106#0~ws",
+   "text": "m=test;\nf=spawn(x:i64):i64{<x*2};\nf=main():i64{\n  let spawn2=3;let n=mut.0;\n  sc{ let x=spawn(spawn2)+1; n=x; };\n  <n\n};\n"
+  },
+  {
+   "id": "e300999e9ce5",
+   "src": "grammar/G107#0",
+   "text": "m=test;\nf=main():i64{\n  let spawn=3;\n  sc{let x=spawn+1;};\n  <spawn\n};\n"
+  },
+  {
+   "id": "aa245f791f82",
+   "src": "grammar/G107#0~del",
+   "text": "m=test;\nf=main():i64{\n  let spawn=3;\n  sc{let x=spawn+1;};\n  spawn\n};\n"
+  },
+  {
+   "id": "de2ecb4b4110",
+   "src": "grammar/G107#0~ins",
+   "text": "m=test;\nf=main():i64{\n  let spawn=3;\n  sc{let x=spawn+1;};\n  <spa*)wn\n};\n"
+  },
+  {
+   "id": "7121efe016d2",
+   "src": "grammar/G107#0~ws",
+   "text": "m=test;\nf=main():i64{\n  letspawn=3;\n  sc{let x=spawn+1;};\n  <spawn\n};\n"
+  },
+  {
+   "id": "dbc8eeecef79",
+   "src": "grammar/G108#0",
+   "text": "m=test;\nf=main():i64{\n  sc{ let h:sc(i64):i64=1; };\n  <0\n};\n"
+  },
+  {
+   "id": "01e6bac75372",
+   "src": "grammar/G108#0~del",
+   "text": "m=test;\nf=main():i64{\n  sc{ let hsc(i64):i64=1; };\n  <0\n};\n"
+  },
+  {
+   "id": "c514d7de1789",
+   "src": "grammar/G108#0~ins",
+   "text": "m=te\"st;\nf=main():i64{\n  sc{ let h:sc(i64):i64=1; };\n  <0\n};\n"
+  },
+  {
+   "id": "72b71eaa3d3f",
+   "src": "grammar/G108#0~ws",
+   "text": "m=test;\nf=main():i64{\n  sc{ let h:sc(i64):i64=1; };\n  <0\n};"
+  },
+  {
+   "id": "8dcb97bad109",
+   "src": "grammar/G109#0",
+   "text": "m=test;\nf=main():i64{\n  let x=sc{ let a=1; };\n  <0\n};\n"
+  },
+  {
+   "id": "64d20fe4c77f",
+   "src": "grammar/G109#0~del",
+   "text": "m=test;\nf=main():i64{\n  let x=sc{ le a=1; };\n  <0\n};\n"
+  },
+  {
+   "id": "602a2dc38be6",
+   "src": "grammar/G109#0~ins",
+   "text": "m=tesxt;\nf=main():i64{\n  let x=sc{ let a=1; };\n  <0\n};\n"
+  },
+  {
+   "id": "f337e41e32de",
+   "src": "grammar/G109#0~ws",
+   "text": "m=test;\nf=main():i64{\n  let x=sc{ let a=1; };<0\n};\n"
+  },
+  {
+   "id": "acdfd10f30f8",
+   "src": "grammar/G110#0",
+   "text": "m=test;\ni=task:std.task;\nf=w():i64{<42};\nf=mk(k:i64):():i64{<fn():i64{<k}};\nf=main():i64{\n  let g=&w;\n  sc{ let a=spawn &w; let b=spawn g; let c=spawn mk(1); let d=spawn fn():i64{<1}; };\n  <0\n};\n"
+  },
+  {
+   "id": "ac12e30f1a93",
+   "src": "grammar/G110#0~del",
+   "text": "m=test;\ni=task:std.task;\nf=w():i64{<42};\nf=mk(k:i64):():i64{<fn():i64{<k}};\nf=main():i64{\n  let g=&w;\n  sc{ let a=spawn &w; let b=sawn g; let c=spawn mk(1); let d=spawn fn():i64{<1}; };\n  <0\n};\n"
+  },
+  {
+   "id": "72b8a37a4e70",
+   "src": "grammar/G110#0~ins",
+   "text": "m=test;\ni=task:std.task;\nf=w():i64{<42};\nf=mk(k:i64):():i64{<fn():i64{<k}};\nf=main():i64{\n  let g=&w;\n  sc{ let a=spawn &w; let b=spawn g; let c=spawn mk(1)}; let d=spawn fn():i64{<1}; };\n  <0\n};\n"
+  },
+  {
+   "id": "dc5aeb748660",
+   "src": "grammar/G110#0~ws",
+   "text": "m=test;\ni=task:std.task;\nf=w():i64{<42};\nf=mk(k:i64):():i64{<fn():i64{<k}};\nf=main():i64{\n  let g=&w;\n  sc{ let a=spawn &w; let b=spawn g; let c=spawn mk(1); let d=spawnfn():i64{<1}; };\n  <0\n};\n"
   },
   {
    "id": "6950ba1eac46",
@@ -8079,24 +8259,84 @@
    "text": "(* test_127_46.tk -- Epic 127.46: a FRESH binding of a `.set` result\n * (`let m2=m.set(k;v)`) was untagged, so m2's later map ops dispatched as\n * arrays and trapped RT003. Theassign form `m=m.set(…)` always worked. The\n * result now carries the receiver's map tag, key and value kinds included. *)\nm=test.m12746;\ni=io:std.io;\ni=s:std.str;\n\nf=cks(name:str;got:str;want:str):i64{\n  if(got==want){ io.println(s.concat(\"PASS \";name)) }\n  el{ io.println(s.concat(s.concat(s.concat(\"FAIL \";name);\" got=\");got)) };\n  <0\n};\n\nf=main():$i64{\n  let m=@(\"a\":1);\n  let m2=m.set(\"b\";2);\n  cks(\"fresh-set-len\";\"\\(m2.len)\";\"2\");\n  cks(\"fresh-set-get\";\"\\(m2.get(\"b\"))\";\"2\");\n  (* NB: `m.len` is deliberately not asserted here — tk_map_set_w mutates the\n   * receiver in place, so the old binding sees the new key. That is a separate\n   * (map value-semantics) question from 127.46's result tagging. *)\n  cks(\"fresh-set-contains\";\"\\(m2.contains(\"b\"))\";\"true\");\n  cks(\"fresh-set-getor\";\"\\(m2.getor(\"zz\";7))\";\"7\");\n  cks(\"fresh-set-keys\";\"\\(m2.keys.len)\";\"2\");\n  let t=@(\"x\":\"y\");\n  let t2=t.set(\"p\";\"q\");\n  cks(\"fresh-set-str-value\";\"\\(t2.get(\"p\"))\";\"q\");\n  cks(\"fresh-set-str-value-kept\";\"\\(t2.get(\"x\"))\";\"y\");\n  let n=@(1:10);\n  let n2=n.set(2;20);\n  cks(\"fresh-set-int-key\";\"\\(n2.get(2)) \\(n2.len)\";\"20 2\");\n  cks(\"fresh-set-int-keys-prop\";\"\\(n2.keys.0)\";\"1\");\n  let m3=m2.set(\"c\";3);\n  cks(\"chained-fresh-set\";\"\\(m3.len) \\(m3.get(\"c\"))\";\"3 3\");\n  let a=mut.@(\"k\":1);\n  a=a.set(\"k2\";2);\n  cks(\"assign-form-unchanged\";\"\\(a.len)\";\"2\");\n  <0\n};\n"
   },
   {
-   "id": "1b4ae6d757e3",
+   "id": "b8eaac44d13e",
    "src": "standalone/test_127_548.tk",
-   "text": "(* test_127_548.tk -- story 127.548: a function value handed to the array\n * combinators (map/filter/reduce/fold/sort) reaches the C runtime through a\n * C-ABI adapter that returns a well-defined i64.\n *\n * Before the fix the runtime called the toke function directly as\n * `int64_t f(int64_t)`.  A `bool` predicate (fastcc i1) defines only bit 0\n * of the return register on x86-64, so filter kept rejected elements\n * (`@(0-3;7;0;9).filter(&pos)` gave [-3,7,9] on linux/amd64, CI run\n * 45433635073); an f64 function returned in a float register the runtime\n * never read (wrong on arm64 too); and a closure value (env+1) was called as\n * code (SIGBUS on arm64).  Every case below prints PASS/FAIL. *)\nm=test.t127548;\ni=io:std.io;\ni=j:std.json;\ni=s:std.str;\n\nf=cks(name:str;got:str;want:str):i64{\n  if(got==want){ io.println(s.concat(\"PASS \";name)) }\n  el{ io.println(s.concat(s.concat(s.concat(\"FAIL \";name);\" got=\");got)) };\n  <0\n};\n\nf=pos(x:i64):bool{<x>0};\nf=even(x:i64):bool{<x%2==0};\nf=two(x:i64):i64{if(x>0){<2};<0};\nf=dbl(x:f64):f64{<x*2.0};\nf=anybig(acc:bool;x:i64):bool{<acc||x>8};\nf=add(a:i64;b:i64):i64{<a+b};\nf=desc(a:i64;b:i64):i64{<b-a};\nf=keep(xs:@i64;p:(i64):bool):@i64{<xs.filter(p)};\nf=f0(a:@f64):f64{<a.get(0)};\n\nf=main():$i64{\n  let xs=@(0-3;7;0;9;0-8;4);\n  cks(\"filter-bool-fn\";j.enc(xs.filter(&pos));\"[7,9,4]\");\n  cks(\"filter-bool-fn-neg-only\";j.enc(@(0-1;0-2;0-3).filter(&pos));\"[]\");\n  cks(\"filter-bool-even\";j.enc(xs.filter(&even));\"[0,-8,4]\");\n  cks(\"map-bool-fn\";j.enc(xs.map(&pos));\"[0,1,0,1,0,1]\");\n  cks(\"filter-i64-pred-2\";j.enc(xs.filter(&two));\"[7,9,4]\");\n  cks(\"filter-bool-closure\";j.enc(xs.filter(fn(x:i64):bool{<x>0}));\"[7,9,4]\");\n  let k=5;\n  cks(\"filter-bool-closure-capture\";j.enc(xs.filter(fn(x:i64):bool{<x>k}));\"[7,9]\");\n  let big=fn(x:i64):bool{<x>k};\n  cks(\"filter-bool-closure-local\";j.enc(xs.filter(big));\"[7,9]\");\n  cks(\"filter-bool-closure-local-again\";j.enc(xs.filter(big));\"[7,9]\");\n  let g=&pos;\n  cks(\"filter-fnref-local\";j.enc(xs.filter(g));\"[7,9,4]\");\n  cks(\"toke-side-fnref-call\";if(g(0-3)){\"t\"}el{\"f\"};\"f\");\n  cks(\"filter-fn-param\";j.enc(keep(xs;&pos));\"[7,9,4]\");\n  cks(\"filter-fn-param-closure\";j.enc(keep(xs;fn(x:i64):bool{<x<0}));\"[-3,-8]\");\n  cks(\"reduce-bool-acc\";if(xs.reduce(false;&anybig)){\"t\"}el{\"f\"};\"t\");\n  cks(\"reduce-bool-acc-none\";if(@(1;2).reduce(false;&anybig)){\"t\"}el{\"f\"};\"f\");\n  cks(\"fold-i64\";j.enc(xs.fold(0;&add));\"9\");\n  cks(\"sort-fnref\";j.enc(xs.sort(&desc));\"[9,7,4,0,-3,-8]\");\n  cks(\"sort-closure\";j.enc(xs.sort(fn(a:i64;b:i64):i64{<a-b}));\"[-8,-3,0,4,7,9]\");\n  let fs=@(1.5;2.5);\n  let d0=f0(fs.map(&dbl));\n  cks(\"map-f64-fn\";if(d0==3.0){\"t\"}el{\"f\"};\"t\");\n  <0\n};\n"
+   "text": "(* test_127_548.tk -- story 127.548: a function value handed to the array\n * combinators (map/filter/reduce/fold/sort) reaches the C runtime through a\n * C-ABI adapter that returns a well-defined i64.\n *\n * Before the fix the runtime called the toke function directly as\n * `int64_t f(int64_t)`.  A `bool` predicate (fastcc i1) defines only bit 0\n * of the return register on x86-64, so filter kept rejected elements\n * (`@(0-3;7;0;9).filter(&pos)` gave [-3,7,9] on linux/amd64, CI run\n * 45433635073); an f64 function returned in a float register the runtime\n * never read (wrong on arm64 too); and a closure value (env+1) was called as\n * code (SIGBUS on arm64).  Every case below prints PASS/FAIL. *)\nm=test.t127548;\ni=io:std.io;\ni=j:std.json;\ni=s:std.str;\n\nf=cks(name:str;got:str;want:str):i64{\n  if(got==want){ io.println(s.concat(\"PASS \";name)) }\n  el{ io.println(s.concat(s.concat(s.concat(\"FAIL \";name);\" got=\");got)) };\n  <0\n};\n\nf=pos(x:i64):bool{<x>0};\nf=even(x:i64):bool{<x%2==0};\nf=two(x:i64):i64{if(x>0){<2};<0};\nf=dbl(x:f64):f64{<x*2.0};\nf=anybig(acc:bool;x:i64):bool{<acc||x>8};\nf=add(a:i64;b:i64):i64{<a+b};\nf=desc(a:i64;b:i64):i64{<b-a};\nf=keep(xs:@i64;p:(i64):bool):@i64{<xs.filter(p)};\nf=f0(a:@f64):f64{<a.get(0)};\n\nf=main():$i64{\n  let xs=@(0-3;7;0;9;0-8;4);\n  cks(\"filter-bool-fn\";j.enc(xs.filter(&pos));\"[7,9,4]\");\n  cks(\"filter-bool-fn-neg-only\";j.enc(@(0-1;0-2;0-3).filter(&pos));\"[]\");\n  cks(\"filter-bool-even\";j.enc(xs.filter(&even));\"[0,-8,4]\");\n  (* 127.550: the result is @bool (it was tagged @i64 and encoded 0/1) *)\n  cks(\"map-bool-fn\";j.enc(xs.map(&pos));\"[false,true,false,true,false,true]\");\n  cks(\"filter-i64-pred-2\";j.enc(xs.filter(&two));\"[7,9,4]\");\n  cks(\"filter-bool-closure\";j.enc(xs.filter(fn(x:i64):bool{<x>0}));\"[7,9,4]\");\n  let k=5;\n  cks(\"filter-bool-closure-capture\";j.enc(xs.filter(fn(x:i64):bool{<x>k}));\"[7,9]\");\n  let big=fn(x:i64):bool{<x>k};\n  cks(\"filter-bool-closure-local\";j.enc(xs.filter(big));\"[7,9]\");\n  cks(\"filter-bool-closure-local-again\";j.enc(xs.filter(big));\"[7,9]\");\n  let g=&pos;\n  cks(\"filter-fnref-local\";j.enc(xs.filter(g));\"[7,9,4]\");\n  cks(\"toke-side-fnref-call\";if(g(0-3)){\"t\"}el{\"f\"};\"f\");\n  cks(\"filter-fn-param\";j.enc(keep(xs;&pos));\"[7,9,4]\");\n  cks(\"filter-fn-param-closure\";j.enc(keep(xs;fn(x:i64):bool{<x<0}));\"[-3,-8]\");\n  cks(\"reduce-bool-acc\";if(xs.reduce(false;&anybig)){\"t\"}el{\"f\"};\"t\");\n  cks(\"reduce-bool-acc-none\";if(@(1;2).reduce(false;&anybig)){\"t\"}el{\"f\"};\"f\");\n  cks(\"fold-i64\";j.enc(xs.fold(0;&add));\"9\");\n  cks(\"sort-fnref\";j.enc(xs.sort(&desc));\"[9,7,4,0,-3,-8]\");\n  cks(\"sort-closure\";j.enc(xs.sort(fn(a:i64;b:i64):i64{<a-b}));\"[-8,-3,0,4,7,9]\");\n  let fs=@(1.5;2.5);\n  let d0=f0(fs.map(&dbl));\n  cks(\"map-f64-fn\";if(d0==3.0){\"t\"}el{\"f\"};\"t\");\n  <0\n};\n"
   },
   {
-   "id": "66fbf611526c",
+   "id": "c13b7928988a",
    "src": "standalone/test_127_548.tk~del",
-   "text": "(* test_127_548.tk -- story 127.548: a function value handed to the array\n * combinators (map/filter/reduce/fold/sort) reaches the C runtime through a\n * C-ABI adapter that returns a well-defined i64.\n *\n * Before the fix the runtime called the toke function directly as\n * `int64_t f(int64_t)`.  A `bool` predicate (fastcc i1) defines only bit 0\n * of the return register on x86-64, so filter kept rejected elements\n * (`@(0-3;7;0;9).filter(&pos)` gave [-3,7,9] on linux/amd64, CI run\n * 45433635073); an f64 function returned in a float register the runtime\n * never read (wrong on arm64 too); and a closure value (env+1) was called as\n * code (SIGBUS on arm64).  Every case below prints PASS/FAIL. *)\nm=test.t127548;\ni=io:std.io;\ni=j:std.json;\ni=s:std.str;\n\nf=cks(name:str;got:str;want:str):i64{\n  if(got==want){ io.println(s.concat(\"PASS \";name)) }\n  el{ io.println(s.concat(s.concat(s.concat(\"FAIL \";name);\" got=\");got)) };\n  <0\n};\n\nf=pos(x:i64):bool{<x>0};\nf=even(x:i64):bool{<x%2==0};\nf=two(x:i64):i64{if(x>0){<2};<0};\nf=dbl(x:f64):f64{<x*2.0};\nf=anybig(acc:bool;x:i64):bool{<acc||x>8};\nf=add(a:i64;b:i64):i64{<a+b};\nf=desc(a:i64;b:i64):i64{<b-a};\nf=keep(xs:@i64;p:(i64):bool):@i64{<xs.filter(p)};\nf=f0(a:@f64):f64{<a.get(0)};\n\nf=main():$i64{\n  let xs=@(0-3;7;0;9;0-8;4);\n  cks(\"filter-bool-fn\";j.enc(xs.filter(&pos));\"[7,9,4]\");\n  cks(\"filter-bool-fn-neg-only\";j.enc(@(0-1;02;0-3).filter(&pos));\"[]\");\n  cks(\"filter-bool-even\";j.enc(xs.filter(&even));\"[0,-8,4]\");\n  cks(\"map-bool-fn\";j.enc(xs.map(&pos));\"[0,1,0,1,0,1]\");\n  cks(\"filter-i64-pred-2\";j.enc(xs.filter(&two));\"[7,9,4]\");\n  cks(\"filter-bool-closure\";j.enc(xs.filter(fn(x:i64):bool{<x>0}));\"[7,9,4]\");\n  let k=5;\n  cks(\"filter-bool-closure-capture\";j.enc(xs.filter(fn(x:i64):bool{<x>k}));\"[7,9]\");\n  let big=fn(x:i64):bool{<x>k};\n  cks(\"filter-bool-closure-local\";j.enc(xs.filter(big));\"[7,9]\");\n  cks(\"filter-bool-closure-local-again\";j.enc(xs.filter(big));\"[7,9]\");\n  let g=&pos;\n  cks(\"filter-fnref-local\";j.enc(xs.filter(g));\"[7,9,4]\");\n  cks(\"toke-side-fnref-call\";if(g(0-3)){\"t\"}el{\"f\"};\"f\");\n  cks(\"filter-fn-param\";j.enc(keep(xs;&pos));\"[7,9,4]\");\n  cks(\"filter-fn-param-closure\";j.enc(keep(xs;fn(x:i64):bool{<x<0}));\"[-3,-8]\");\n  cks(\"reduce-bool-acc\";if(xs.reduce(false;&anybig)){\"t\"}el{\"f\"};\"t\");\n  cks(\"reduce-bool-acc-none\";if(@(1;2).reduce(false;&anybig)){\"t\"}el{\"f\"};\"f\");\n  cks(\"fold-i64\";j.enc(xs.fold(0;&add));\"9\");\n  cks(\"sort-fnref\";j.enc(xs.sort(&desc));\"[9,7,4,0,-3,-8]\");\n  cks(\"sort-closure\";j.enc(xs.sort(fn(a:i64;b:i64):i64{<a-b}));\"[-8,-3,0,4,7,9]\");\n  let fs=@(1.5;2.5);\n  let d0=f0(fs.map(&dbl));\n  cks(\"map-f64-fn\";if(d0==3.0){\"t\"}el{\"f\"};\"t\");\n  <0\n};\n"
+   "text": "(* test_127_548.tk -- story 127.548: a function value handed to the array\n * combinators (map/filter/reduce/fold/sort) reaches the C runtime through a\n * C-ABI adapter that returns a well-defined i64.\n *\n * Before the fix the runtime called the toke function directly as\n * `int64_t f(int64_t)`.  A `bool` predicate (fastcc i1) defines only bit 0\n * of the return register on x86-64, so filter kept rejected elements\n * (`@(0-3;7;0;9).filter(&pos)` gave [-3,7,9] on linux/amd64, CI run\n * 45433635073); an f64 function returned in a float register the runtime\n * never read (wrong on arm64 too); and a closure value (env+1) was called as\n * code (SIGBUS on arm64).  Every case below prints PASS/FAIL. *)\nm=test.t127548;\ni=io:std.io;\ni=j:std.json;\ni=s:std.str;\n\nf=cks(name:str;got:str;want:str):i64{\n  if(got==want){ io.println(s.concat(\"PASS \";name)) }\n  el{ io.println(s.concat(s.concat(s.concat(\"FAIL \";name);\" got=\");got)) };\n  <0\n};\n\nf=pos(x:i64):bool{<x>0};\nf=even(x:i64):bool{<x%2==0};\nf=two(x:i64):i64{if(x>0){<2};<0};\nf=dbl(x:f64):f64{<x*2.0};\nf=anybig(acc:bool;x:i64):bool{<acc||x>8};\nf=add(a:i64;b:i64):i64{<a+b};\nf=desc(a:i64;b:i64):i64{<b-a};\nf=keep(xs:@i64;p:(i64):bool):@i64{<xs.filter(p)};\nf=f0(a:@f64):f64{<a.get(0)};\n\nf=main():$i64{\n  let xs=@(0-3;7;0;9;0-8;4);\n  cks(\"filter-bool-fn\";j.enc(xs.filter(&pos));\"[7,9,4]\");\n  cks(\"filter-bool-fn-neg-only\";j.enc(@(0-1;0-2;0-3).filter(&pos));\"[]\");\n  cks(\"filter-bool-even\";j.enc(xs.filter(&even));\"[0,-8,4]\");\n  (* 127.550: the result is @bool (it was tagged @i64 and encoded 0/1) *)\n  cks(\"map-bool-fn\";j.enc(xs.map(&pos));\"[false,true,false,true,false,true]\");\n  cks(\"filter-i64-pred-2\";j.enc(xs.filter(&two));\"[7,9,4]\");\n  cks(\"filter-bool-closure\";j.enc(xs.filter(fn(x:i64):bool{<x>0}));\"[7,9,4]\");\n  let k=5;\n  cks(\"filter-bool-closure-capture\";j.enc(xs.filter(fn(x:i64):bool{<x>k}));\"[7,9]\");\n  let big=fn(:i64):bool{<x>k};\n  cks(\"filter-bool-closure-local\";j.enc(xs.filter(big));\"[7,9]\");\n  cks(\"filter-bool-closure-local-again\";j.enc(xs.filter(big));\"[7,9]\");\n  let g=&pos;\n  cks(\"filter-fnref-local\";j.enc(xs.filter(g));\"[7,9,4]\");\n  cks(\"toke-side-fnref-call\";if(g(0-3)){\"t\"}el{\"f\"};\"f\");\n  cks(\"filter-fn-param\";j.enc(keep(xs;&pos));\"[7,9,4]\");\n  cks(\"filter-fn-param-closure\";j.enc(keep(xs;fn(x:i64):bool{<x<0}));\"[-3,-8]\");\n  cks(\"reduce-bool-acc\";if(xs.reduce(false;&anybig)){\"t\"}el{\"f\"};\"t\");\n  cks(\"reduce-bool-acc-none\";if(@(1;2).reduce(false;&anybig)){\"t\"}el{\"f\"};\"f\");\n  cks(\"fold-i64\";j.enc(xs.fold(0;&add));\"9\");\n  cks(\"sort-fnref\";j.enc(xs.sort(&desc));\"[9,7,4,0,-3,-8]\");\n  cks(\"sort-closure\";j.enc(xs.sort(fn(a:i64;b:i64):i64{<a-b}));\"[-8,-3,0,4,7,9]\");\n  let fs=@(1.5;2.5);\n  let d0=f0(fs.map(&dbl));\n  cks(\"map-f64-fn\";if(d0==3.0){\"t\"}el{\"f\"};\"t\");\n  <0\n};\n"
   },
   {
-   "id": "22de52fa04df",
+   "id": "97be65a7d637",
    "src": "standalone/test_127_548.tk~ins",
-   "text": "(* test_127_548.tk -- story 127.548: a function value handed to the array\n * combinators (map/filter/reduce/fold/sort) reaches the C runtime through a\n * C-ABI adapter that returns a well-defined i64.\n *\n * Before the fix the runtime called the toke function directly as\n * `int64_t f(int64_t)`.  A `bool` predicate (fastcc i1) defines only bit 0\n * of the return register on x86-64, so filter kept rejected elements\n * (`@(0-3;7;0;9).filter(&pos)` gave [-3,7,9] on linux/amd64, CI run\n * 45433635073); an f64 function returned in a float register the runtime\n * never read (wrong on arm64 too); and a closure value (env+1) was called as\n * code (SIGBUS on arm64).  Every case below prints PASS/FAIL. *)\nm=test.t127548;\ni=io:std.io;\ni=j:std.json;\ni=s:std.str;\n\nf=cks(name:str;got:str;want:str):i64{\n  if(got==want){ io.println(s.concat(\"PASS \";name)) }\n  el{ io.println(s.concat(s.concat(s.concat(\"FAIL \";name);\" go*)t=\");got)) };\n  <0\n};\n\nf=pos(x:i64):bool{<x>0};\nf=even(x:i64):bool{<x%2==0};\nf=two(x:i64):i64{if(x>0){<2};<0};\nf=dbl(x:f64):f64{<x*2.0};\nf=anybig(acc:bool;x:i64):bool{<acc||x>8};\nf=add(a:i64;b:i64):i64{<a+b};\nf=desc(a:i64;b:i64):i64{<b-a};\nf=keep(xs:@i64;p:(i64):bool):@i64{<xs.filter(p)};\nf=f0(a:@f64):f64{<a.get(0)};\n\nf=main():$i64{\n  let xs=@(0-3;7;0;9;0-8;4);\n  cks(\"filter-bool-fn\";j.enc(xs.filter(&pos));\"[7,9,4]\");\n  cks(\"filter-bool-fn-neg-only\";j.enc(@(0-1;0-2;0-3).filter(&pos));\"[]\");\n  cks(\"filter-bool-even\";j.enc(xs.filter(&even));\"[0,-8,4]\");\n  cks(\"map-bool-fn\";j.enc(xs.map(&pos));\"[0,1,0,1,0,1]\");\n  cks(\"filter-i64-pred-2\";j.enc(xs.filter(&two));\"[7,9,4]\");\n  cks(\"filter-bool-closure\";j.enc(xs.filter(fn(x:i64):bool{<x>0}));\"[7,9,4]\");\n  let k=5;\n  cks(\"filter-bool-closure-capture\";j.enc(xs.filter(fn(x:i64):bool{<x>k}));\"[7,9]\");\n  let big=fn(x:i64):bool{<x>k};\n  cks(\"filter-bool-closure-local\";j.enc(xs.filter(big));\"[7,9]\");\n  cks(\"filter-bool-closure-local-again\";j.enc(xs.filter(big));\"[7,9]\");\n  let g=&pos;\n  cks(\"filter-fnref-local\";j.enc(xs.filter(g));\"[7,9,4]\");\n  cks(\"toke-side-fnref-call\";if(g(0-3)){\"t\"}el{\"f\"};\"f\");\n  cks(\"filter-fn-param\";j.enc(keep(xs;&pos));\"[7,9,4]\");\n  cks(\"filter-fn-param-closure\";j.enc(keep(xs;fn(x:i64):bool{<x<0}));\"[-3,-8]\");\n  cks(\"reduce-bool-acc\";if(xs.reduce(false;&anybig)){\"t\"}el{\"f\"};\"t\");\n  cks(\"reduce-bool-acc-none\";if(@(1;2).reduce(false;&anybig)){\"t\"}el{\"f\"};\"f\");\n  cks(\"fold-i64\";j.enc(xs.fold(0;&add));\"9\");\n  cks(\"sort-fnref\";j.enc(xs.sort(&desc));\"[9,7,4,0,-3,-8]\");\n  cks(\"sort-closure\";j.enc(xs.sort(fn(a:i64;b:i64):i64{<a-b}));\"[-8,-3,0,4,7,9]\");\n  let fs=@(1.5;2.5);\n  let d0=f0(fs.map(&dbl));\n  cks(\"map-f64-fn\";if(d0==3.0){\"t\"}el{\"f\"};\"t\");\n  <0\n};\n"
+   "text": "(* test_127_548.tk -- story 127.548: a function value handed to the array\n * combinators \n(map/filter/reduce/fold/sort) reaches the C runtime through a\n * C-ABI adapter that returns a well-defined i64.\n *\n * Before the fix the runtime called the toke function directly as\n * `int64_t f(int64_t)`.  A `bool` predicate (fastcc i1) defines only bit 0\n * of the return register on x86-64, so filter kept rejected elements\n * (`@(0-3;7;0;9).filter(&pos)` gave [-3,7,9] on linux/amd64, CI run\n * 45433635073); an f64 function returned in a float register the runtime\n * never read (wrong on arm64 too); and a closure value (env+1) was called as\n * code (SIGBUS on arm64).  Every case below prints PASS/FAIL. *)\nm=test.t127548;\ni=io:std.io;\ni=j:std.json;\ni=s:std.str;\n\nf=cks(name:str;got:str;want:str):i64{\n  if(got==want){ io.println(s.concat(\"PASS \";name)) }\n  el{ io.println(s.concat(s.concat(s.concat(\"FAIL \";name);\" got=\");got)) };\n  <0\n};\n\nf=pos(x:i64):bool{<x>0};\nf=even(x:i64):bool{<x%2==0};\nf=two(x:i64):i64{if(x>0){<2};<0};\nf=dbl(x:f64):f64{<x*2.0};\nf=anybig(acc:bool;x:i64):bool{<acc||x>8};\nf=add(a:i64;b:i64):i64{<a+b};\nf=desc(a:i64;b:i64):i64{<b-a};\nf=keep(xs:@i64;p:(i64):bool):@i64{<xs.filter(p)};\nf=f0(a:@f64):f64{<a.get(0)};\n\nf=main():$i64{\n  let xs=@(0-3;7;0;9;0-8;4);\n  cks(\"filter-bool-fn\";j.enc(xs.filter(&pos));\"[7,9,4]\");\n  cks(\"filter-bool-fn-neg-only\";j.enc(@(0-1;0-2;0-3).filter(&pos));\"[]\");\n  cks(\"filter-bool-even\";j.enc(xs.filter(&even));\"[0,-8,4]\");\n  (* 127.550: the result is @bool (it was tagged @i64 and encoded 0/1) *)\n  cks(\"map-bool-fn\";j.enc(xs.map(&pos));\"[false,true,false,true,false,true]\");\n  cks(\"filter-i64-pred-2\";j.enc(xs.filter(&two));\"[7,9,4]\");\n  cks(\"filter-bool-closure\";j.enc(xs.filter(fn(x:i64):bool{<x>0}));\"[7,9,4]\");\n  let k=5;\n  cks(\"filter-bool-closure-capture\";j.enc(xs.filter(fn(x:i64):bool{<x>k}));\"[7,9]\");\n  let big=fn(x:i64):bool{<x>k};\n  cks(\"filter-bool-closure-local\";j.enc(xs.filter(big));\"[7,9]\");\n  cks(\"filter-bool-closure-local-again\";j.enc(xs.filter(big));\"[7,9]\");\n  let g=&pos;\n  cks(\"filter-fnref-local\";j.enc(xs.filter(g));\"[7,9,4]\");\n  cks(\"toke-side-fnref-call\";if(g(0-3)){\"t\"}el{\"f\"};\"f\");\n  cks(\"filter-fn-param\";j.enc(keep(xs;&pos));\"[7,9,4]\");\n  cks(\"filter-fn-param-closure\";j.enc(keep(xs;fn(x:i64):bool{<x<0}));\"[-3,-8]\");\n  cks(\"reduce-bool-acc\";if(xs.reduce(false;&anybig)){\"t\"}el{\"f\"};\"t\");\n  cks(\"reduce-bool-acc-none\";if(@(1;2).reduce(false;&anybig)){\"t\"}el{\"f\"};\"f\");\n  cks(\"fold-i64\";j.enc(xs.fold(0;&add));\"9\");\n  cks(\"sort-fnref\";j.enc(xs.sort(&desc));\"[9,7,4,0,-3,-8]\");\n  cks(\"sort-closure\";j.enc(xs.sort(fn(a:i64;b:i64):i64{<a-b}));\"[-8,-3,0,4,7,9]\");\n  let fs=@(1.5;2.5);\n  let d0=f0(fs.map(&dbl));\n  cks(\"map-f64-fn\";if(d0==3.0){\"t\"}el{\"f\"};\"t\");\n  <0\n};\n"
   },
   {
-   "id": "abf2fae679e1",
+   "id": "c2fd562e6a6a",
    "src": "standalone/test_127_548.tk~ws",
-   "text": "(* test_127_548.tk -- story 127.548: a function value handed to the array\n * combinators (map/filter/reduce/fold/sort) reaches the C runtime through a\n * C-ABI adapter that returns a well-defined i64.\n *\n * Before the fix the runtimecalled the toke function directly as\n * `int64_t f(int64_t)`.  A `bool` predicate (fastcc i1) defines only bit 0\n * of the return register on x86-64, so filter kept rejected elements\n * (`@(0-3;7;0;9).filter(&pos)` gave [-3,7,9] on linux/amd64, CI run\n * 45433635073); an f64 function returned in a float register the runtime\n * never read (wrong on arm64 too); and a closure value (env+1) was called as\n * code (SIGBUS on arm64).  Every case below prints PASS/FAIL. *)\nm=test.t127548;\ni=io:std.io;\ni=j:std.json;\ni=s:std.str;\n\nf=cks(name:str;got:str;want:str):i64{\n  if(got==want){ io.println(s.concat(\"PASS \";name)) }\n  el{ io.println(s.concat(s.concat(s.concat(\"FAIL \";name);\" got=\");got)) };\n  <0\n};\n\nf=pos(x:i64):bool{<x>0};\nf=even(x:i64):bool{<x%2==0};\nf=two(x:i64):i64{if(x>0){<2};<0};\nf=dbl(x:f64):f64{<x*2.0};\nf=anybig(acc:bool;x:i64):bool{<acc||x>8};\nf=add(a:i64;b:i64):i64{<a+b};\nf=desc(a:i64;b:i64):i64{<b-a};\nf=keep(xs:@i64;p:(i64):bool):@i64{<xs.filter(p)};\nf=f0(a:@f64):f64{<a.get(0)};\n\nf=main():$i64{\n  let xs=@(0-3;7;0;9;0-8;4);\n  cks(\"filter-bool-fn\";j.enc(xs.filter(&pos));\"[7,9,4]\");\n  cks(\"filter-bool-fn-neg-only\";j.enc(@(0-1;0-2;0-3).filter(&pos));\"[]\");\n  cks(\"filter-bool-even\";j.enc(xs.filter(&even));\"[0,-8,4]\");\n  cks(\"map-bool-fn\";j.enc(xs.map(&pos));\"[0,1,0,1,0,1]\");\n  cks(\"filter-i64-pred-2\";j.enc(xs.filter(&two));\"[7,9,4]\");\n  cks(\"filter-bool-closure\";j.enc(xs.filter(fn(x:i64):bool{<x>0}));\"[7,9,4]\");\n  let k=5;\n  cks(\"filter-bool-closure-capture\";j.enc(xs.filter(fn(x:i64):bool{<x>k}));\"[7,9]\");\n  let big=fn(x:i64):bool{<x>k};\n  cks(\"filter-bool-closure-local\";j.enc(xs.filter(big));\"[7,9]\");\n  cks(\"filter-bool-closure-local-again\";j.enc(xs.filter(big));\"[7,9]\");\n  let g=&pos;\n  cks(\"filter-fnref-local\";j.enc(xs.filter(g));\"[7,9,4]\");\n  cks(\"toke-side-fnref-call\";if(g(0-3)){\"t\"}el{\"f\"};\"f\");\n  cks(\"filter-fn-param\";j.enc(keep(xs;&pos));\"[7,9,4]\");\n  cks(\"filter-fn-param-closure\";j.enc(keep(xs;fn(x:i64):bool{<x<0}));\"[-3,-8]\");\n  cks(\"reduce-bool-acc\";if(xs.reduce(false;&anybig)){\"t\"}el{\"f\"};\"t\");\n  cks(\"reduce-bool-acc-none\";if(@(1;2).reduce(false;&anybig)){\"t\"}el{\"f\"};\"f\");\n  cks(\"fold-i64\";j.enc(xs.fold(0;&add));\"9\");\n  cks(\"sort-fnref\";j.enc(xs.sort(&desc));\"[9,7,4,0,-3,-8]\");\n  cks(\"sort-closure\";j.enc(xs.sort(fn(a:i64;b:i64):i64{<a-b}));\"[-8,-3,0,4,7,9]\");\n  let fs=@(1.5;2.5);\n  let d0=f0(fs.map(&dbl));\n  cks(\"map-f64-fn\";if(d0==3.0){\"t\"}el{\"f\"};\"t\");\n  <0\n};\n"
+   "text": "(* test_127_548.tk -- story 127.548: a function value handed to the array\n * combinators (map/filter/reduce/fold/sort) reaches the C runtime through a\n * C-ABI adapter that returns a well-defined i64.\n *\n * Before the fix the runtime called the toke function directly as\n * `int64_t f(int64_t)`.  A `bool` predicate (fastcc i1) defines only bit 0\n * of the return register on x86-64, so filter kept rejected elements\n * (`@(0-3;7;0;9).filter(&pos)` gave [-3,7,9] on linux/amd64, CI run\n * 45433635073); an f64 function returned in a float register the runtime\n * never read (wrong on arm64 too); and a closure value (env+1) was called as\n * code (SIGBUS on arm64).  Every case below prints PASS/FAIL. *)\nm=test.t127548;\ni=io:std.io;\ni=j:std.json;\ni=s:std.str;\n\nf=cks(name:str;got:str;want:str):i64{\n  if(got==want){ io.println(s.concat(\"PASS \";name)) }\n  el{ io.println(s.concat(s.concat(s.concat(\"FAIL \";name);\" got=\");got)) };\n  <0\n};\n\nf=pos(x:i64):bool{<x>0};\nf=even(x:i64):bool{<x%2==0};\nf=two(x:i64):i64{if(x>0){<2};<0};\nf=dbl(x:f64):f64{<x*2.0};\nf=anybig(acc:bool;x:i64):bool{<acc||x>8};\nf=add(a:i64;b:i64):i64{<a+b};\nf=desc(a:i64;b:i64):i64{<b-a};\nf=keep(xs:@i64;p:(i64):bool):@i64{<xs.filter(p)};\nf=f0(a:@f64):f64{<a.get(0)};\n\nf=main():$i64{\n  let xs=@(0-3;7;0;9;0-8;4);\n  cks(\"filter-bool-fn\";j.enc(xs.filter(&pos));\"[7,9,4]\");\n  cks(\"filter-bool-fn-neg-only\";j.enc(@(0-1;0-2;0-3).filter(&pos));\"[]\");\n  cks(\"filter-bool-even\";j.enc(xs.filter(&even));\"[0,-8,4]\");\n  (* 127.550: the result is @bool (it was tagged @i64 and encoded 0/1) *)\n  cks(\"map-bool-fn\";j.enc(xs.map(&pos));\"[false,true,false,true,false,true]\");\n  cks(\"filter-i64-pred-2\";j.enc(xs.filter(&two));\"[7,9,4]\");\n  cks(\"filter-bool-closure\";j.enc(xs.filter(fn(x:i64):bool{<x>0}));\"[7,9,4]\");\n  let k=5;\n  cks(\"filter-bool-closure-capture\";j.enc(xs.filter(fn(x:i64):bool{<x>k}));\"[7,9]\");\n  let big=fn(x:i64):bool{<x>k};\n  cks(\"filter-bool-closure-local\";j.enc(xs.filter(big));\"[7,9]\");\n  cks(\"filter-bool-closure-local-again\";j.enc(xs.filter(big));\"[7,9]\");\n  let g=&pos;\n  cks(\"filter-fnref-local\";j.enc(xs.filter(g));\"[7,9,4]\");\n  cks(\"toke-side-fnref-call\";if(g(0-3)){\"t\"}el{\"f\"};\"f\");\n  cks(\"filter-fn-param\";j.enc(keep(xs;&pos));\"[7,9,4]\");\n  cks(\"filter-fn-param-closure\";j.enc(keep(xs;fn(x:i64):bool{<x<0}));\"[-3,-8]\");\n  cks(\"reduce-bool-acc\";if(xs.reduce(false;&anybig)){\"t\"}el{\"f\"};\"t\");\n  cks(\"reduce-bool-acc-none\";if(@(1;2).reduce(false;&anybig)){\"t\"}el{\"f\"};\"f\");\n  cks(\"fold-i64\";j.enc(xs.fold(0;&add));\"9\");\n  cks(\"sort-fnref\";j.enc(xs.sort(&desc));\"[9,7,4,0,-3,-8]\");\n  cks(\"sort-closure\";j.enc(xs.sort(fn(a:i64;b:i64):i64{<a-b}));\"[-8,-3,0,4,7,9]\");\n  letfs=@(1.5;2.5);\n  let d0=f0(fs.map(&dbl));\n  cks(\"map-f64-fn\";if(d0==3.0){\"t\"}el{\"f\"};\"t\");\n  <0\n};\n"
+  },
+  {
+   "id": "5724ce49911d",
+   "src": "standalone/test_127_549.tk",
+   "text": "(* test_127_549.tk -- story 127.549: a function value task.spawn (or the\n * `spawn` keyword inside sc{}) runs on a pool thread reaches the C runtime\n * through a C-ABI adapter that returns a well-defined i64.\n *\n * Before the fix src/stdlib/task.c called the value it was handed as a C\n * function taking no arguments and returning int64_t.  A `bool` task\n * (fastcc i1) defines only bit 0 of the return register on x86-64, so\n * task.result read undefined upper bits; an f64 task returned in a float\n * register the runtime never read (0 on arm64 too); and a closure value\n * (env+1) was called as code (SIGBUS on arm64).  A closure task holds a\n * reference to its environment until it has run.\n * Every case below prints PASS/FAIL. *)\nm=test.t127549;\ni=io:std.io;\ni=s:std.str;\ni=task:std.task;\ni=math:std.math;\n\nf=cks(name:str;got:i64;want:i64):i64{\n  if(got==want){ io.println(s.concat(\"PASS \";name)) }\n  el{ io.println(s.concat(s.concat(s.concat(s.concat(\"FAIL \";name);\" got=\");got as str);\"\")) };\n  <0\n};\n\nf=pos():bool{<3>0};\nf=neg():bool{<3<0};\nf=half():f64{<1.5};\nf=n32():i32{<-5};\nf=u16v():u16{<65000};\nf=w():i64{<42};\nf=mk(k:i64):():i64{<fn():i64{<k*3}};\nf=spawnit(sc0:i64;g:():bool):i64{<task.spawn(sc0;g)};\n\nf=main():$i64{\n  let sc0=task.scope();\n  let a=task.spawn(sc0;&pos);\n  let b=task.spawn(sc0;&neg);\n  let c=task.spawn(sc0;&half);\n  let d=task.spawn(sc0;&n32);\n  let e=task.spawn(sc0;&u16v);\n  let g=task.spawn(sc0;&w);\n  let k=7;\n  let cl=fn():bool{<k>5};\n  let h1=task.spawn(sc0;fn():i64{<k+1});\n  let h2=task.spawn(sc0;cl);\n  let h3=task.spawn(sc0;cl);\n  let h4=task.spawn(sc0;mk(10));\n  let h5=spawnit(sc0;fn():bool{<k<5});\n  let h6=task.spawn(sc0;fn():f64{<0.25});\n  let rc=task.awaitall(sc0);\n  cks(\"awaitall\";rc;0);\n  cks(\"bool-true\";task.result(a);1);\n  cks(\"bool-false\";task.result(b);0);\n  cks(\"f64-bits\";task.result(c);math.tobits(1.5));\n  cks(\"i32-neg\";task.result(d);0-5);\n  cks(\"u16\";task.result(e);65000);\n  cks(\"i64\";task.result(g);42);\n  cks(\"closure-literal-capture\";task.result(h1);8);\n  cks(\"closure-local-bool\";task.result(h2);1);\n  cks(\"closure-local-again\";task.result(h3);1);\n  cks(\"closure-returned\";task.result(h4);30);\n  cks(\"closure-via-param\";task.result(h5);0);\n  cks(\"closure-f64\";task.result(h6);math.tobits(0.25));\n  cks(\"closure-local-still-callable\";if(cl()){1}el{0};1);\n  let r=mut.@(0;0);\n  sc{\n    r=r.set(0;spawn &neg);\n    r=r.set(1;spawn fn():i64{<k*k})\n  };\n  cks(\"spawn-kw-bool\";task.result(r.get(0));0);\n  cks(\"spawn-kw-closure\";task.result(r.get(1));49);\n  <0\n};\n"
+  },
+  {
+   "id": "7724a6b913d7",
+   "src": "standalone/test_127_549.tk~del",
+   "text": "(* test_127_549.tk -- story 127.549: a function value task.spawn (or the\n * `spawn` keyword inside sc{}) runs on a pool thread reaches the C runtime\n * through a C-ABI adapter that returns a well-defined i64.\n *\n * Before the fix src/stdlib/task.c called the value it was handed as a C\n * function taking no arguments and returning int64_t.  A `bool` task\n * (fastcc i1) defines only bit 0 of the return register on x86-64, so\n * task.result read undefined upper bits; an f64 task returned in a float\n * register the runtime never read (0 on arm64 too); and a closure value\n * (env+1) was called as code (SIGBUS on arm64).  A closure task holds a\n * reference to its environment until it has run.\n * Every case below prints PASS/FAIL. *)\nm=test.t127549;\ni=io:std.io;\ni=s:std.str;\ni=task:std.task;\ni=math:std.math;\n\nf=cks(name:str;got:i64;want:i64):i64{\n  if(got==want){ io.println(s.concat(\"PASS \";name)) }\n  el{ io.println(s.concat(s.concat(s.concat(s.concat(\"FAIL \";name);\" got=\");got as str);\"\")) };\n  <0\n};\n\nf=pos():bool{<3>0};\nf=neg():bool{<3<0};\nf=half():f64{<1.5};\nf=n32():i32{<-5};\nf=u16v():u16{<65000};\nf=w():i64{<42};\nf=mk(k:i64):():i64{<fn():i64{<k*3}};\nf=spawnit(sc0:i64;g:():bool):i64{<task.spawn(sc0;g)};\n\nf=main():$i64{\n  let sc0=task.scope();\n  let a=task.spawn(sc0;&pos);\n  let b=task.spawn(sc0;&neg);\n  let c=task.spawn(sc0;&half);\n  let d=task.spawn(sc0;&n32);\n  let e=task.spawn(sc0;&u16v);\n  let g=task.spawn(sc0;&w);\n  let k=7;\n  let cl=fn():bool{<k>5};\n  let h1=task.spawn(sc0;fn():i64{<k+1});\n  let h2=task.spawn(sc0;cl);\n  let h3=task.spawn(sc0;cl);\n  let h4=task.spawn(sc0;mk(10));\n  let h5=spawnit(sc0;fn():bool{<k<5});\n  let h6=task.spawn(sc0;fn():f64{<0.25});\n  let rc=task.awaitall(sc0);\n  cks(\"awaitall\";rc;0);\n  cks(\"bool-true\";task.result(a);1);\n  cks(\"bool-false\";task.result(b);0);\n  cks(\"f64-bits\";task.result(c);math.tobits(1.5));\n  cks(\"i32-neg\";task.result(d);0-5);\n  cks(\"u16\";task.result(e);65000);\n  cks(\"i64\";task.result(g);42);\n  cks(\"closure-literal-capture\";task.result(h1);8);\n  cks(\"closure-local-bool\";task.result(h2);1);\n  cks(\"closure-local-again\";task.result(h3);1);\n  cks(\"closure-returned\";task.result(h4);30);\n  cks(\"closure-via-param\";task.result(h5);0);\n  cks(\"closure-f64\";task.result(h6);math.tobits(0.25));\n  cks(\"closure-local-still-callable\";if(cl()){1}el{0};1);\n  let r=mut.@(0;0);\n  sc{\n    r=r.set(0;spawn &neg);\n    r=r.set(1;spawn fn():i64{<k*k})\n  };\n  cks(\"spawn-kw-bool\";task.result(r.get(0));0);\n  cks(\"pawn-kw-closure\";task.result(r.get(1));49);\n  <0\n};\n"
+  },
+  {
+   "id": "70d469182e1b",
+   "src": "standalone/test_127_549.tk~ins",
+   "text": "(* test_127_549.tk -- story 127.549: a function value task.spawn (or the\n * `spawn` keyword inside sc{}) runs on a pool thread reaches the C runtime\n * through a C-ABI adapter that returns a well-defined i64.\n *\n * Before the fix src/stdlib/task.c called the value it was handed as a C\n * function taking no arguments and returning int64_t.  A `bool` task\n * (fastcc i1)& defines only bit 0 of the return register on x86-64, so\n * task.result read undefined upper bits; an f64 task returned in a float\n * register the runtime never read (0 on arm64 too); and a closure value\n * (env+1) was called as code (SIGBUS on arm64).  A closure task holds a\n * reference to its environment until it has run.\n * Every case below prints PASS/FAIL. *)\nm=test.t127549;\ni=io:std.io;\ni=s:std.str;\ni=task:std.task;\ni=math:std.math;\n\nf=cks(name:str;got:i64;want:i64):i64{\n  if(got==want){ io.println(s.concat(\"PASS \";name)) }\n  el{ io.println(s.concat(s.concat(s.concat(s.concat(\"FAIL \";name);\" got=\");got as str);\"\")) };\n  <0\n};\n\nf=pos():bool{<3>0};\nf=neg():bool{<3<0};\nf=half():f64{<1.5};\nf=n32():i32{<-5};\nf=u16v():u16{<65000};\nf=w():i64{<42};\nf=mk(k:i64):():i64{<fn():i64{<k*3}};\nf=spawnit(sc0:i64;g:():bool):i64{<task.spawn(sc0;g)};\n\nf=main():$i64{\n  let sc0=task.scope();\n  let a=task.spawn(sc0;&pos);\n  let b=task.spawn(sc0;&neg);\n  let c=task.spawn(sc0;&half);\n  let d=task.spawn(sc0;&n32);\n  let e=task.spawn(sc0;&u16v);\n  let g=task.spawn(sc0;&w);\n  let k=7;\n  let cl=fn():bool{<k>5};\n  let h1=task.spawn(sc0;fn():i64{<k+1});\n  let h2=task.spawn(sc0;cl);\n  let h3=task.spawn(sc0;cl);\n  let h4=task.spawn(sc0;mk(10));\n  let h5=spawnit(sc0;fn():bool{<k<5});\n  let h6=task.spawn(sc0;fn():f64{<0.25});\n  let rc=task.awaitall(sc0);\n  cks(\"awaitall\";rc;0);\n  cks(\"bool-true\";task.result(a);1);\n  cks(\"bool-false\";task.result(b);0);\n  cks(\"f64-bits\";task.result(c);math.tobits(1.5));\n  cks(\"i32-neg\";task.result(d);0-5);\n  cks(\"u16\";task.result(e);65000);\n  cks(\"i64\";task.result(g);42);\n  cks(\"closure-literal-capture\";task.result(h1);8);\n  cks(\"closure-local-bool\";task.result(h2);1);\n  cks(\"closure-local-again\";task.result(h3);1);\n  cks(\"closure-returned\";task.result(h4);30);\n  cks(\"closure-via-param\";task.result(h5);0);\n  cks(\"closure-f64\";task.result(h6);math.tobits(0.25));\n  cks(\"closure-local-still-callable\";if(cl()){1}el{0};1);\n  let r=mut.@(0;0);\n  sc{\n    r=r.set(0;spawn &neg);\n    r=r.set(1;spawn fn():i64{<k*k})\n  };\n  cks(\"spawn-kw-bool\";task.result(r.get(0));0);\n  cks(\"spawn-kw-closure\";task.result(r.get(1));49);\n  <0\n};\n"
+  },
+  {
+   "id": "0b00eb982f79",
+   "src": "standalone/test_127_549.tk~ws",
+   "text": "(* test_127_549.tk -- story 127.549: a function value task.spawn (or the\n * `spawn` keyword inside sc{})runs on a pool thread reaches the C runtime\n * through a C-ABI adapter that returns a well-defined i64.\n *\n * Before the fix src/stdlib/task.c called the value it was handed as a C\n * function taking no arguments and returning int64_t.  A `bool` task\n * (fastcc i1) defines only bit 0 of the return register on x86-64, so\n * task.result read undefined upper bits; an f64 task returned in a float\n * register the runtime never read (0 on arm64 too); and a closure value\n * (env+1) was called as code (SIGBUS on arm64).  A closure task holds a\n * reference to its environment until it has run.\n * Every case below prints PASS/FAIL. *)\nm=test.t127549;\ni=io:std.io;\ni=s:std.str;\ni=task:std.task;\ni=math:std.math;\n\nf=cks(name:str;got:i64;want:i64):i64{\n  if(got==want){ io.println(s.concat(\"PASS \";name)) }\n  el{ io.println(s.concat(s.concat(s.concat(s.concat(\"FAIL \";name);\" got=\");got as str);\"\")) };\n  <0\n};\n\nf=pos():bool{<3>0};\nf=neg():bool{<3<0};\nf=half():f64{<1.5};\nf=n32():i32{<-5};\nf=u16v():u16{<65000};\nf=w():i64{<42};\nf=mk(k:i64):():i64{<fn():i64{<k*3}};\nf=spawnit(sc0:i64;g:():bool):i64{<task.spawn(sc0;g)};\n\nf=main():$i64{\n  let sc0=task.scope();\n  let a=task.spawn(sc0;&pos);\n  let b=task.spawn(sc0;&neg);\n  let c=task.spawn(sc0;&half);\n  let d=task.spawn(sc0;&n32);\n  let e=task.spawn(sc0;&u16v);\n  let g=task.spawn(sc0;&w);\n  let k=7;\n  let cl=fn():bool{<k>5};\n  let h1=task.spawn(sc0;fn():i64{<k+1});\n  let h2=task.spawn(sc0;cl);\n  let h3=task.spawn(sc0;cl);\n  let h4=task.spawn(sc0;mk(10));\n  let h5=spawnit(sc0;fn():bool{<k<5});\n  let h6=task.spawn(sc0;fn():f64{<0.25});\n  let rc=task.awaitall(sc0);\n  cks(\"awaitall\";rc;0);\n  cks(\"bool-true\";task.result(a);1);\n  cks(\"bool-false\";task.result(b);0);\n  cks(\"f64-bits\";task.result(c);math.tobits(1.5));\n  cks(\"i32-neg\";task.result(d);0-5);\n  cks(\"u16\";task.result(e);65000);\n  cks(\"i64\";task.result(g);42);\n  cks(\"closure-literal-capture\";task.result(h1);8);\n  cks(\"closure-local-bool\";task.result(h2);1);\n  cks(\"closure-local-again\";task.result(h3);1);\n  cks(\"closure-returned\";task.result(h4);30);\n  cks(\"closure-via-param\";task.result(h5);0);\n  cks(\"closure-f64\";task.result(h6);math.tobits(0.25));\n  cks(\"closure-local-still-callable\";if(cl()){1}el{0};1);\n  let r=mut.@(0;0);\n  sc{\n    r=r.set(0;spawn &neg);\n    r=r.set(1;spawn fn():i64{<k*k})\n  };\n  cks(\"spawn-kw-bool\";task.result(r.get(0));0);\n  cks(\"spawn-kw-closure\";task.result(r.get(1));49);\n  <0\n};\n"
+  },
+  {
+   "id": "66b1ea65241f",
+   "src": "standalone/test_127_550.tk",
+   "text": "(* test_127_550.tk -- story 127.550: `xs.map(f)` is an array of f's RETURN\n * type, so its elements encode and interpolate as that type.\n *\n * Since 127.548 `@(1.5;2.5).map(&dbl)` (dbl:(f64):f64) computes [3.0,5.0],\n * but the result was typed @i64: the checker did not model `.map`\n * (types.c recv_result_on) and the emitter's fallback tag looked the mapped\n * function up by its bare name (`dbl`, the symbol is `<module>_dbl`), so it\n * never found it.  `j.enc(fs.map(&dbl))` printed\n * [4613937818241073152,4617315517961601024], a str map printed pointers,\n * a record map printed addresses and a bool map printed 0/1.  Every case\n * below prints PASS/FAIL. *)\nm=test.t127550;\ni=io:std.io;\ni=j:std.json;\ni=s:std.str;\n\nt=$pt{x:i64;y:f64};\nt=$hold{xs:@f64;n:i64};\n\nf=cks(name:str;got:str;want:str):i64{\n  if(got==want){ io.println(s.concat(\"PASS \";name)) }\n  el{ io.println(s.concat(s.concat(s.concat(\"FAIL \";name);\" got=\");got)) };\n  <0\n};\n\nf=dbl(x:f64):f64{<x*2.0};\nf=big(x:f64):bool{<x>4.0};\nf=gt2(x:f64):bool{<x>2.0};\nf=pos(x:i64):bool{<x>0};\nf=sh(x:i64):str{<s.concat(\"n\";\"\\(x)\")};\nf=inc(x:i64):i64{<x+1};\nf=mk(x:i64):$pt{<$pt{x:x;y:0.5}};\nf=cnt(a:i64;x:f64):i64{if(x>4.0){<a+1};<a};\nf=ap(xs:@f64;g:(f64):f64):@f64{<xs.map(g)};\n\nf=main():$i64{\n  let fs=@(1.5;2.5;0.25);\n  let xs=@(0-3;7;0);\n  cks(\"f64-enc\";j.enc(fs.map(&dbl));\"[3,5,0.5]\");\n  let ds=fs.map(&dbl);\n  let d0=ds.get(0);\n  cks(\"f64-interp\";\"\\(d0)\";\"3\");\n  cks(\"f64-interp-inline\";\"\\(fs.map(&dbl).get(2))\";\"0.5\");\n  cks(\"f64-compare\";if(ds.get(1)==5.0){\"t\"}el{\"f\"};\"t\");\n  cks(\"bool-enc\";j.enc(xs.map(&pos));\"[false,true,false]\");\n  let bs=xs.map(&pos);\n  cks(\"bool-interp\";\"\\(bs.get(1))\";\"true\");\n  cks(\"str-enc\";j.enc(xs.map(&sh));\"[\\\"n-3\\\",\\\"n7\\\",\\\"n0\\\"]\");\n  cks(\"str-interp\";\"\\(xs.map(&sh).get(1))\";\"n7\");\n  cks(\"i64-enc\";j.enc(xs.map(&inc));\"[-2,8,1]\");\n  cks(\"i64-interp\";\"\\(xs.map(&inc).get(0))\";\"-2\");\n  cks(\"rec-enc\";j.enc(@(1;2).map(&mk));\"[{\\\"x\\\":1,\\\"y\\\":0.5},{\\\"x\\\":2,\\\"y\\\":0.5}]\");\n  let ps=@(1;2).map(&mk);\n  cks(\"rec-field\";\"\\(ps.get(1).x),\\(ps.get(1).y)\";\"2,0.5\");\n  cks(\"closure-lit\";j.enc(fs.map(fn(v:f64):f64{<v+0.5}));\"[2,3,0.75]\");\n  let k=2.0;\n  cks(\"closure-capture\";j.enc(fs.map(fn(v:f64):f64{<v*k}));\"[3,5,0.5]\");\n  let half=fn(v:f64):f64{<v/2.0};\n  cks(\"closure-local\";j.enc(fs.map(half));\"[0.75,1.25,0.125]\");\n  cks(\"closure-str\";j.enc(xs.map(fn(v:i64):str{<\"s\"}));\"[\\\"s\\\",\\\"s\\\",\\\"s\\\"]\");\n  let g=&dbl;\n  cks(\"fnref-local\";j.enc(fs.map(g));\"[3,5,0.5]\");\n  cks(\"fn-param\";j.enc(ap(fs;&dbl));\"[3,5,0.5]\");\n  cks(\"chain-filter\";j.enc(fs.map(&dbl).filter(&big));\"[5]\");\n  cks(\"chain-len\";\"\\(fs.map(&dbl).len())\";\"3\");\n  cks(\"chain-get\";\"\\(fs.map(&dbl).get(1))\";\"5\");\n  cks(\"chain-reduce\";\"\\(fs.map(&dbl).reduce(0;&cnt))\";\"1\");\n  cks(\"chain-map\";j.enc(fs.map(&dbl).map(&dbl));\"[6,10,1]\");\n  let h=$hold{xs:@(1.5;2.5);n:1};\n  cks(\"field-recv-f64\";j.enc(h.xs.map(&dbl));\"[3,5]\");\n  cks(\"field-recv-bool\";j.enc(h.xs.map(&gt2));\"[false,true]\");\n  let m=mut.fs.map(&dbl);\n  m=m.map(&dbl);\n  cks(\"mut-recv\";j.enc(m);\"[6,10,1]\");\n  <0\n};\n"
+  },
+  {
+   "id": "ac33625efc3c",
+   "src": "standalone/test_127_550.tk~del",
+   "text": "(* test_127_550.tk -- story 127.550: `xs.map(f)` is an array of f's RETURN\n * type, so its elements encode and interpolate as that type.\n *\n * Since 127.548 `@(1.5;2.5).map(&dbl)` (dbl:(f64):f64) computes [3.0,5.0],\n * but the result was typed @i64: the checker did not model `.map`\n * (types.c recv_result_on) and the emitter's fallback tag looked the mapped\n * function up by its bare name (`dbl`, the symbol is `<module>_dbl`), so it\n * never found it.  `j.enc(fs.map(&dbl))` printed\n * [4613937818241073152,4617315517961601024], a str map printed pointers,\n * a record map printed addresses and a bool map printed 0/1.  Every case\n * below prints PASS/FAIL. *)\nm=test.t127550;\ni=io:std.io;\ni=j:std.json;\ni=s:std.str;\n\nt=$pt{x:i64;y:f64};\nt=$hold{xs:@f64;n:i64};\n\nf=cks(name:str;got:str;want:str):i64{\n  if(got==want){ io.println(s.concat(\"PASS \";name)) }\n  el{ io.println(s.concat(s.concat(s.concat(\"FAIL \";name);\" got=\");got)) };\n  <0\n};\n\nf=dbl(x:f64):f64{<x*2.0};\nf=big(x:f64):bool{<x>4.0};\nf=gt2(x:f64):bool{<x>2.0};\nf=pos(x:i64):bool{<x>0};\nf=sh(x:i64):str{<s.concat(\"n\";\"\\(x)\")};\nf=inc(x:i64):i64{<x+1};\nf=mk(x:i64):$pt{<$pt{x:x;y:0.5}};\nf=cnt(a:i64;x:f64):i64{if(x>4.0){<a+1};<a};\nf=ap(xs:@f64;g:(f64):f64):@f64{<xs.map(g)};\n\nf=main():$i64{\n  let fs=@(1.5;2.5;0.25);\n  let xs=@(0-3;7;0);\n  cks(\"f64-enc\";j.enc(fs.map(&dbl));\"[3,5,0.5]\");\n  let ds=fs.map(&dbl);\n  let d0=ds.get(0);\n  cks(\"f64-interp\";\"\\(d0)\";\"3\");\n  cks(\"f64-interp-inline\";\"\\(fs.map(&dbl).get(2))\";\"0.5\");\n  cks(\"f64-compare\";if(ds.get(1)==5.0){\"t\"}el{\"f\"};\"t\");\n  cks(\"bool-enc\";j.enc(xs.map(&pos));\"[false,true,false]\");\n  let bs=xs.map(&pos);\n  cks(\"bool-interp\";\"\\(bs.get(1))\";\"true\");\n  cks(\"str-enc\";j.enc(xs.map(&sh));\"[\\\"n-3\\\",\\\"n7\\\",\\\"n0\\\"]\");\n  cks(\"str-interp\";\"\\(xs.map(&sh).get(1))\";\"n7\");\n  cks(\"i64-enc\";j.enc(xs.map(&inc));\"[-2,8,1]\");\n  cks(\"i64-interp\";\"\\(xs.map(&inc).get(0))\";\"-2\");\n  cks(\"rec-enc\";j.enc(@(1;2).map(&mk));\"[{\\\"x\\\":1,\\\"y\\\":0.5},{\\\"x\\\":2,\\\"y\\\":0.5}]\");\n  let ps=@(1;2).map(&mk);\n  cks(\"rec-field\";\"\\(ps.get(1).x),\\(ps.get(1).y)\";\"2,0.5\");\n  cks(\"closure-lit\";j.enc(fs.map(fn(v:f64):f64{<v+0.5}));\"[2,3,0.75]\");\n  let k=.0;\n  cks(\"closure-capture\";j.enc(fs.map(fn(v:f64):f64{<v*k}));\"[3,5,0.5]\");\n  let half=fn(v:f64):f64{<v/2.0};\n  cks(\"closure-local\";j.enc(fs.map(half));\"[0.75,1.25,0.125]\");\n  cks(\"closure-str\";j.enc(xs.map(fn(v:i64):str{<\"s\"}));\"[\\\"s\\\",\\\"s\\\",\\\"s\\\"]\");\n  let g=&dbl;\n  cks(\"fnref-local\";j.enc(fs.map(g));\"[3,5,0.5]\");\n  cks(\"fn-param\";j.enc(ap(fs;&dbl));\"[3,5,0.5]\");\n  cks(\"chain-filter\";j.enc(fs.map(&dbl).filter(&big));\"[5]\");\n  cks(\"chain-len\";\"\\(fs.map(&dbl).len())\";\"3\");\n  cks(\"chain-get\";\"\\(fs.map(&dbl).get(1))\";\"5\");\n  cks(\"chain-reduce\";\"\\(fs.map(&dbl).reduce(0;&cnt))\";\"1\");\n  cks(\"chain-map\";j.enc(fs.map(&dbl).map(&dbl));\"[6,10,1]\");\n  let h=$hold{xs:@(1.5;2.5);n:1};\n  cks(\"field-recv-f64\";j.enc(h.xs.map(&dbl));\"[3,5]\");\n  cks(\"field-recv-bool\";j.enc(h.xs.map(&gt2));\"[false,true]\");\n  let m=mut.fs.map(&dbl);\n  m=m.map(&dbl);\n  cks(\"mut-recv\";j.enc(m);\"[6,10,1]\");\n  <0\n};\n"
+  },
+  {
+   "id": "bcb0b83a276a",
+   "src": "standalone/test_127_550.tk~ins",
+   "text": "(* test_127_550.tk -- story 127.550: `xs.map(f)` is an array of f's RETURN\n * type, so its elements encode and interpolate as that type.\n *\n * Since 127.548 `@(1.5;2.5).map(&dbl)` (dbl:(f64):f64) computes [3.0,5.0],\n * but the result was typed @i64: the checker did not model `.map`\n * (types.c recv_result_on) and the emitter's fallback tag looked the mapped\n * function up by its bare name (`dbl`, the symbol is `<module>_dbl`), so it\n * never found it.  `j.enc(fs.map(&dbl))` printed\n * [4613937818241073152,4617315517961601024], a str map printed pointers,\n * a record map printed addresses and a bool map printed 0/1.  Every case\n * below prints PASS/FAIL. *)\nm=test.t127550;\ni=io:std.io;\ni=j:std.json;\ni=s:std.str;\n\nt=$pt{x:i64;y:f64};\nt=$hold{xs:@f64;n:i64};\n\nf=cks(name:str;got:str;want:str):i64{\n  if(got==want){ io.println(s.concat(\"PASS \";name)) }\n  el{ io.println(s.concat(s.concat(s.concat(\"FAIL \";name);\" got=\");got)) };\n  <0\n};\n\nf=dbl(x:f64):f64{<x*2.0};\nf=big(x:f64):bool{<x>4.0};\nf=gt2(x:f64):bool{<x>2.0};\nf=pos(x:i64):bool{<x>0};\nf=sh(x:i64):str{<s.concat(\"n\";\"\\(x)\")};\nf=inc(x:i64):i64{<x+1};\nf=mk(x:i64):$pt{<$pt{x:x;y:0.5}};\nf=cnt(a:i64;x:f64):i64{if(x>4.0){<a+1};<a};\nf=ap(xs:@f64;g:(f64):f64):@f64{<xs.map(g)};\n\nf=main():$i64{\n  let fs=@(1.5;2.5;0.25);\n  let xs=:@(0-3;7;0);\n  cks(\"f64-enc\";j.enc(fs.map(&dbl));\"[3,5,0.5]\");\n  let ds=fs.map(&dbl);\n  let d0=ds.get(0);\n  cks(\"f64-interp\";\"\\(d0)\";\"3\");\n  cks(\"f64-interp-inline\";\"\\(fs.map(&dbl).get(2))\";\"0.5\");\n  cks(\"f64-compare\";if(ds.get(1)==5.0){\"t\"}el{\"f\"};\"t\");\n  cks(\"bool-enc\";j.enc(xs.map(&pos));\"[false,true,false]\");\n  let bs=xs.map(&pos);\n  cks(\"bool-interp\";\"\\(bs.get(1))\";\"true\");\n  cks(\"str-enc\";j.enc(xs.map(&sh));\"[\\\"n-3\\\",\\\"n7\\\",\\\"n0\\\"]\");\n  cks(\"str-interp\";\"\\(xs.map(&sh).get(1))\";\"n7\");\n  cks(\"i64-enc\";j.enc(xs.map(&inc));\"[-2,8,1]\");\n  cks(\"i64-interp\";\"\\(xs.map(&inc).get(0))\";\"-2\");\n  cks(\"rec-enc\";j.enc(@(1;2).map(&mk));\"[{\\\"x\\\":1,\\\"y\\\":0.5},{\\\"x\\\":2,\\\"y\\\":0.5}]\");\n  let ps=@(1;2).map(&mk);\n  cks(\"rec-field\";\"\\(ps.get(1).x),\\(ps.get(1).y)\";\"2,0.5\");\n  cks(\"closure-lit\";j.enc(fs.map(fn(v:f64):f64{<v+0.5}));\"[2,3,0.75]\");\n  let k=2.0;\n  cks(\"closure-capture\";j.enc(fs.map(fn(v:f64):f64{<v*k}));\"[3,5,0.5]\");\n  let half=fn(v:f64):f64{<v/2.0};\n  cks(\"closure-local\";j.enc(fs.map(half));\"[0.75,1.25,0.125]\");\n  cks(\"closure-str\";j.enc(xs.map(fn(v:i64):str{<\"s\"}));\"[\\\"s\\\",\\\"s\\\",\\\"s\\\"]\");\n  let g=&dbl;\n  cks(\"fnref-local\";j.enc(fs.map(g));\"[3,5,0.5]\");\n  cks(\"fn-param\";j.enc(ap(fs;&dbl));\"[3,5,0.5]\");\n  cks(\"chain-filter\";j.enc(fs.map(&dbl).filter(&big));\"[5]\");\n  cks(\"chain-len\";\"\\(fs.map(&dbl).len())\";\"3\");\n  cks(\"chain-get\";\"\\(fs.map(&dbl).get(1))\";\"5\");\n  cks(\"chain-reduce\";\"\\(fs.map(&dbl).reduce(0;&cnt))\";\"1\");\n  cks(\"chain-map\";j.enc(fs.map(&dbl).map(&dbl));\"[6,10,1]\");\n  let h=$hold{xs:@(1.5;2.5);n:1};\n  cks(\"field-recv-f64\";j.enc(h.xs.map(&dbl));\"[3,5]\");\n  cks(\"field-recv-bool\";j.enc(h.xs.map(&gt2));\"[false,true]\");\n  let m=mut.fs.map(&dbl);\n  m=m.map(&dbl);\n  cks(\"mut-recv\";j.enc(m);\"[6,10,1]\");\n  <0\n};\n"
+  },
+  {
+   "id": "30f2ab69c015",
+   "src": "standalone/test_127_550.tk~ws",
+   "text": "(* test_127_550.tk -- story 127.550: `xs.map(f)` is an array of f's RETURN\n * type, so its elements encode and interpolate as that type.\n *\n * Since 127.548 `@(1.5;2.5).map(&dbl)` (dbl:(f64):f64) computes [3.0,5.0],\n * but the result was typed @i64: the checker did not model `.map`\n * (types.c recv_result_on) and the emitter's fallback tag looked the mapped\n * function up by its bare name (`dbl`, the symbol is `<module>_dbl`), so it\n * never found it.  `j.enc(fs.map(&dbl))` printed\n * [4613937818241073152,4617315517961601024], astr map printed pointers,\n * a record map printed addresses and a bool map printed 0/1.  Every case\n * below prints PASS/FAIL. *)\nm=test.t127550;\ni=io:std.io;\ni=j:std.json;\ni=s:std.str;\n\nt=$pt{x:i64;y:f64};\nt=$hold{xs:@f64;n:i64};\n\nf=cks(name:str;got:str;want:str):i64{\n  if(got==want){ io.println(s.concat(\"PASS \";name)) }\n  el{ io.println(s.concat(s.concat(s.concat(\"FAIL \";name);\" got=\");got)) };\n  <0\n};\n\nf=dbl(x:f64):f64{<x*2.0};\nf=big(x:f64):bool{<x>4.0};\nf=gt2(x:f64):bool{<x>2.0};\nf=pos(x:i64):bool{<x>0};\nf=sh(x:i64):str{<s.concat(\"n\";\"\\(x)\")};\nf=inc(x:i64):i64{<x+1};\nf=mk(x:i64):$pt{<$pt{x:x;y:0.5}};\nf=cnt(a:i64;x:f64):i64{if(x>4.0){<a+1};<a};\nf=ap(xs:@f64;g:(f64):f64):@f64{<xs.map(g)};\n\nf=main():$i64{\n  let fs=@(1.5;2.5;0.25);\n  let xs=@(0-3;7;0);\n  cks(\"f64-enc\";j.enc(fs.map(&dbl));\"[3,5,0.5]\");\n  let ds=fs.map(&dbl);\n  let d0=ds.get(0);\n  cks(\"f64-interp\";\"\\(d0)\";\"3\");\n  cks(\"f64-interp-inline\";\"\\(fs.map(&dbl).get(2))\";\"0.5\");\n  cks(\"f64-compare\";if(ds.get(1)==5.0){\"t\"}el{\"f\"};\"t\");\n  cks(\"bool-enc\";j.enc(xs.map(&pos));\"[false,true,false]\");\n  let bs=xs.map(&pos);\n  cks(\"bool-interp\";\"\\(bs.get(1))\";\"true\");\n  cks(\"str-enc\";j.enc(xs.map(&sh));\"[\\\"n-3\\\",\\\"n7\\\",\\\"n0\\\"]\");\n  cks(\"str-interp\";\"\\(xs.map(&sh).get(1))\";\"n7\");\n  cks(\"i64-enc\";j.enc(xs.map(&inc));\"[-2,8,1]\");\n  cks(\"i64-interp\";\"\\(xs.map(&inc).get(0))\";\"-2\");\n  cks(\"rec-enc\";j.enc(@(1;2).map(&mk));\"[{\\\"x\\\":1,\\\"y\\\":0.5},{\\\"x\\\":2,\\\"y\\\":0.5}]\");\n  let ps=@(1;2).map(&mk);\n  cks(\"rec-field\";\"\\(ps.get(1).x),\\(ps.get(1).y)\";\"2,0.5\");\n  cks(\"closure-lit\";j.enc(fs.map(fn(v:f64):f64{<v+0.5}));\"[2,3,0.75]\");\n  let k=2.0;\n  cks(\"closure-capture\";j.enc(fs.map(fn(v:f64):f64{<v*k}));\"[3,5,0.5]\");\n  let half=fn(v:f64):f64{<v/2.0};\n  cks(\"closure-local\";j.enc(fs.map(half));\"[0.75,1.25,0.125]\");\n  cks(\"closure-str\";j.enc(xs.map(fn(v:i64):str{<\"s\"}));\"[\\\"s\\\",\\\"s\\\",\\\"s\\\"]\");\n  let g=&dbl;\n  cks(\"fnref-local\";j.enc(fs.map(g));\"[3,5,0.5]\");\n  cks(\"fn-param\";j.enc(ap(fs;&dbl));\"[3,5,0.5]\");\n  cks(\"chain-filter\";j.enc(fs.map(&dbl).filter(&big));\"[5]\");\n  cks(\"chain-len\";\"\\(fs.map(&dbl).len())\";\"3\");\n  cks(\"chain-get\";\"\\(fs.map(&dbl).get(1))\";\"5\");\n  cks(\"chain-reduce\";\"\\(fs.map(&dbl).reduce(0;&cnt))\";\"1\");\n  cks(\"chain-map\";j.enc(fs.map(&dbl).map(&dbl));\"[6,10,1]\");\n  let h=$hold{xs:@(1.5;2.5);n:1};\n  cks(\"field-recv-f64\";j.enc(h.xs.map(&dbl));\"[3,5]\");\n  cks(\"field-recv-bool\";j.enc(h.xs.map(&gt2));\"[false,true]\");\n  let m=mut.fs.map(&dbl);\n  m=m.map(&dbl);\n  cks(\"mut-recv\";j.enc(m);\"[6,10,1]\");\n  <0\n};\n"
+  },
+  {
+   "id": "1219f2c87461",
+   "src": "standalone/test_127_551.tk",
+   "text": "(* test_127_551.tk -- story 127.551: `xs.reduce(init;f)` / `xs.fold(init;f)`\n * is f's declared RETURN type, so an f64 / bool / str / record accumulator\n * interpolates, compares and encodes as that type.\n *\n * Since 127.548 `@(1.5;2.5;0.25).reduce(0.0;&add)` (add:(f64;f64):f64)\n * computes 4.25, but the checker did not model `.reduce` / `.fold`\n * (types.c recv_result_on; 127.550 added only `.map`), so the emitter's i64\n * default printed 4616471093031469056, a bool accumulator printed 1 and a\n * str one's j.enc printed its pointer.  Every case below prints PASS/FAIL. *)\nm=test.t127551;\ni=io:std.io;\ni=j:std.json;\ni=s:std.str;\n\nt=$pt{x:i64;y:f64};\n\nf=cks(name:str;got:str;want:str):i64{\n  if(got==want){ io.println(s.concat(\"PASS \";name)) }\n  el{ io.println(s.concat(s.concat(s.concat(\"FAIL \";name);\" got=\");got)) };\n  <0\n};\n\nf=add(a:f64;b:f64):f64{<a+b};\nf=any(a:bool;b:i64):bool{<a||b>1};\nf=cat(a:str;b:str):str{<s.concat(a;b)};\nf=mx(a:f64;b:i64):f64{if(a>2.0){<a};<a+1.5};\nf=acc(a:$pt;b:i64):$pt{<$pt{x:a.x+b;y:a.y+0.5}};\nf=sum(a:i64;b:i64):i64{<a+b};\nf=dbl(x:f64):f64{<x*2.0};\nf=tot(xs:@f64):f64{<xs.reduce(0.0;&add)};\nf=ap(xs:@f64;g:(f64;f64):f64):f64{<xs.fold(0.0;g)};\n\nf=main():$i64{\n  let fs=@(1.5;2.5;0.25);\n  let ns=@(1;2;3);\n  cks(\"f64-interp\";\"\\(fs.reduce(0.0;&add))\";\"4.25\");\n  let q=fs.reduce(0.0;&add);\n  cks(\"f64-let\";\"\\(q)\";\"4.25\");\n  cks(\"f64-fold\";\"\\(fs.fold(1.0;&add))\";\"5.25\");\n  cks(\"f64-enc\";j.enc(q);\"4.25\");\n  cks(\"f64-compare\";if(q==4.25){\"t\"}el{\"f\"};\"t\");\n  cks(\"f64-arith\";\"\\(fs.reduce(0.0;&add)*2.0)\";\"8.5\");\n  let g=&add;\n  cks(\"fnref-local\";\"\\(fs.reduce(0.0;g))\";\"4.25\");\n  cks(\"closure-lit\";\"\\(fs.reduce(0.0;fn(a:f64;b:f64):f64{<a*b+1.0}))\";\"1.875\");\n  let k=0.5;\n  cks(\"closure-capture\";\"\\(fs.fold(0.0;fn(a:f64;b:f64):f64{<a+b*k}))\";\"2.125\");\n  let h=fn(a:f64;b:f64):f64{<a-b};\n  cks(\"closure-local\";\"\\(fs.fold(0.0;h))\";\"-4.25\");\n  cks(\"fn-param\";\"\\(ap(fs;&add))\";\"4.25\");\n  cks(\"fn-return\";\"\\(tot(fs))\";\"4.25\");\n  cks(\"chain-map\";\"\\(fs.map(&dbl).reduce(0.0;&add))\";\"8.5\");\n  cks(\"bool-interp\";\"\\(ns.reduce(false;&any))\";\"true\");\n  cks(\"bool-enc\";j.enc(ns.fold(false;&any));\"true\");\n  cks(\"str-interp\";\"\\(@(\"a\";\"b\").reduce(\">\";&cat))\";\">ab\");\n  cks(\"str-enc\";j.enc(@(\"a\";\"b\").fold(\"\";&cat));\"\\\"ab\\\"\");\n  let r=ns.reduce($pt{x:0;y:0.0};&acc);\n  cks(\"rec-field\";\"\\(r.x),\\(r.y)\";\"6,1.5\");\n  cks(\"rec-enc\";j.enc(ns.fold($pt{x:1;y:1.0};&acc));\"{\\\"x\\\":7,\\\"y\\\":2.5}\");\n  cks(\"mixed-acc\";\"\\(ns.reduce(0.0;&mx))\";\"3\");\n  cks(\"i64\";\"\\(ns.reduce(0;&sum))\";\"6\");\n  cks(\"untyped-closure\";\"\\(ns.reduce(0;fn(a:i64;b:i64){<a+b}))\";\"6\");\n  <0\n};\n"
+  },
+  {
+   "id": "b557db6fb1f2",
+   "src": "standalone/test_127_551.tk~del",
+   "text": "(* test_127_551.tk -- story 127.551: `xs.reduce(init;f)` / `xs.fold(init;f)`\n * is f's declared RETURN type, so an f64 / bool / str / record accumulator\n * interpolates, compares and encodes as that type.\n *\n * Since 127.548 `@(1.5;2.5;0.25).reduce(0.0;&add)` (add:(f64;f64):f64)\n * computes 4.25, but the checker did not model `.reduce` / `.fold`\n * (types.c recv_result_on; 127.550 added only `.map`), so the emitter's i64\n * default printed 4616471093031469056, a bool accumulator printed 1 and a\n * str one's j.enc printed its pointer.  Every case below prints PASS/FAIL. *)\nm=test.t127551;\ni=io:std.io;\ni=j:std.json;\ni=s:std.str;\n\nt=$pt{x:i64;y:f64};\n\nf=cks(name:str;got:str;want:str):i64{\n  if(got==want){ io.println(s.concat(\"PASS \";name)) }\n  el{ io.println(s.concat(s.concat(s.concat(\"FAIL \";name);\" got=\");got)) };\n  <0\n};\n\nf=add(a:f64;b:f64):f64{<a+b};\nf=any(a:bool;b:i64):bool{<a||b>1};\nf=cat(a:str;b:str):str{<s.concat(a;b)};\nf=mx(a:f64;b:i64):f64{if(a>2.0){<a};<a+1.5};\nf=acc(a:$pt;b:i64):$pt{<$pt{x:a.x+b;y:a.y+0.5}};\nf=sum(a:i64;b:i64):i64{<a+b};\nf=dbl(x:f64):f64{<x*2.0};\nf=tot(xs:@f64):f64{<xs.reduce(0.0;&add)};\nf=ap(xs:@f64;g:(f64;f64):f64):f64{<xs.fold(0.0;g)};\n\nf=main():$i64{\n  let fs=@(1.5;2.5;0.25);\n  let ns=@(1;2;3);\n  cks(\"f64-interp\";\"\\(fs.reduce(0.0;&add))\";\"4.25\");\n  let q=fs.reduce(0.0;&add);\n  cks(\"f64-let\";\"\\(q)\";\"4.25\");\n  cks(\"f64-fold\";\"\\(fs.fold(1.0;&add))\";\"5.25\");\n  cks(\"f64-enc\";j.enc(q);\"4.25\");\n  cks(\"f64-compare\";if(q==4.25){\"t\"}el{\"f\"};\"t\");\n  cks(\"f64-arith\";\"\\(fs.reduce(0.0;&add)*2.0)\";\"8.5\");\n  let g=&add;\n  cks(\"fnref-local\";\"\\(fs.reduce(0.0;g))\";\"4.25\");\n  cks(\"closure-lit\";\"\\(fs.reduce(0.0;fn(a:f64;b:f64):f64{<a*b+1.0}))\";\"1.875\");\n  let k=0.5;\n  cks(\"closure-capture\";\"\\(fs.fold(0.0;fn(a:f64;b:f64):f64{<a+b*k}))\";\"2.125\");\n  let h=fn(a:f64;b:f4):f64{<a-b};\n  cks(\"closure-local\";\"\\(fs.fold(0.0;h))\";\"-4.25\");\n  cks(\"fn-param\";\"\\(ap(fs;&add))\";\"4.25\");\n  cks(\"fn-return\";\"\\(tot(fs))\";\"4.25\");\n  cks(\"chain-map\";\"\\(fs.map(&dbl).reduce(0.0;&add))\";\"8.5\");\n  cks(\"bool-interp\";\"\\(ns.reduce(false;&any))\";\"true\");\n  cks(\"bool-enc\";j.enc(ns.fold(false;&any));\"true\");\n  cks(\"str-interp\";\"\\(@(\"a\";\"b\").reduce(\">\";&cat))\";\">ab\");\n  cks(\"str-enc\";j.enc(@(\"a\";\"b\").fold(\"\";&cat));\"\\\"ab\\\"\");\n  let r=ns.reduce($pt{x:0;y:0.0};&acc);\n  cks(\"rec-field\";\"\\(r.x),\\(r.y)\";\"6,1.5\");\n  cks(\"rec-enc\";j.enc(ns.fold($pt{x:1;y:1.0};&acc));\"{\\\"x\\\":7,\\\"y\\\":2.5}\");\n  cks(\"mixed-acc\";\"\\(ns.reduce(0.0;&mx))\";\"3\");\n  cks(\"i64\";\"\\(ns.reduce(0;&sum))\";\"6\");\n  cks(\"untyped-closure\";\"\\(ns.reduce(0;fn(a:i64;b:i64){<a+b}))\";\"6\");\n  <0\n};\n"
+  },
+  {
+   "id": "59bc8c680bae",
+   "src": "standalone/test_127_551.tk~ins",
+   "text": "(* test_127_551.tk -- story 127.551: `xs.reduce(init;f)` / `xs.fold(init;f)`\n * is f's declared RETURN type, so an f64 / bool / str / record accumulator\n * interpolates, compares and encodes as that typ!e.\n *\n * Since 127.548 `@(1.5;2.5;0.25).reduce(0.0;&add)` (add:(f64;f64):f64)\n * computes 4.25, but the checker did not model `.reduce` / `.fold`\n * (types.c recv_result_on; 127.550 added only `.map`), so the emitter's i64\n * default printed 4616471093031469056, a bool accumulator printed 1 and a\n * str one's j.enc printed its pointer.  Every case below prints PASS/FAIL. *)\nm=test.t127551;\ni=io:std.io;\ni=j:std.json;\ni=s:std.str;\n\nt=$pt{x:i64;y:f64};\n\nf=cks(name:str;got:str;want:str):i64{\n  if(got==want){ io.println(s.concat(\"PASS \";name)) }\n  el{ io.println(s.concat(s.concat(s.concat(\"FAIL \";name);\" got=\");got)) };\n  <0\n};\n\nf=add(a:f64;b:f64):f64{<a+b};\nf=any(a:bool;b:i64):bool{<a||b>1};\nf=cat(a:str;b:str):str{<s.concat(a;b)};\nf=mx(a:f64;b:i64):f64{if(a>2.0){<a};<a+1.5};\nf=acc(a:$pt;b:i64):$pt{<$pt{x:a.x+b;y:a.y+0.5}};\nf=sum(a:i64;b:i64):i64{<a+b};\nf=dbl(x:f64):f64{<x*2.0};\nf=tot(xs:@f64):f64{<xs.reduce(0.0;&add)};\nf=ap(xs:@f64;g:(f64;f64):f64):f64{<xs.fold(0.0;g)};\n\nf=main():$i64{\n  let fs=@(1.5;2.5;0.25);\n  let ns=@(1;2;3);\n  cks(\"f64-interp\";\"\\(fs.reduce(0.0;&add))\";\"4.25\");\n  let q=fs.reduce(0.0;&add);\n  cks(\"f64-let\";\"\\(q)\";\"4.25\");\n  cks(\"f64-fold\";\"\\(fs.fold(1.0;&add))\";\"5.25\");\n  cks(\"f64-enc\";j.enc(q);\"4.25\");\n  cks(\"f64-compare\";if(q==4.25){\"t\"}el{\"f\"};\"t\");\n  cks(\"f64-arith\";\"\\(fs.reduce(0.0;&add)*2.0)\";\"8.5\");\n  let g=&add;\n  cks(\"fnref-local\";\"\\(fs.reduce(0.0;g))\";\"4.25\");\n  cks(\"closure-lit\";\"\\(fs.reduce(0.0;fn(a:f64;b:f64):f64{<a*b+1.0}))\";\"1.875\");\n  let k=0.5;\n  cks(\"closure-capture\";\"\\(fs.fold(0.0;fn(a:f64;b:f64):f64{<a+b*k}))\";\"2.125\");\n  let h=fn(a:f64;b:f64):f64{<a-b};\n  cks(\"closure-local\";\"\\(fs.fold(0.0;h))\";\"-4.25\");\n  cks(\"fn-param\";\"\\(ap(fs;&add))\";\"4.25\");\n  cks(\"fn-return\";\"\\(tot(fs))\";\"4.25\");\n  cks(\"chain-map\";\"\\(fs.map(&dbl).reduce(0.0;&add))\";\"8.5\");\n  cks(\"bool-interp\";\"\\(ns.reduce(false;&any))\";\"true\");\n  cks(\"bool-enc\";j.enc(ns.fold(false;&any));\"true\");\n  cks(\"str-interp\";\"\\(@(\"a\";\"b\").reduce(\">\";&cat))\";\">ab\");\n  cks(\"str-enc\";j.enc(@(\"a\";\"b\").fold(\"\";&cat));\"\\\"ab\\\"\");\n  let r=ns.reduce($pt{x:0;y:0.0};&acc);\n  cks(\"rec-field\";\"\\(r.x),\\(r.y)\";\"6,1.5\");\n  cks(\"rec-enc\";j.enc(ns.fold($pt{x:1;y:1.0};&acc));\"{\\\"x\\\":7,\\\"y\\\":2.5}\");\n  cks(\"mixed-acc\";\"\\(ns.reduce(0.0;&mx))\";\"3\");\n  cks(\"i64\";\"\\(ns.reduce(0;&sum))\";\"6\");\n  cks(\"untyped-closure\";\"\\(ns.reduce(0;fn(a:i64;b:i64){<a+b}))\";\"6\");\n  <0\n};\n"
+  },
+  {
+   "id": "5eeb46cd2e28",
+   "src": "standalone/test_127_551.tk~ws",
+   "text": "(* test_127_551.tk -- story 127.551: `xs.reduce(init;f)` / `xs.fold(init;f)`\n * is f's declared RETURN type, so an f64 / bool / str / record accumulator\n * interpolates, compares and encodes as that type.\n *\n * Since 127.548 `@(1.5;2.5;0.25).reduce(0.0;&add)` (add:(f64;f64):f64)\n * computes 4.25, but the checker did not model `.reduce` / `.fold`\n * (types.c recv_result_on; 127.550 added only `.map`), so the emitter's i64\n * default printed 4616471093031469056, a bool accumulator printed 1 and a\n * str one's j.enc printed its pointer.  Every case below prints PASS/FAIL. *)\nm=test.t127551;\ni=io:std.io;\ni=j:std.json;\ni=s:std.str;\n\nt=$pt{x:i64;y:f64};\n\nf=cks(name:str;got:str;want:str):i64{\n  if(got==want){ io.println(s.concat(\"PASS \";name)) }\n  el{ io.println(s.concat(s.concat(s.concat(\"FAIL \";name);\" got=\");got)) };\n  <0\n};\n\nf=add(a:f64;b:f64):f64{<a+b};\nf=any(a:bool;b:i64):bool{<a||b>1};\nf=cat(a:str;b:str):str{<s.concat(a;b)};\nf=mx(a:f64;b:i64):f64{if(a>2.0){<a};<a+1.5};\nf=acc(a:$pt;b:i64):$pt{<$pt{x:a.x+b;y:a.y+0.5}};\nf=sum(a:i64;b:i64):i64{<a+b};\nf=dbl(x:f64):f64{<x*2.0};\nf=tot(xs:@f64):f64{<xs.reduce(0.0;&add)};\nf=ap(xs:@f64;g:(f64;f64):f64):f64{<xs.fold(0.0;g)};\n\nf=main():$i64{\n  let fs=@(1.5;2.5;0.25);\n  let ns=@(1;2;3);\n  cks(\"f64-interp\";\"\\(fs.reduce(0.0;&add))\";\"4.25\");\n  let q=fs.reduce(0.0;&add);\n  cks(\"f64-let\";\"\\(q)\";\"4.25\");\n  cks(\"f64-fold\";\"\\(fs.fold(1.0;&add))\";\"5.25\");\n  cks(\"f64-enc\";j.enc(q);\"4.25\");\n  cks(\"f64-compare\";if(q==4.25){\"t\"}el{\"f\"};\"t\");\n  cks(\"f64-arith\";\"\\(fs.reduce(0.0;&add)*2.0)\";\"8.5\");\n  let g=&add;\n  cks(\"fnref-local\";\"\\(fs.reduce(0.0;g))\";\"4.25\");\n  cks(\"closure-lit\";\"\\(fs.reduce(0.0;fn(a:f64;b:f64):f64{<a*b+1.0}))\";\"1.875\");\n  let k=0.5;\n  cks(\"closure-capture\";\"\\(fs.fold(0.0;fn(a:f64;b:f64):f64{<a+b*k}))\";\"2.125\");let h=fn(a:f64;b:f64):f64{<a-b};\n  cks(\"closure-local\";\"\\(fs.fold(0.0;h))\";\"-4.25\");\n  cks(\"fn-param\";\"\\(ap(fs;&add))\";\"4.25\");\n  cks(\"fn-return\";\"\\(tot(fs))\";\"4.25\");\n  cks(\"chain-map\";\"\\(fs.map(&dbl).reduce(0.0;&add))\";\"8.5\");\n  cks(\"bool-interp\";\"\\(ns.reduce(false;&any))\";\"true\");\n  cks(\"bool-enc\";j.enc(ns.fold(false;&any));\"true\");\n  cks(\"str-interp\";\"\\(@(\"a\";\"b\").reduce(\">\";&cat))\";\">ab\");\n  cks(\"str-enc\";j.enc(@(\"a\";\"b\").fold(\"\";&cat));\"\\\"ab\\\"\");\n  let r=ns.reduce($pt{x:0;y:0.0};&acc);\n  cks(\"rec-field\";\"\\(r.x),\\(r.y)\";\"6,1.5\");\n  cks(\"rec-enc\";j.enc(ns.fold($pt{x:1;y:1.0};&acc));\"{\\\"x\\\":7,\\\"y\\\":2.5}\");\n  cks(\"mixed-acc\";\"\\(ns.reduce(0.0;&mx))\";\"3\");\n  cks(\"i64\";\"\\(ns.reduce(0;&sum))\";\"6\");\n  cks(\"untyped-closure\";\"\\(ns.reduce(0;fn(a:i64;b:i64){<a+b}))\";\"6\");\n  <0\n};\n"
   },
   {
    "id": "5243f8624776",
@@ -11659,24 +11899,24 @@
    "text": "m=a;f=g(el):i64{{arenax}};\n"
   },
   {
-   "id": "07758d64afca",
+   "id": "05df1467d68a",
    "src": "extra/x41.tk",
-   "text": "m=a;f=g():i64{sc{let y=spawn f();spawn g()};<1};\n"
+   "text": "m=a;f=g():i64{sc{let y=sc f();sc g()};<1};\n"
   },
   {
-   "id": "6570e6983e91",
+   "id": "81a2391928da",
    "src": "extra/x41.tk~del",
-   "text": "m=a;f=g():i64{sc{let y=spawn f();spawn g()};1};\n"
+   "text": "m=a;f=g():i64{sc{let y=scf();sc g()};<1};\n"
   },
   {
-   "id": "6fe66e055dcc",
+   "id": "bce145fb1d45",
    "src": "extra/x41.tk~ins",
-   "text": "m=a;f=g():i64{sc{let y=spawn f();spawn g()};<1};1\n"
+   "text": "m=a;iff=g():i64{sc{let y=sc f();sc g()};<1};\n"
   },
   {
-   "id": "b827d355cc3b",
+   "id": "f3fb91c9ff69",
    "src": "extra/x41.tk~ws",
-   "text": "m=a;f=g():i64{sc{let y=spawn f();spawn g()};<1};"
+   "text": "m=a;f=g():i64{sc{lety=sc f();sc g()};<1};\n"
   },
   {
    "id": "bf6ff89a4bca",
@@ -12254,24 +12494,24 @@
    "text": "m=a;f=g():i64{<fn.x};"
   },
   {
-   "id": "83c54895094f",
+   "id": "2e5abceafa96",
    "src": "extra/x71.tk",
-   "text": "m=a;f=g():i64{sc{x=spawn};<1};\n"
+   "text": "m=a;f=g():i64{sc{x=sc};<1};\n"
   },
   {
-   "id": "ea3fc31dddd8",
+   "id": "6f9bb691bd78",
    "src": "extra/x71.tk~del",
-   "text": "m=a;f=g():i64{s{x=spawn};<1};\n"
+   "text": "ma;f=g():i64{sc{x=sc};<1};\n"
   },
   {
-   "id": "dd22efa72be5",
+   "id": "1a1ac1f18c10",
    "src": "extra/x71.tk~ins",
-   "text": "m=a;f=g():i64{sc{x=spawnx};<1};\n"
+   "text": "m=a;f=g():i<64{sc{x=sc};<1};\n"
   },
   {
-   "id": "97dbd731b905",
+   "id": "fae3dc9637f9",
    "src": "extra/x71.tk~ws",
-   "text": "m=a;f=g():i64{sc{x=spawn};<1};"
+   "text": "m=a;f=g():i64{sc{x=sc};<1};"
   },
   {
    "id": "72c27b31ca00",
@@ -12509,24 +12749,24 @@
    "text": "m=a;f=g(a:$t;b:*i64;c:@(i64);d:@(str:i64);e:@i64;h:@$t;j:@*i64;k:(i64;str):bool;l:():void;n:m.$t;o:@(*i64);p:@((i64):i64);q:@(@(i64));r:@(@i64);s:@($t);u:@(m.$t:@i64);v:@@$t;w:( *i64;$t):*@(i64);x:(@(i64)):i64;y:(@i64):i64;z:($t):i64):i64!$e{<1};\n"
   },
   {
-   "id": "4bdf4a5cf3ca",
+   "id": "81468d32778a",
    "src": "extra/x84.tk",
-   "text": "m=a;f=g(x:i64):i64{let a:i64=1;let b=mut.2;b=3;sc{br};if(a){<1}el if(b){<2}el{<3};lp(let i=0;i<3;i=i+1){br};lp(j=0;j<3;j=j+1){};lp(a<b){br;};{arena};{arena b=1};{arena<1};{arena rt 1};{arena -x;<2};{arena-x;};mt x{$a:v <1;$b:w <;C:u -u;d:y v;};sc{a=spawn h();a=!spawn h();a=spawn(h());a=spawn\"s\"};rt};\n"
+   "text": "m=a;f=g(x:i64):i64{let a:i64=1;let b=mut.2;b=3;sc{br};if(a){<1}el if(b){<2}el{<3};lp(let i=0;i<3;i=i+1){br};lp(j=0;j<3;j=j+1){};lp(a<b){br;};{arena};{arena b=1};{arena<1};{arena rt 1};{arena -x;<2};{arena-x;};mt x{$a:v <1;$b:w <;C:u -u;d:y v;};sc{a=sc h();a=!sc h();a=sc(h)();a=sc\"s\"()};rt};\n"
   },
   {
-   "id": "ee46f409db63",
+   "id": "ed5181623442",
    "src": "extra/x84.tk~del",
-   "text": "m=a;f=g(x:i64):i64{let a:i64=1;let b=mut.2;b=3;sc{br};if(a){<1}el if(b){<2}el{<3};lp(let i=0;i<3;i=i+1){br};lp(j=0;j<3;j=j+1){};lp(a<b){br;};{arena};{arena b=1};{arena<1};{arena rt 1};{arena -x;<2};{arena-x;};mt x{$a:v <1;$b:w <;C:u -u;d:y v;};sc{a=spawn h();a=!spawn h();a=spwn(h());a=spawn\"s\"};rt};\n"
+   "text": "m=a;f=g(x:i64):i64{let a:i64=;let b=mut.2;b=3;sc{br};if(a){<1}el if(b){<2}el{<3};lp(let i=0;i<3;i=i+1){br};lp(j=0;j<3;j=j+1){};lp(a<b){br;};{arena};{arena b=1};{arena<1};{arena rt 1};{arena -x;<2};{arena-x;};mt x{$a:v <1;$b:w <;C:u -u;d:y v;};sc{a=sc h();a=!sc h();a=sc(h)();a=sc\"s\"()};rt};\n"
   },
   {
-   "id": "e26b4d1dbbe4",
+   "id": "e7fa6f1f91ac",
    "src": "extra/x84.tk~ins",
-   "text": "m=a;f=g(x:i64):i64{let a:i64=1;let b=mu1t.2;b=3;sc{br};if(a){<1}el if(b){<2}el{<3};lp(let i=0;i<3;i=i+1){br};lp(j=0;j<3;j=j+1){};lp(a<b){br;};{arena};{arena b=1};{arena<1};{arena rt 1};{arena -x;<2};{arena-x;};mt x{$a:v <1;$b:w <;C:u -u;d:y v;};sc{a=spawn h();a=!spawn h();a=spawn(h());a=spawn\"s\"};rt};\n"
+   "text": "m=a;f=g(x::i64):i64{let a:i64=1;let b=mut.2;b=3;sc{br};if(a){<1}el if(b){<2}el{<3};lp(let i=0;i<3;i=i+1){br};lp(j=0;j<3;j=j+1){};lp(a<b){br;};{arena};{arena b=1};{arena<1};{arena rt 1};{arena -x;<2};{arena-x;};mt x{$a:v <1;$b:w <;C:u -u;d:y v;};sc{a=sc h();a=!sc h();a=sc(h)();a=sc\"s\"()};rt};\n"
   },
   {
-   "id": "bcb9091bdb85",
+   "id": "5f9944a80fac",
    "src": "extra/x84.tk~ws",
-   "text": "m=a;f=g(x:i64):i64{let a:i64=1;let b=mut.2;b=3;sc{br};if(a){<1}el if(b){<2}el{<3};lp(leti=0;i<3;i=i+1){br};lp(j=0;j<3;j=j+1){};lp(a<b){br;};{arena};{arena b=1};{arena<1};{arena rt 1};{arena -x;<2};{arena-x;};mt x{$a:v <1;$b:w <;C:u -u;d:y v;};sc{a=spawn h();a=!spawn h();a=spawn(h());a=spawn\"s\"};rt};\n"
+   "text": "m=a;f=g(x:i64):i64{let a:i64=1;let b=mut.2;b=3;sc{br};if(a){<1}el if(b){<2}el{<3};lp(let i=0;i<3;i=i+1){br};lp(j=0;j<3;j=j+1){};lp(a<b){br;};{arena};{arena b=1};{arena<1};{arena rt 1};{arena -x;<2};{arena-x;};mt x{$a:v <1;$b:w <;C:u -u;d:y v;};sc{a=sc h();a=!sc h();a=sc(h)();a=sc\"s\"()};rt};"
   },
   {
    "id": "bba0f14d782c",
@@ -12589,24 +12829,24 @@
    "text": "m=a;f=g(x:i64):i64{rt-x;rt~x;rt!x;rt$x;rt&x;rt\"s\";rt@(1);rt(1);rt$p{a:1};rt!-x;rt$x asi64;rt&x!$e;rt\"s\".len();rt(x)(1)};\n"
   },
   {
-   "id": "5368f5279005",
+   "id": "a5dbc49318f1",
    "src": "extra/x88.tk",
-   "text": "m=a;f=g(x:i64):i64{sc{mt -x{$a:v 1};mt ~x{$a:v 1};mt !x{$a:v 1};mt-x{$a:v 1};mt~x{$a:v 1};mt!x{$a:v 1};mt!-x{$a:v 1};mt-!x{$a:v 1};mt ~-x{$a:v 1};mt fn{$a:v 1};mt fn as i64{$a:v 1};mt T as i64{$a:v 1};mt T!$e{$a:v 1};mt$t as i64{$a:v 1};mt $t!$e{$a:v 1};mt&x{$a:v 1};mt &x as i64{$a:v 1};mt\"s\"{$a:v 1};mt(x){$a:v 1};mt@(1){$a:v 1};mt$p{a:1}{$a:v 1};mt x.y{$a:v 1};mt x.0{$a:v 1};mt h(1){$a:v 1};mt$t.y{$a:v 1};mt$t(1){$a:v 1};mt&x.y{$a:v 1};mt x+-y{$a:v 1};mt x<-y{$a:v 1};mt x||-y{$a:v 1};mt x<y||a<-y{$a:v 1};mt x+y<-y{$a:v 1};mt-x+y{$a:v 1};mt-x<y{$a:v 1};mt 1{$a:v 1};mt 1.5{$a:v 1};mt true{$a:v 1};mt x as T{$a:v 1};mt fn(){}{$a:v 1};mt spawn x{$a:v 1};mt !spawn x{$a:v 1};mt -fn{$a:v 1};mt !T as i64{$a:v 1};mt-T as i64{$a:v 1};mt x+T as i64{$a:v 1};mt x||T as i64{$a:v 1}};<1};\n"
+   "text": "m=a;f=g(x:i64):i64{sc{mt -x{$a:v 1};mt ~x{$a:v 1};mt !x{$a:v 1};mt-x{$a:v 1};mt~x{$a:v 1};mt!x{$a:v 1};mt!-x{$a:v 1};mt-!x{$a:v 1};mt ~-x{$a:v 1};mt fn{$a:v 1};mt fn as i64{$a:v 1};mt T as i64{$a:v 1};mt T!$e{$a:v 1};mt$t as i64{$a:v 1};mt $t!$e{$a:v 1};mt&x{$a:v 1};mt &x as i64{$a:v 1};mt\"s\"{$a:v 1};mt(x){$a:v 1};mt@(1){$a:v 1};mt$p{a:1}{$a:v 1};mt x.y{$a:v 1};mt x.0{$a:v 1};mt h(1){$a:v 1};mt$t.y{$a:v 1};mt$t(1){$a:v 1};mt&x.y{$a:v 1};mt x+-y{$a:v 1};mt x<-y{$a:v 1};mt x||-y{$a:v 1};mt x<y||a<-y{$a:v 1};mt x+y<-y{$a:v 1};mt-x+y{$a:v 1};mt-x<y{$a:v 1};mt 1{$a:v 1};mt 1.5{$a:v 1};mt true{$a:v 1};mt x as T{$a:v 1};mt fn(){}{$a:v 1};mt sc h(){$a:v 1};mt !sc h(){$a:v 1};mt -fn{$a:v 1};mt !T as i64{$a:v 1};mt-T as i64{$a:v 1};mt x+T as i64{$a:v 1};mt x||T as i64{$a:v 1}};<1};\n"
   },
   {
-   "id": "3238664bde83",
+   "id": "6db650206089",
    "src": "extra/x88.tk~del",
-   "text": "m=a;f=g(x:i64):i64{sc{mt -x{$a:v 1};mt ~x{$a:v 1};mt !x{$a:v 1};mt-x{$a:v 1};mt~x{$a:v 1};mt!x{$a:v 1};mt!-x{$a:v 1};mt-!x{$a:v 1};mt ~-x{$a:v 1};mt fn{$a:v 1};mt fn as i64{$a:v 1};mt T as i64{$a:v 1};mt T!$e{$a:v 1};mt$t as i64{$a:v 1};mt $t!$e{$a:v 1};mt&x{$a:v 1};mt &x as i64{$a:v 1};mt\"s\"{$a:v 1};mt(x){$a:v 1};mt@(1){$a:v 1};mt$p{a:1}{$a:v 1};mt x.y{$a:v 1};mt x.0{$a:v 1};mt h(1){$a:v 1};mt$t.y{$a:v 1};mt$t(1){$a:v 1};mt&x.y{$a:v 1};mt x+-y{$a:v 1};mt x<-y{$a:v 1};mt x||-y{$a:v 1};mt x<y||a<-y{$a:v 1};mt x+y<-y{$a:v 1};mt-x+y{$a:v 1};mt-x<y{$a:v 1};mt 1{$a:v 1};mt 1.5{$a:v 1};mt true{$a:v 1};mt x as T{$a:v 1};mt fn(){}{$a:v 1};mt spawn x{$a:v 1};mt !spawn x{$a:v 1};mt -fn{$a:v 1};mt !T as i64{$a:v 1};mt-T as i64{$a:v 1};mt x+T as i64{$a:v 1};mt x||T as i64{$:v 1}};<1};\n"
+   "text": "m=a;f=g(x:i64):i64{sc{mt -x{$a:v 1};mt ~x{$a:v 1};mt !x{$a:v 1};mt-x{$a:v 1};mt~x{$a:v 1};mt!x{$a:v 1};mt!-x{$a:v 1};mt-!x{$a:v 1};mt ~-x{$a:v 1};mt fn{$a:v 1};mt fn as i64{$a:v 1};mt T as i64{$a:v 1};mt T!$e{$a:v 1};mt$t as i64{$a:v 1};mt $t!$e{$a:v 1};mt&x{$a:v 1};mt &x as i64{$a:v 1};mt\"s\"{$a:v 1};mt(x){$a:v 1};mt@(1){$a:v 1};mt$p{a:1}{$a:v 1};mt x.y{$a:v 1};mt x.0{$a:v 1};mt h(1){$a:v 1};mt$t.y{$a:v 1};mt$t(1){$a:v 1};mt&x.y{$a:v 1};mt x+-y{$a:v 1};mtx<-y{$a:v 1};mt x||-y{$a:v 1};mt x<y||a<-y{$a:v 1};mt x+y<-y{$a:v 1};mt-x+y{$a:v 1};mt-x<y{$a:v 1};mt 1{$a:v 1};mt 1.5{$a:v 1};mt true{$a:v 1};mt x as T{$a:v 1};mt fn(){}{$a:v 1};mt sc h(){$a:v 1};mt !sc h(){$a:v 1};mt -fn{$a:v 1};mt !T as i64{$a:v 1};mt-T as i64{$a:v 1};mt x+T as i64{$a:v 1};mt x||T as i64{$a:v 1}};<1};\n"
   },
   {
-   "id": "9fc5ffccb521",
+   "id": "6da59774a632",
    "src": "extra/x88.tk~ins",
-   "text": "m=a;f=g(x:i64):i64{sc{mt -x{$a:v 1};mt ~x{$a:v 1};mt !x{$a:v 1};mt-x{$a:v 1};mt~x{$a:v 1};mt!x{$a:v 1};mt!-x{$a:v 1};mt-!x{$a:v 1};mt ~-x{$a:v 1};mt fn{$a:v 1};mt fn as i64{$a:v 1};mt T as i64{$a:v 1};mt T!$e{$a:v 1};mt$t as i64{$a:v 1};mt $t!$e{$a:v 1};mt&x{$a:v 1};mt &x as i64{$a:v 1};mt\"s\"{$a:v 1};mt(x){$a:v 1};mt@(1){$a:v 1};mt$p{a:1}{$a:v 1};mt x.y{$a:v 1};mt x.0{$a:v 1};mt h(1){$a:v 1};mt$t.y{$a:v 1};mt$t(1){$a:v 1};mt&x.y{$a:v 1};mt x+-<y{$a:v 1};mt x<-y{$a:v 1};mt x||-y{$a:v 1};mt x<y||a<-y{$a:v 1};mt x+y<-y{$a:v 1};mt-x+y{$a:v 1};mt-x<y{$a:v 1};mt 1{$a:v 1};mt 1.5{$a:v 1};mt true{$a:v 1};mt x as T{$a:v 1};mt fn(){}{$a:v 1};mt spawn x{$a:v 1};mt !spawn x{$a:v 1};mt -fn{$a:v 1};mt !T as i64{$a:v 1};mt-T as i64{$a:v 1};mt x+T as i64{$a:v 1};mt x||T as i64{$a:v 1}};<1};\n"
+   "text": "m=a;f=g(x:i64):i64{sc{mt -x{$a:v 1};mt ~x{$a:v 1};mt !x{$a:v 1};mt-x{$a:v 1};mt~x{$a:v 1};mt!x{$a:v 1};mt!-x{$a:v 1};mt-!x{$a:v 1};mt ~-x{$a:v 1};mt fn{$a:v 1};mt fn as i64{$a:v 1};mt T as i64{$a:v 1};mt T!$e{$a:v 1};mt$t as i64{$a:v 1};mt $t!$e{$a:v 1};mt&x{$a:v 1};mt &x as i64{$a:v 1};mt\"s\"{$a:v 1};mt(x){$a:v 1};mt@(1){$a:v 1};mt$p{a:1}{$a:v 1};mt x.y{$a:v 1};mt x.0{$a:v 1};mt h(1){$a:v 1};mt$t.y{$a:v |1};mt$t(1){$a:v 1};mt&x.y{$a:v 1};mt x+-y{$a:v 1};mt x<-y{$a:v 1};mt x||-y{$a:v 1};mt x<y||a<-y{$a:v 1};mt x+y<-y{$a:v 1};mt-x+y{$a:v 1};mt-x<y{$a:v 1};mt 1{$a:v 1};mt 1.5{$a:v 1};mt true{$a:v 1};mt x as T{$a:v 1};mt fn(){}{$a:v 1};mt sc h(){$a:v 1};mt !sc h(){$a:v 1};mt -fn{$a:v 1};mt !T as i64{$a:v 1};mt-T as i64{$a:v 1};mt x+T as i64{$a:v 1};mt x||T as i64{$a:v 1}};<1};\n"
   },
   {
-   "id": "0cf92971e539",
+   "id": "0bd2e33e1eaa",
    "src": "extra/x88.tk~ws",
-   "text": "m=a;f=g(x:i64):i64{sc{mt -x{$a:v 1};mt ~x{$a:v 1};mt !x{$a:v 1};mt-x{$a:v 1};mt~x{$a:v 1};mt!x{$a:v 1};mt!-x{$a:v 1};mt-!x{$a:v 1};mt ~-x{$a:v 1};mt fn{$a:v 1};mt fn as i64{$a:v1};mt T as i64{$a:v 1};mt T!$e{$a:v 1};mt$t as i64{$a:v 1};mt $t!$e{$a:v 1};mt&x{$a:v 1};mt &x as i64{$a:v 1};mt\"s\"{$a:v 1};mt(x){$a:v 1};mt@(1){$a:v 1};mt$p{a:1}{$a:v 1};mt x.y{$a:v 1};mt x.0{$a:v 1};mt h(1){$a:v 1};mt$t.y{$a:v 1};mt$t(1){$a:v 1};mt&x.y{$a:v 1};mt x+-y{$a:v 1};mt x<-y{$a:v 1};mt x||-y{$a:v 1};mt x<y||a<-y{$a:v 1};mt x+y<-y{$a:v 1};mt-x+y{$a:v 1};mt-x<y{$a:v 1};mt 1{$a:v 1};mt 1.5{$a:v 1};mt true{$a:v 1};mt x as T{$a:v 1};mt fn(){}{$a:v 1};mt spawn x{$a:v 1};mt !spawn x{$a:v 1};mt -fn{$a:v 1};mt !T as i64{$a:v 1};mt-T as i64{$a:v 1};mt x+T as i64{$a:v 1};mt x||T as i64{$a:v 1}};<1};\n"
+   "text": "m=a;f=g(x:i64):i64{sc{mt -x{$a:v 1};mt ~x{$a:v 1};mt !x{$a:v 1};mt-x{$a:v 1};mt~x{$a:v 1};mt!x{$a:v 1};mt!-x{$a:v 1};mt-!x{$a:v 1};mt ~-x{$a:v 1};mt fn{$a:v 1};mt fn as i64{$a:v 1};mt T as i64{$a:v 1};mt T!$e{$a:v 1};mt$t as i64{$a:v 1};mt $t!$e{$a:v 1};mt&x{$a:v 1};mt &x as i64{$a:v 1};mt\"s\"{$a:v 1};mt(x){$a:v 1};mt@(1){$a:v 1};mt$p{a:1}{$a:v 1};mt x.y{$a:v 1};mt x.0{$a:v 1};mt h(1){$a:v 1};mt$t.y{$a:v 1};mt$t(1){$a:v 1};mt&x.y{$a:v 1};mt x+-y{$a:v 1};mt x<-y{$a:v 1};mt x||-y{$a:v 1};mt x<y||a<-y{$a:v 1};mt x+y<-y{$a:v 1};mt-x+y{$a:v 1};mt-x<y{$a:v1};mt 1{$a:v 1};mt 1.5{$a:v 1};mt true{$a:v 1};mt x as T{$a:v 1};mt fn(){}{$a:v 1};mt sc h(){$a:v 1};mt !sc h(){$a:v 1};mt -fn{$a:v 1};mt !T as i64{$a:v 1};mt-T as i64{$a:v 1};mt x+T as i64{$a:v 1};mt x||T as i64{$a:v 1}};<1};\n"
   },
   {
    "id": "8387b53d3798",
@@ -12629,24 +12869,24 @@
    "text": "m=a;f=g(x:i64):i64{a=x as i64;a=x as$t;a=x as@(i64);a=x as*i64;a=x as(i64):i64;a=x as @i64;a=x as i64!$e;a=x!$e;a=x !$e;a=\"s\"as str;a=\"s\" as str;a=(x)as i64;a=h()as i64;a=h() as i64;a=h()!$e;a=$p{a:1}asi64;a=@(1)as i64;a=fn(){}as i64;a=T as i64;a=$t as i64;a=&x as i64;a=x.y as i64;a=x.0 as i64;a=x.y(1)as i64;a=x.0(1);a=x.y.z;a=x.0 .1;a=x.0. 1;a=x .0;a=x. 0;a=x.y.0;a=h(1).y(2).z;a=h(1;2)(3);a=\"s\".len();a=\"s\".y;a=(x).y;a=(x).0;a=@(1).y;a=$t.y;a=&x.y;a=T.y;a=T.y();a=fn as i64;a=fn!$e;a=1 as i64;a=1.5 as f64;a=true as bool;a=0x1F;a=0b101;a=0X1f;a=0B1;a=@();a=@(1;2;);a=@(1;2);a=@(1:2;3:4;);a=@(1:2);a=@( 1 );a=T{a:1;B:2;};a=T{};a=T{ a:1 };a=$p{a:1;$b:2;C:3;};a=$p{};a=fn(x:i64):i64{<x};a=fn(){};a=fn(x:i64;y:str){<x};a=fn():i64!$e{<1};a=-1;a=!true;<1};\n"
   },
   {
-   "id": "1184815c48a3",
+   "id": "4fc29a0763cb",
    "src": "extra/x90.tk",
-   "text": "m=a;f=g(x:i64):i64{let(*c*)a=1;if(a){<1}el(*c*)if(a){<2};lp(let(*c*)i=0;i<3;i=i+1){};{arena(*c*)a=1};rt(*c*)x;a=if(a){1}el(*c*)if(a){2}el{3};a=mt(*c*)x{$a:v(*c*)1};a=x(*c*)as i64;a=x as(*c*)i64;a=x.0(*c*).1;a=x.0.(*c*)1;sc{a=spawn(*c*)x};<x};\n"
+   "text": "m=a;f=g(x:i64):i64{let(*c*)a=1;if(a){<1}el(*c*)if(a){<2};lp(let(*c*)i=0;i<3;i=i+1){};{arena(*c*)a=1};rt(*c*)x;a=if(a){1}el(*c*)if(a){2}el{3};a=mt(*c*)x{$a:v(*c*)1};a=x(*c*)as i64;a=x as(*c*)i64;a=x.0(*c*).1;a=x.0.(*c*)1;sc(*c*){a=sc(*c*)x()};<x};\n"
   },
   {
-   "id": "f22bc6529295",
+   "id": "c7e46c6e6977",
    "src": "extra/x90.tk~del",
-   "text": "m=a;f=g(x:i64):i64{let(*c*)a=1;if(a){<1}el(*c*)if(a){<2};lp(let(*c*)i=0;i<3;i=i+1){};{arena(*c*)a=1};rt(*c*)x;a=if(a){1}el(*c*)if(a){2}el{3};a=mt(*c*)x{$a:v(*c*)1};a=x(*c*)as i64;=x as(*c*)i64;a=x.0(*c*).1;a=x.0.(*c*)1;sc{a=spawn(*c*)x};<x};\n"
+   "text": "m=a;f=g(x:i64):i64{let(*c*)a=1;if(a){<1}el(*c*)if(a){<2};lp(let(*c*)i=0;i<3;i=i+1){};{arena(*c*)a=1};rt(*c*)x;a=if(a){1}el(*c*)if(a){2}el{3};a=mt(*c*)x{$a:v(*c*)1};a=x(*c*)as i64;a=x as(*c*)i64;a=x.0(*c*).1;=x.0.(*c*)1;sc(*c*){a=sc(*c*)x()};<x};\n"
   },
   {
-   "id": "b5d2b1db592c",
+   "id": "487e27fffd58",
    "src": "extra/x90.tk~ins",
-   "text": "m=a;f=g(x:i64):i64{let(*c*)a=1;if(a){<1}el(*c*)if(a){<2};lp(let(*c*)i=0;i<3;i=i+1){};{arena(*c*)a=1};rt(*c*)x;a=if(a){1}el(*c*)if(a){2}el{3};a>=mt(*c*)x{$a:v(*c*)1};a=x(*c*)as i64;a=x as(*c*)i64;a=x.0(*c*).1;a=x.0.(*c*)1;sc{a=spawn(*c*)x};<x};\n"
+   "text": "m=a;f=g(x:i64):i64{let(*c*)a=1;if(a){<1}el(*c*)if(a){<2};lp(let(*c*)i=0;i<3;\"i=i+1){};{arena(*c*)a=1};rt(*c*)x;a=if(a){1}el(*c*)if(a){2}el{3};a=mt(*c*)x{$a:v(*c*)1};a=x(*c*)as i64;a=x as(*c*)i64;a=x.0(*c*).1;a=x.0.(*c*)1;sc(*c*){a=sc(*c*)x()};<x};\n"
   },
   {
-   "id": "6b1a2c72df14",
+   "id": "3e38bcfe2058",
    "src": "extra/x90.tk~ws",
-   "text": "m=a;f=g(x:i64):i64{let(*c*)a=1;if(a){<1}el(*c*)if(a){<2};lp(let(*c*)i=0;i<3;i=i+1){};{arena(*c*)a=1};rt(*c*)x;a=if(a){1}el(*c*)if(a){2}el{3};a=mt(*c*)x{$a:v(*c*)1};a=x(*c*)as i64;a=x as(*c*)i64;a=x.0(*c*).1;a=x.0.(*c*)1;sc{a=spawn(*c*)x};<x};"
+   "text": "m=a;f=g(x:i64):i64{let(*c*)a=1;if(a){<1}el(*c*)if(a){<2};lp(let(*c*)i=0;i<3;i=i+1){};{arena(*c*)a=1};rt(*c*)x;a=if(a){1}el(*c*)if(a){2}el{3};a=mt(*c*)x{$a:v(*c*)1};a=x(*c*)as i64;a=xas(*c*)i64;a=x.0(*c*).1;a=x.0.(*c*)1;sc(*c*){a=sc(*c*)x()};<x};\n"
   },
   {
    "id": "3b934a66d669",
@@ -12689,24 +12929,24 @@
    "text": "m=a;f=g():i64!$e{a=if(b){1}el if(c){2}el{3};a=mt x{$a:v<1;B:w< 2;c:y<;$d:z -1};a=h(if(b){1}el{2};mtx{$a:v 1});{arena<1;x=2};{arena-x;y=1};{arena x};if(a){}{arena};if(a){};{arena};lp(a){}<1};\n"
   },
   {
-   "id": "71584121e77c",
+   "id": "10e6badfe97c",
    "src": "extra/x93.tk",
-   "text": "m=a;f=g0():i64{br};f=g1():i64{sc{}};f=g2():i64{a=1};f=g3():i64{let a=1};f=g4():i64{<};f=g5():i64{rt};f=g6():i64{x};f=g7():i64{mt x{$a:v 1}};f=g8():i64{if(a){}};f=g9():i64{lp(a){}};f=g10():i64{{arena}};f=g11():i64{rt 1};f=g12():i64{<1};f=g13():i64{rt-1};f=g14():i64{x.y};f=g15():i64{h()};\n"
+   "text": "m=a;f=g0():i64{br};f=g1():i64{sc{}};f=g2():i64{a=1};f=g3():i64{let a=1};f=g4():i64{<};f=g5():i64{rt};f=g6():i64{x};f=g7():i64{mt x{$a:v 1}};f=g8():i64{if(a){}};f=g9():i64{lp(a){}};f=g10():i64{{arena}};f=g11():i64{rt 1};f=g12():i64{<1};f=g13():i64{rt-1};f=g14():i64{x.y};f=g15():i64{h()};f=g16():i64{sc h()};f=g17():i64{let k:sc():i64=x};\n"
   },
   {
-   "id": "f6e920112da3",
+   "id": "154ca27dede8",
    "src": "extra/x93.tk~del",
-   "text": "m=a;f=g0():i64{br};f=g1():i64{sc{}};f=g2():i64{a=1};f=g3():i64{let a=1};f=g4():i64{<};f=g5():i64{rt};f=g6():i64{x};f=g7():i64{mt x{$a:v 1}};f=g8():i64{if(a){}};f=g9():i64{lp(a){}};f=g10():i64{{arena}};f=g1():i64{rt 1};f=g12():i64{<1};f=g13():i64{rt-1};f=g14():i64{x.y};f=g15():i64{h()};\n"
+   "text": "m=a;f=g0():i64{br};f=g1():i64{sc}};f=g2():i64{a=1};f=g3():i64{let a=1};f=g4():i64{<};f=g5():i64{rt};f=g6():i64{x};f=g7():i64{mt x{$a:v 1}};f=g8():i64{if(a){}};f=g9():i64{lp(a){}};f=g10():i64{{arena}};f=g11():i64{rt 1};f=g12():i64{<1};f=g13():i64{rt-1};f=g14():i64{x.y};f=g15():i64{h()};f=g16():i64{sc h()};f=g17():i64{let k:sc():i64=x};\n"
   },
   {
-   "id": "b6c1a359b0a8",
+   "id": "33f1a57484f3",
    "src": "extra/x93.tk~ins",
-   "text": "m=a;f=g0():i64{br};f=g1():i64{sc{}};f=g2():i64{a=1};f=g3():i64{let a=1};f=g4():i64{<};f=g5():i64{rt};f=g6():i64{x};f=g7():i64{mt x{$a:v 1}};f=g8():i64{if(a){}};f=g9():i64{lp(a){}};f=g10()$:i64{{arena}};f=g11():i64{rt 1};f=g12():i64{<1};f=g13():i64{rt-1};f=g14():i64{x.y};f=g15():i64{h()};\n"
+   "text": "m=a;f=g0():i64{br};f=g1():i64{sc{}};f=g2():i64{a=1};f=g3():i64{let a=1};f=g4():i64{<};f=g5():i64{rt};f=g6():i64{x};f=g7():i64{mt x{$a:v 1}};f=g8():i64{if(a){}};f=g9():i64{lp(a){}};f=g10():i64{{arena}};f=g11():i64{rt 1};f=g12():iel64{<1};f=g13():i64{rt-1};f=g14():i64{x.y};f=g15():i64{h()};f=g16():i64{sc h()};f=g17():i64{let k:sc():i64=x};\n"
   },
   {
-   "id": "cb97e798de00",
+   "id": "feff1623d761",
    "src": "extra/x93.tk~ws",
-   "text": "m=a;f=g0():i64{br};f=g1():i64{sc{}};f=g2():i64{a=1};f=g3():i64{let a=1};f=g4():i64{<};f=g5():i64{rt};f=g6():i64{x};f=g7():i64{mt x{$a:v 1}};f=g8():i64{if(a){}};f=g9():i64{lp(a){}};f=g10():i64{{arena}};f=g11():i64{rt 1};f=g12():i64{<1};f=g13():i64{rt-1};f=g14():i64{x.y};f=g15():i64{h()};"
+   "text": "m=a;f=g0():i64{br};f=g1():i64{sc{}};f=g2():i64{a=1};f=g3():i64{let a=1};f=g4():i64{<};f=g5():i64{rt};f=g6():i64{x};f=g7():i64{mt x{$a:v 1}};f=g8():i64{if(a){}};f=g9():i64{lp(a){}};f=g10():i64{{arena}};f=g11():i64{rt1};f=g12():i64{<1};f=g13():i64{rt-1};f=g14():i64{x.y};f=g15():i64{h()};f=g16():i64{sc h()};f=g17():i64{let k:sc():i64=x};\n"
   },
   {
    "id": "1c32b462e816",
@@ -12747,6 +12987,26 @@
    "id": "32b08d083c95",
    "src": "extra/x95.tk~ws",
    "text": "m=a;t=$p{fn:i64;q:$p};f=g(x:$p):i64{let a=x.fn;let b=x.fn(1);let c=x.0.fn;let d=h().fn;let e=x . (*c*)fn.fn.0;let k=$p{fn:1}.fn;let n=x.fn as i64;if(x.fn){rt x.fn!$e};lp(x.fn<3){br};let o=@(&x.fn;-x.fn;!x.fn;x.fn&&1);rt mt x.fn{$a:v1}};\n"
+  },
+  {
+   "id": "649d21e25114",
+   "src": "extra/x96.tk",
+   "text": "m=a;f=g(n:i64):i64{let spawn=mut.n;sc{let h:sc():i64=sc w(spawn);let hs=mut.@(sc():i64);let m=@($str:sc():$p!$e);let e=@($str:@(sc():@i64));hs=hs.append(sc fn():i64{<spawn+1}());sc m.f(1);spawn=h()+hs.get(0)()};<spawn};\n"
+  },
+  {
+   "id": "52e2fab019c1",
+   "src": "extra/x96.tk~del",
+   "text": "m=a;f=g(n:i64):i64{let spawn=mut.n;sc{let h:sc():i64=sc w(spawn);let hs=mut.@(sc():i64);let m=@($str:sc():p!$e);let e=@($str:@(sc():@i64));hs=hs.append(sc fn():i64{<spawn+1}());sc m.f(1);spawn=h()+hs.get(0)()};<spawn};\n"
+  },
+  {
+   "id": "608e5f1a401d",
+   "src": "extra/x96.tk~ins",
+   "text": "m=a;f=g(n:i64):i64{let spawn=mut.n;sc{let h:sc():i64=sc w(spawn);let hs=mut.@(sc():i64);let m=@($str:sc():$p!$e);let e=@($str:@(sc():@i64));hs&=hs.append(sc fn():i64{<spawn+1}());sc m.f(1);spawn=h()+hs.get(0)()};<spawn};\n"
+  },
+  {
+   "id": "01754ec7e68c",
+   "src": "extra/x96.tk~ws",
+   "text": "m=a;f=g(n:i64):i64{let spawn=mut.n;sc{let h:sc():i64=sc w(spawn);let hs=mut.@(sc():i64);let m=@($str:sc():$p!$e);lete=@($str:@(sc():@i64));hs=hs.append(sc fn():i64{<spawn+1}());sc m.f(1);spawn=h()+hs.get(0)()};<spawn};\n"
   }
  ]
 }

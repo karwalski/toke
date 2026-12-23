@@ -143,7 +143,7 @@ The consortium stewards the following technical assets, all of which exist today
 
 ### 5.1 Language Specification
 
-The toke specification (currently v0.4) is a comprehensive document covering character set, lexical rules, formal EBNF grammar (53 productions), type system, error model, memory model, module structure, standard library interface, compiler requirements, structured diagnostics specification, tooling protocol, conformance criteria, and security requirements.
+The toke specification (currently v0.4) is a comprehensive document covering character set, lexical rules, formal EBNF grammar (56 productions), type system, error model, memory model, module structure, standard library interface, compiler requirements, structured diagnostics specification, tooling protocol, conformance criteria, and security requirements.
 
 **Path to 1.0:** Resolve all deferred items. Achieve conformance suite passage by two independent implementations. Complete ecosystem proof. Estimated timeline: 12--18 months after consortium formation, subject to Gate 2 completion.
 
