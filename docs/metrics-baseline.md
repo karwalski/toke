@@ -56,8 +56,8 @@ sheet, `--probe` to re-derive the character set against the built compiler).
 | `grammar_productions` | **56** | `grep -cE '^[A-Za-z][A-Za-z0-9_]*[[:space:]]*=' docs/spec/grammar.ebnf` |
 | `stdlib_modules` | **67** | `ls stdlib/*.tki \| wc -l` |
 | `conformance_cases_yaml` | **448** | `find test -name '*.yaml' \| wc -l` (grammar 108, diagnostics 264, lexical 37) |
-| `conformance_cases_shell` | **718** | `ls test/conform/*.sh \| wc -l` |
-| `conformance_cases_total` | **1,166** | the two rows above; `make conform` runs both |
+| `conformance_cases_shell` | **720** | `ls test/conform/*.sh \| wc -l` |
+| `conformance_cases_total` | **1,168** | the two rows above; `make conform` runs both |
 | `diagnostic_codes_documented` | **99** | `grep -cE '^### [EW][0-9]{4}' docs/reference/errors.md` |
 | `diagnostic_codes_in_src` | **99** | `python3 scripts/check_error_codes.py --list` — codes `src/` defines or emits; the gate fails on any divergence from the documented set |
 | `corpus_records_v04_frozen` | **23,382** | `jq .total ../toke-corpus/regen/freeze/freeze_129_summary.json` — freeze `129-freeze-2026-08-19`, reopened by Epic 131 |
@@ -67,8 +67,8 @@ sheet, `--probe` to re-derive the character set against the built compiler).
 | `patterns_provisional` | **46** | `jq '[.entries[] \| select(.verdict.status == "provisional")] \| length' patterns/catalogue.json` |
 | `patterns_blocked` | **1** | `jq '[.entries[] \| select(.verdict.status == "blocked")] \| length' patterns/catalogue.json` |
 | `patterns_hot_path` | **9** | `jq '[.entries[] \| select(.verdict.hot_path != null)] \| length' patterns/catalogue.json` — entries that carry a distinct hot-path form |
-| `epics` | **139** | `grep -oE '^#{2,3} Epic [0-9]+' docs/progress.md \| awk '{print $3}' \| sort -u \| wc -l` — *live, not gated: re-derive before citing* |
-| `stories` | **3,522** | `grep -oE '^\| [0-9]+\.[0-9]+[a-z0-9.]* \|' docs/progress.md \| sort -u \| wc -l` — *live, not gated: moves with every tracker commit, re-derive before citing* |
+| `epics` | **138** | `grep -oE '^#{2,3} Epic [0-9]+' docs/progress.md \| awk '{print $3}' \| sort -u \| wc -l` — *live, not gated: re-derive before citing* |
+| `stories` | **3,326** | `grep -oE '^\| [0-9]+\.[0-9]+[a-z0-9.]* \|' docs/progress.md \| sort -u \| wc -l` — *live, not gated: moves with every tracker commit, re-derive before citing* |
 
 <!-- PROJECT-FACTS END -->
 
