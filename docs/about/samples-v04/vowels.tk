@@ -3,8 +3,8 @@ i=io:std.io;
 f=count(t:str):i64{
   let n=mut.0;
   lp(let i=0;i<t.len();i=i+1){
-    let c=t.slice(i;i+1);
-    if(c=="a"||c=="e"||c=="i"||c=="o"||c=="u"){n=n+1;}
+    let c=t.charat(i);
+    if(c==97||c==101||c==105||c==111||c==117){n=n+1;}
   }
   <n;
 };

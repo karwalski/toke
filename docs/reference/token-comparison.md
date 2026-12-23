@@ -18,7 +18,7 @@ order: 20
 > 2. **The honest same-tokenizer answer is the opposite sign.** Under cl100k_base on both
 >    sides, toke costs **more** tokens than Python: **1.34x [1.22, 1.48]** over the 60
 >    Gate-1 tasks (4,787 vs 3,565; N = 60, 2026-09-19,
->    `toke-eval/docs/gate1-60-v04.md`) and 1.30x over the four execution-verified v0.4
+>    `toke-eval/docs/gate1-60-v04.md`) and 1.28x over the four execution-verified v0.4
 >    sample pairs (N = 4, `docs/about/samples-v04.md`).
 >
 > The per-example counts below are kept as the historical v0.3 record, with every column
