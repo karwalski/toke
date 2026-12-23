@@ -125,7 +125,7 @@ for opt in -O0 -O2; do
     fi
     out="$(./p_bin 2>&1)"
     while IFS= read -r want; do
-        if printf '%s\n' "${out}" | grep -qxF "${want}"; then
+        if grep -qxF "${want}" <<<"${out}"; then
             echo "  PASS: ${opt} ${want}"
             PASS=$((PASS + 1))
         else

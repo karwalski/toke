@@ -182,7 +182,7 @@ loud_case() {
     printf '%s\n' "${src}" > "loud.tk"
     local out rc=0
     out="$("${TKC}" --allow-all -O0 --out "loud_bin" "loud.tk" 2>&1)" || rc=$?
-    if [ "${rc}" -ne 0 ] && printf '%s' "${out}" | grep -qE 'E4027|E4032'; then
+    if [ "${rc}" -ne 0 ] && grep -qE 'E4027|E4032' <<<"${out}"; then
         echo "  PASS: ${name}"
         PASS=$((PASS + 1))
     else

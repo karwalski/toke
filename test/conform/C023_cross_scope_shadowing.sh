@@ -95,8 +95,8 @@ warns() {
     printf '%s\n' "${src}" > "w.tk"
     local out
     out="$("${TKC}" --check "w.tk" 2>&1)"
-    if printf '%s' "${out}" | grep -q "\"error_code\":\"${code}\"" &&
-       printf '%s' "${out}" | grep "\"error_code\":\"${code}\"" | grep -q "\"line\":${line},"; then
+    if grep -q "\"error_code\":\"${code}\"" <<<"${out}" &&
+       printf '%s' "${out}" | grep "\"error_code\":\"${code}\"" | grep "\"line\":${line}," >/dev/null; then
         echo "  PASS: ${name} — ${code} at line ${line}"
         PASS=$((PASS + 1))
     else
@@ -112,7 +112,7 @@ silent() {
     printf '%s\n' "${src}" > "s.tk"
     local out
     out="$("${TKC}" --check "s.tk" 2>&1)"
-    if printf '%s' "${out}" | grep -q "\"error_code\":\"${code}\""; then
+    if grep -q "\"error_code\":\"${code}\"" <<<"${out}"; then
         echo "  FAIL: ${name}: ${code} fired and must not have"
         printf '%s\n' "${out}" | sed 's/^/      /' | head -3
         FAIL=$((FAIL + 1))

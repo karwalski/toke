@@ -64,7 +64,7 @@ f=main():i64{
 };
 TOKE
     out="$("${TKC}" --check "${WORK}/p.tk" 2>&1)"
-    if printf '%s' "${out}" | grep -q '"error_code":"E4027"'; then
+    if grep -q '"error_code":"E4027"' <<<"${out}"; then
         pass "json.pretty from toke: E4027 at --check (not exported)"
     else
         fail "json.pretty from toke: expected E4027, got: $(printf '%s' "${out}" | head -c 200)"

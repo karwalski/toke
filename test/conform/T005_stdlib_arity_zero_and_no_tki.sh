@@ -82,7 +82,7 @@ check_case() {
         FAIL=$((FAIL + 1))
         return
     fi
-    if [ -n "${pattern}" ] && ! printf '%s' "${out}" | grep -q "${pattern}"; then
+    if [ -n "${pattern}" ] && ! grep -q "${pattern}" <<<"${out}"; then
         echo "  FAIL: ${name}: diagnostics did not match [${pattern}]"
         echo "${out}" | sed 's/^/      /' | head -5
         FAIL=$((FAIL + 1))

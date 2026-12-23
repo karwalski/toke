@@ -66,7 +66,7 @@ EOF
 # ── the field is judged as the type it now has ──────────────────────────
 printf 'm=n1;i=io:std.io;i=vs:std.vecstore;\nf=main():i64{let e=$vecentry{id:"a";embedding:@(1.5);payload:"p";createdat:0};let x:str=e.embedding;<0};\n' > n1.tk
 out="$("${TKC}" --check n1.tk 2>&1)"; rc=$?
-if [ "${rc}" -eq 1 ] && printf '%s' "${out}" | grep -q '"error_code":"E4031".*"expected":"str","got":"@(f64)"'; then
+if [ "${rc}" -eq 1 ] && grep -q '"error_code":"E4031".*"expected":"str","got":"@(f64)"' <<<"${out}"; then
     pass 'let x:str= a vecentry embedding is E4031 (expected str, got @(f64))'
 else fail "n1: want exit 1 and E4031 str vs @(f64), got exit ${rc}: ${out}"; fi
 

@@ -167,7 +167,7 @@ for c in "arith:plain arithmetic" \
     # Capture first: `grep -q` closes the pipe on its first match, and under
     # `pipefail` the upstream's SIGPIPE would fail the whole pipeline.
     got="$(codes_for "${f}.tk")"
-    if echo "${got}" | grep -qx 'E4071'; then
+    if grep -qx 'E4071' <<<"${got}"; then
         echo "  PASS: ${what} in tail position is E4071"
         PASS=$((PASS + 1))
     else
@@ -238,7 +238,7 @@ f=say():void{ io.println("hi") };
 TKEOF
 
 vt="$(codes_for voidtail.tk)"
-if ! echo "${vt}" | grep -qx 'E4071'; then
+if ! grep -qx 'E4071' <<<"${vt}"; then
     echo "  PASS: a void tail call is not E4071"
     PASS=$((PASS + 1))
 else

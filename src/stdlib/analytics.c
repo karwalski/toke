@@ -216,6 +216,7 @@ AnomalyResult analytics_anomalies(TkDataframe *df, const char *col,
     AnomalyResult result;
     result.outlier_indices = NULL;
     result.noutliers       = 0;
+    result.oom             = 0;
 
     if (!df || !col) {
         return result;
@@ -250,6 +251,7 @@ AnomalyResult analytics_anomalies(TkDataframe *df, const char *col,
 
     result.outlier_indices = (uint64_t *)malloc(count * sizeof(uint64_t));
     if (!result.outlier_indices) {
+        result.oom = 1;
         return result;
     }
 

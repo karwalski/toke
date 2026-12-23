@@ -83,7 +83,7 @@ refuses() {
     cout="$("${TKC}" --check "r.tk" 2>&1)" || crc=$?
     rm -f r_bin
     bout="$("${TKC}" --allow-all --out r_bin "r.tk" 2>&1)" || brc=$?
-    if [ "${crc}" -ne 0 ] && printf '%s' "${cout}" | grep -q "\"error_code\":\"${code}\"" \
+    if [ "${crc}" -ne 0 ] && grep -q "\"error_code\":\"${code}\"" <<<"${cout}" \
        && [ ! -x r_bin ]; then
         echo "  PASS: ${name} — --check reports ${code}, no binary"
         PASS=$((PASS + 1))
@@ -105,7 +105,7 @@ accepts() {
     printf '%s\n' "${src}" > "a.tk"
     local out
     out="$("${TKC}" --check "a.tk" 2>&1)"
-    if printf '%s' "${out}" | grep -qE '"error_code":"(E4036|E4026)"'; then
+    if grep -qE '"error_code":"(E4036|E4026)"' <<<"${out}"; then
         echo "  FAIL: ${name}: receiver dispatch rejected a correct program"
         printf '%s\n' "${out}" | grep -E '"error_code":"(E4036|E4026)"' | sed 's/^/      /' | head -2
         FAIL=$((FAIL + 1))
@@ -287,7 +287,7 @@ f=main():i64{
 # Captured, not piped: `set -o pipefail` is on and tkc exits non-zero when it
 # reports anything, so `tkc | grep -q` would fail on a SUCCESSFUL match.
 t1out="$("${TKC}" --check t1.tk 2>&1)"
-if printf '%s' "${t1out}" | grep -q '"error_code":"E4031"'; then
+if grep -q '"error_code":"E4031"' <<<"${t1out}"; then
     echo "  PASS: typed str receiver: s.get(0) is still E4031"
     PASS=$((PASS + 1))
 else
@@ -306,7 +306,7 @@ f=main():i64{
   <0
 };' > t2.tk
 t2out="$("${TKC}" --check t2.tk 2>&1)"
-if printf '%s' "${t2out}" | grep '"error_code":"E4027"' | grep -q '"line":4,"col":21'; then
+if printf '%s' "${t2out}" | grep '"error_code":"E4027"' | grep '"line":4,"col":21' >/dev/null; then
     echo "  PASS: module member: str.nosuchfn(\"a\") is still E4027 at 4:21"
     PASS=$((PASS + 1))
 else
@@ -323,7 +323,7 @@ f=main():i64{
   <0
 };' > t3.tk
 t3out="$("${TKC}" --check t3.tk 2>&1)"
-if printf '%s' "${t3out}" | grep -q '"error_code":"E4026"'; then
+if grep -q '"error_code":"E4026"' <<<"${t3out}"; then
     echo "  PASS: module member: str.concat/3 is still E4026"
     PASS=$((PASS + 1))
 else

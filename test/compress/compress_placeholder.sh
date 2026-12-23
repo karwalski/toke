@@ -44,7 +44,7 @@ check_placeholder_preserved() {
     local placeholder="$3"
 
     compressed=$(printf '%s' "$input" | "$TKC" --compress 2>/dev/null)
-    if printf '%s' "$compressed" | grep -qF "$placeholder"; then
+    if grep -qF "$placeholder" <<<"$compressed"; then
         echo "PASS [$desc] placeholder preserved in compressed form"
         PASS=$((PASS+1))
     else

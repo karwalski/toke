@@ -129,7 +129,7 @@ f=main():i64{
 TOKE
 if TKC_STDLIB_DIR="${S}" "${TKC}" --out t49s t49s.tk > t49s.log 2>&1; then
     got="$(./t49s --allow-net 2>&1)"; rc=$?
-    if [ "${rc}" -eq 0 ] && printf '%s' "${got}" | grep -a -q '^listen returned [1-9]'; then
+    if [ "${rc}" -eq 0 ] && grep -a -q '^listen returned [1-9]' <<<"${got}"; then
         echo "  PASS: net.listen(\"127.0.0.1:<port>\"): rc 0, ${got}"; PASS=$((PASS + 1))
     else
         echo "  FAIL: net.listen(str): rc=${rc} out='${got}'"; FAIL=$((FAIL + 1))

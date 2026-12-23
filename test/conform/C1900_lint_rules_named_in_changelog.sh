@@ -45,7 +45,7 @@ fi
 
 # 2. this tree
 out="$(python3 -I "$CHK" 2>&1)"; rc=$?
-if [ $rc -eq 0 ] && python3 -I "$CHK" --list | grep -qx 'nested-if-ladder'; then
+if [ $rc -eq 0 ] && python3 -I "$CHK" --list | grep -x 'nested-if-ladder' >/dev/null; then
   ok "tree passes and lists nested-if-ladder"
 else
   bad "tree: rc=$rc"; echo "$out" | tail -5
@@ -64,7 +64,7 @@ if grep -q 'nested-if-ladder' "$WORK/CHANGELOG.md"; then
   bad "control 4 did not apply (nested-if-ladder still in the copy)"
 else
   out="$(python3 -I "$CHK" --changelog "$WORK/CHANGELOG.md" 2>&1)"; rc=$?
-  if [ $rc -eq 1 ] && echo "$out" | grep -q '`nested-if-ladder`: not named in CHANGELOG.md'; then
+  if [ $rc -eq 1 ] && grep -q '`nested-if-ladder`: not named in CHANGELOG.md' <<<"$out"; then
     ok "a rule missing from the changelog fails, by id"
   else
     bad "changelog control: rc=$rc"; echo "$out" | tail -3
@@ -92,7 +92,7 @@ if grep -q '^| `nested-if-ladder` |' "$WORK/ref.md"; then
   bad "control 6 did not apply"
 else
   out="$(python3 -I "$CHK" --reference "$WORK/ref.md" 2>&1)"; rc=$?
-  if [ $rc -eq 1 ] && echo "$out" | grep -q '`nested-if-ladder`: no row'; then
+  if [ $rc -eq 1 ] && grep -q '`nested-if-ladder`: no row' <<<"$out"; then
     ok "a rule missing from the reference table fails, by id"
   else
     bad "reference control: rc=$rc"; echo "$out" | tail -3
@@ -111,7 +111,7 @@ if $G init -q && $G add -A && $G commit -qm old && $G tag vold; then
   printf 'int g(void){ return lint_push(out, "new-rule", "m"); }\n' >>"$R/src/lint.c"
   printf '# Changelog\n\n## Unreleased\n\n## 1.0\n\n`old-rule` `new-rule`\n' >"$R/CHANGELOG.md"
   out="$(python3 -I "$R/scripts/check_lint_rules_named.py" --since vold 2>&1)"; rc=$?
-  if [ $rc -eq 1 ] && echo "$out" | grep -q '`new-rule`: added since vold'; then
+  if [ $rc -eq 1 ] && grep -q '`new-rule`: added since vold' <<<"$out"; then
     ok "--since: an added rule named only in an older section fails"
   else
     bad "--since negative: rc=$rc"; echo "$out" | tail -3

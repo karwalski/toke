@@ -12,7 +12,8 @@
 #
 # Cases, on the frame `ts,v,g / 1,2,a / 2,4,b / 3,9,a` (ts and v numeric,
 # g a string column):
-#   1 describe of a frame with no numeric column  -> no numeric column
+#   1 describe of a frame with no numeric column  -> $ok, zero rows (127.635:
+#     an empty answer is a value; C2597 owns the empty-answer cases)
 #   2 corr, absent column                          -> no such column: zz
 #   3 corr, string column                          -> column is not numeric: g
 #   4 anomalies, absent column                     -> no such column: zz
@@ -23,7 +24,7 @@
 #   9 a success after the failures takes $ok (the slot is cleared): corr 1
 #  10 C375 lists no analytics wrapper as payload-less
 #
-# Negative control: C2588_STDLIB=<a tree at fddf326b>/src/stdlib — case 1
+# Negative control: C2588_STDLIB=<a tree at fddf326b>/src/stdlib — case 2
 # dies "RT005: nil dereference" (every case red).
 #
 # Story: 127.588
@@ -49,7 +50,7 @@ f=main():i64{
   let sd=mt df.fromcsv("g,h
 a,b
 ") {$ok:x x;$err:e df.fromrows(@();@())};
-  io.println(mt an.describe(sd) {$ok:r "ok";$err:e e.msg});
+  io.println(mt an.describe(sd) {$ok:r "ok \(r.len)";$err:e e.msg});
   io.println(mt an.corr(d;"ts";"zz") {$ok:r "ok";$err:e e.msg});
   io.println(mt an.corr(d;"g";"v") {$ok:r "ok";$err:e e.msg});
   io.println(mt an.anomalies(d;"zz";1.0) {$ok:r "ok";$err:e e.msg});
@@ -67,7 +68,7 @@ if ! "${TKC}" --allow-all "${WORK}/p.tk" -o "${WORK}/b" > "${WORK}/build.log" 2>
 fi
 OUT="$( (cd "${WORK}" && ./b) 2>&1)"
 line() { printf '%s\n' "${OUT}" | sed -n "$1p"; }
-expect "1-describe-no-numeric"   "$(line 1)" "analytics.describe: no numeric column"
+expect "1-describe-no-numeric"   "$(line 1)" "ok 0"
 expect "2-corr-absent"           "$(line 2)" "analytics.corr: no such column: zz"
 expect "3-corr-not-numeric"      "$(line 3)" "analytics.corr: column is not numeric: g"
 expect "4-anomalies-absent"      "$(line 4)" "analytics.anomalies: no such column: zz"

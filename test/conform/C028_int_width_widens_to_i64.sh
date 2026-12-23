@@ -95,7 +95,7 @@ reject() {
     printf '%s\n' "${src}" > "chk.tk"
     local out rc=0
     out="$("${TKC}" --check "chk.tk" 2>&1)" || rc=$?
-    if [ "${rc}" -ne 0 ] && printf '%s' "${out}" | grep -q "${code}"; then
+    if [ "${rc}" -ne 0 ] && grep -q "${code}" <<<"${out}"; then
         echo "  PASS: ${name} rejected with ${code}"
         PASS=$((PASS + 1))
     else

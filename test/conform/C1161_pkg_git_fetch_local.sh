@@ -96,7 +96,7 @@ expect "2e-source-pinned" "$(lockval pkg.lock source greet)" "file://${R}/greet.
 [ ! -e "${CACHE}/greet/1.0.0/.git" ] && [ -f "${CACHE}/greet/1.0.0/greet.tk" ] \
     && ok "2f-working-tree-only" || bad "2f-working-tree-only" "$(ls -a "${CACHE}/greet/1.0.0")"
 expect "2g-commit-sidecar" "$(cat "${CACHE}/greet/1.0.0.commit")" "${WANT_C}"
-ls "${CACHE}/greet" | grep -q '^\.tmp' && bad "2h-no-temp-left" || ok "2h-no-temp-left"
+ls "${CACHE}/greet" | grep '^\.tmp' >/dev/null && bad "2h-no-temp-left" || ok "2h-no-temp-left"
 
 # 3. second fetch: verified from the cache, lock byte-identical
 cp pkg.lock lock1

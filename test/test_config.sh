@@ -24,7 +24,7 @@ OUTPUT=$("$TKC" --show-limits 2>&1)
 
 check() {
     local key="$1" expect="$2"
-    if echo "$OUTPUT" | grep -q "$key *= *$expect"; then
+    if grep -q "$key *= *$expect" <<<"$OUTPUT"; then
         echo "  PASS: $key = $expect"
     else
         echo "  FAIL: expected $key = $expect"
@@ -42,7 +42,7 @@ check "arena-block" 131072
 
 # Test 2: CLI flags override config
 OUTPUT2=$("$TKC" --max-funcs=999 --show-limits 2>&1)
-if echo "$OUTPUT2" | grep -q "max-funcs *= *999"; then
+if grep -q "max-funcs *= *999" <<<"$OUTPUT2"; then
     echo "  PASS: CLI --max-funcs=999 overrides config"
 else
     echo "  FAIL: CLI override did not work"
@@ -54,8 +54,8 @@ fi
 cd /tmp
 OUTPUT3=$("$TKC" --show-limits 2>&1)
 # 127.250: the defaults are 1024 function signatures and 1024 struct types.
-if echo "$OUTPUT3" | grep -q "max-funcs *= *1024" \
-   && echo "$OUTPUT3" | grep -q "max-structs *= *1024"; then
+if grep -q "max-funcs *= *1024" <<<"$OUTPUT3" \
+   && grep -q "max-structs *= *1024" <<<"$OUTPUT3"; then
     echo "  PASS: missing tkc.toml uses defaults"
 else
     echo "  FAIL: expected defaults without config"
@@ -65,7 +65,7 @@ fi
 
 # Test 4: --config=PATH works with explicit path
 OUTPUT4=$("$TKC" --config="$TMPDIR/tkc.toml" --show-limits 2>&1)
-if echo "$OUTPUT4" | grep -q "max-funcs *= *256"; then
+if grep -q "max-funcs *= *256" <<<"$OUTPUT4"; then
     echo "  PASS: --config=PATH loads alternate file"
 else
     echo "  FAIL: --config=PATH did not work"
@@ -91,9 +91,9 @@ fs_write = false
 enforce = true
 EOF
 OUTCAP=$("$TKC" --config="$TMPDIR/caps.toml" --show-limits 2>&1)
-if echo "$OUTCAP" | grep -q "cap-grants *= *0x5" \
-   && echo "$OUTCAP" | grep -q "cap-present *= *1" \
-   && echo "$OUTCAP" | grep -q "cap-enforce *= *1"; then
+if grep -q "cap-grants *= *0x5" <<<"$OUTCAP" \
+   && grep -q "cap-present *= *1" <<<"$OUTCAP" \
+   && grep -q "cap-enforce *= *1" <<<"$OUTCAP"; then
     echo "  PASS: [capabilities] parses net+fs_read grant, enforce"
 else
     echo "  FAIL: [capabilities] parse"
@@ -103,8 +103,8 @@ fi
 
 # Test 7: CLI --allow-* unions with (and can stand alone against) config.
 OUTCLI=$("$TKC" --allow-net --allow-run --show-limits 2>&1)
-if echo "$OUTCLI" | grep -q "cap-grants *= *0x14" \
-   && echo "$OUTCLI" | grep -q "cap-present *= *1"; then
+if grep -q "cap-grants *= *0x14" <<<"$OUTCLI" \
+   && grep -q "cap-present *= *1" <<<"$OUTCLI"; then
     echo "  PASS: --allow-net --allow-run => 0x14 (net|process_spawn)"
 else
     echo "  FAIL: CLI --allow-* parse"
@@ -114,7 +114,7 @@ fi
 
 # Test 8: no capability config => nothing baked (pure no-op default).
 OUTNONE=$(cd /tmp && "$TKC" --show-limits 2>&1)
-if echo "$OUTNONE" | grep -q "cap-present *= *0"; then
+if grep -q "cap-present *= *0" <<<"$OUTNONE"; then
     echo "  PASS: no capability config => cap-present = 0"
 else
     echo "  FAIL: expected cap-present = 0 without config"

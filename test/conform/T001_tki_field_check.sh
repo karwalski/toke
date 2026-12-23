@@ -75,7 +75,7 @@ check_case() {
         FAIL=$((FAIL + 1))
         return
     fi
-    if [ -n "${pattern}" ] && ! printf '%s' "${out}" | grep -q "${pattern}"; then
+    if [ -n "${pattern}" ] && ! grep -q "${pattern}" <<<"${out}"; then
         echo "  FAIL: ${name}: diagnostics did not match [${pattern}]"
         echo "${out}" | sed 's/^/      /' | head -5
         FAIL=$((FAIL + 1))
@@ -127,8 +127,8 @@ check_nofix() {
     printf '%s\n' "${src}" > case.tk
     local out rc=0
     out="$("${TKC}" --check --diag-json -I . case.tk 2>&1)" || rc=$?
-    if [ "${rc}" != 1 ] || ! printf '%s' "${out}" | grep -q '"error_code":"E4025"' \
-       || printf '%s' "${out}" | grep -q '"fix":'; then
+    if [ "${rc}" != 1 ] || ! grep -q '"error_code":"E4025"' <<<"${out}" \
+       || grep -q '"fix":' <<<"${out}"; then
         echo "  FAIL: ${name}: want exit 1, E4025 and no fix; got exit ${rc}"
         echo "${out}" | sed 's/^/      /' | head -5
         FAIL=$((FAIL + 1)); return

@@ -111,7 +111,7 @@ else
         bad "a free does not directly follow a join_n that took that conversion"
     fi
     # The one-segment literal and the u64 select keep their value.
-    if grep -A1 '@tk_str_join_n(i64 2, i8\* %t[0-9]*, i8\* %t[0-9]*) ; u64' p.ll | grep -q '127.299'; then
+    if grep -A1 '@tk_str_join_n(i64 2, i8\* %t[0-9]*, i8\* %t[0-9]*) ; u64' p.ll | grep '127.299' >/dev/null; then
         bad "the u64 >= 2^63 helper join frees a part"
     else
         ok "the u64 >= 2^63 select path frees nothing"

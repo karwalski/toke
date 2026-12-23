@@ -15,7 +15,7 @@ COMP="${TMP}/prime_sieve.tkc.md"
 cp "$SRC" "${TMP}/prime_sieve.tk"
 "$TKC" --companion-out "$COMP" "${TMP}/prime_sieve.tk" 2>/dev/null
 OUT=$("$TKC" --verify-companion "$COMP" 2>&1); rc=$?
-if [ $rc -eq 0 ] && echo "$OUT" | grep -q "^MATCH:"; then
+if [ $rc -eq 0 ] && grep -q "^MATCH:" <<<"$OUT"; then
     echo "  PASS (exit=$rc, output: $OUT)"
     PASS=$((PASS+1))
 else
@@ -27,7 +27,7 @@ fi
 echo "==> Test 2: MISMATCH (modify source after generate)"
 echo " " >> "${TMP}/prime_sieve.tk"
 OUT=$("$TKC" --verify-companion "$COMP" 2>&1); rc=$?
-if [ $rc -eq 1 ] && echo "$OUT" | grep -q "^MISMATCH:"; then
+if [ $rc -eq 1 ] && grep -q "^MISMATCH:" <<<"$OUT"; then
     echo "  PASS (exit=$rc, output: $OUT)"
     PASS=$((PASS+1))
 else

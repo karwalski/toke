@@ -318,24 +318,38 @@ static inline void tkc_caps_count(const Node *ast, const char *src,
         tkc_caps_add(sc, at, "built in (timeparts, none)", kb);
     }
 
-    /* 4. register_tki_struct_types: each std import's records */
-    for (int i = 0; i < ni; i++) {
+    /* 4. register_tki_struct_types: each std import's records, then those
+     * of every std module their interfaces declare, transitively (127.636),
+     * in the order codegen registers them.  A module reached only through
+     * another's interface is blamed on the import that reached it. */
+    TkiStdMods *mods = (TkiStdMods *)calloc(1, sizeof *mods);
+    const Node **via = mods ? (const Node **)calloc(TKI_STD_MODS_MAX, sizeof *via) : NULL;
+    for (int i = 0; via && i < ni; i++) {
         const Node *mp = imps[i]->children[1];
         if (mp->kind != NODE_MODULE_PATH || mp->child_count < 1) continue;
         char seg0[128]; tkc_caps_tok(src, mp->children[0], seg0, sizeof seg0);
         if (strcmp(seg0, "std")) continue;
         char mod[128]; tkc_caps_tok(src, mp->children[mp->child_count - 1], mod, sizeof mod);
+        if (tki_std_mods_add(mods, mod)) via[mods->n - 1] = imps[i];
+    }
+    for (int mi = 0; via && mi < mods->n; mi++) {
+        const char *mod = mods->v[mi];
         const char *env_dir = getenv("TKC_STDLIB_DIR");
         const char *base = env_dir ? env_dir : TKC_STDLIB_DIR;
         char path[1100];
         snprintf(path, sizeof path, "%s/../../stdlib/%s.tki", base, mod);
         char *buf = tkc_caps_slurp(path);
         if (!buf) continue;
+        int before = mods->n;
+        tki_std_mods_add_imports(mods, buf);
+        for (int k = before; k < mods->n; k++) via[k] = via[mi];
         char what[160];   /* 127.439: room for "imported from std." + a 127-byte mod */
         snprintf(what, sizeof what, "imported from std.%s", mod);
-        tkc_caps_add(sc, imps[i], what, tkc_caps_std_types(buf, &names));
+        tkc_caps_add(sc, via[mi], what, tkc_caps_std_types(buf, &names));
         free(buf);
     }
+    free(via);
+    free(mods);
     free(imps);
     free(names.v);
 }

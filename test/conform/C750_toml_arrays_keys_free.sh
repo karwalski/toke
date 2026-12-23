@@ -146,9 +146,9 @@ EOF
 done
 maxrss() {   # maxrss BIN: peak RSS in bytes, empty if unavailable
     local o
-    if o="$(/usr/bin/time -l "$1" 2>&1 >/dev/null)" && printf '%s' "${o}" | grep -q 'maximum resident'; then
+    if o="$(/usr/bin/time -l "$1" 2>&1 >/dev/null)" && grep -q 'maximum resident' <<<"${o}"; then
         printf '%s\n' "${o}" | awk '/maximum resident/ {print $1}'
-    elif o="$(/usr/bin/time -v "$1" 2>&1 >/dev/null)" && printf '%s' "${o}" | grep -q 'Maximum resident'; then
+    elif o="$(/usr/bin/time -v "$1" 2>&1 >/dev/null)" && grep -q 'Maximum resident' <<<"${o}"; then
         printf '%s\n' "${o}" | awk -F: '/Maximum resident/ {gsub(/ /,"",$2); print $2 * 1024}'
     fi
 }

@@ -39,7 +39,7 @@ chk() {
     local code msg fix=0
     code="$(printf '%s' "$out" | grep -o '"error_code":"E[^"]*"' | head -1 | cut -d'"' -f4)"
     msg="$(printf '%s' "$out" | grep '"error_code":"E' | grep -o '"message":"[^"]*"' | head -1 | cut -d'"' -f4)"
-    printf '%s' "$out" | grep -q '"fix":' && fix=1
+    grep -q '"fix":' <<<"$out" && fix=1
     echo "rc=${rc} ${code} ${msg} fix=${fix}"
 }
 # run <body> — build and run; output on one line.

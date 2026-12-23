@@ -95,7 +95,7 @@ refuses() {
     local out rc=0
     rm -f r_bin
     out="$("${TKC}" --allow-all --out r_bin "r.tk" 2>&1)" || rc=$?
-    if [ "${rc}" -ne 0 ] && [ ! -x r_bin ] && printf '%s' "${out}" | grep -q "\"error_code\":\"${code}\""; then
+    if [ "${rc}" -ne 0 ] && [ ! -x r_bin ] && grep -q "\"error_code\":\"${code}\"" <<<"${out}"; then
         echo "  PASS: ${name} refused with ${code}"
         PASS=$((PASS + 1))
     else

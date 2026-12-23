@@ -49,7 +49,7 @@ printf '%s\n' 'tk_no_such_symbol dead   # gone' \
               'tk_json_print_arr nope   # bad class' >> "${L}"
 OUT="$(gate --c-api-list "${L}")"; RC=$?
 [ $RC -ne 0 ] && ok "2-mutated-list-fails" || bad "2-mutated-list-fails" "rc=0"
-want() { if echo "${OUT}" | grep -q "$2"; then ok "$1"; else bad "$1" "no line matching: $2"; fi; }
+want() { if grep -q "$2" <<<"${OUT}"; then ok "$1"; else bad "$1" "no line matching: $2"; fi; }
 want "3-untriaged-dead"        '^UNTRIAGED  tk_array_retain '
 want "4-stale-gone"            '^STALE      tk_no_such_symbol .*no longer defined'
 want "4-stale-now-reached"     '^STALE      tk_cap_require_path .*now c-internal'

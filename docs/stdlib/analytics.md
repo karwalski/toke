@@ -7,7 +7,7 @@ order: 1
 
 **Status: Implemented** -- C runtime backing.
 
-The `std.analytics` module provides higher-level analytical functions over `$dataframe` values. Compute per-column summary statistics, group aggregations, time series with rolling averages, z-score anomaly detection, pivot tables, and Pearson correlation. All functions that can fail return `!$dferr`. The `$err` arm binds the `$dferr`, whose `msg` names the call and the reason, for example `analytics.corr: no such column: zz`, `analytics.groupstats: column is not a string column: v` or `analytics.timeseries: window must be > 0` (127.588; until then `e.msg` died `RT005: nil dereference`). `analytics.describe` of a frame with no numeric column, and `analytics.anomalies` with no row past the threshold, are `$dferr` today (`no numeric column`, `no row reaches the threshold in column: c`).
+The `std.analytics` module provides higher-level analytical functions over `$dataframe` values. Compute per-column summary statistics, group aggregations, time series with rolling averages, z-score anomaly detection, pivot tables, and Pearson correlation. All functions that can fail return `!$dferr`. The `$err` arm binds the `$dferr`, whose `msg` names the call and the reason, for example `analytics.corr: no such column: zz`, `analytics.groupstats: column is not a string column: v` or `analytics.timeseries: window must be > 0` (127.588; until then `e.msg` died `RT005: nil dereference`). An empty answer is `$ok` with zero elements, not `$dferr` (127.635): `analytics.describe` of a frame with no numeric column, `analytics.anomalies` with no row past the threshold or on a constant or empty column, and `analytics.groupstats` and `analytics.timeseries` on a frame with no rows each return `@()`. `$dferr` means the call failed: a null dataframe, an absent column or one of the wrong type, a `window` that is not positive, or allocation failure.
 
 ## Types
 
@@ -52,7 +52,7 @@ One bucket of a time series returned by `analytics.timeseries`.
 
 ### analytics.describe(d: $dataframe): @($statsrow)!$dferr
 
-Computes count, mean, standard deviation, minimum, three quartiles (p25/p50/p75), and maximum for every numeric (`f64`) column in `d`. String columns are silently skipped. Returns `$dferr` if allocation fails.
+Computes count, mean, standard deviation, minimum, three quartiles (p25/p50/p75), and maximum for every numeric (`f64`) column in `d`. String columns are silently skipped. A frame with no numeric column gives `$ok` with no rows. Returns `$dferr` if allocation fails.
 
 ```toke
 m=example;
@@ -88,7 +88,7 @@ f=main():i64{
 
 ### analytics.anomalies(d: $dataframe; col: $str; threshold: f64): @(u64)!$dferr
 
-Detects rows in the numeric column `col` whose z-score exceeds `threshold` in absolute value, returning their zero-based row indices. A threshold of `2.0` flags values more than two standard deviations from the mean; `3.0` is a stricter cutoff that catches only extreme outliers. Returns `$dferr` if `col` is absent or is not numeric.
+Detects rows in the numeric column `col` whose z-score exceeds `threshold` in absolute value, returning their zero-based row indices. A threshold of `2.0` flags values more than two standard deviations from the mean; `3.0` is a stricter cutoff that catches only extreme outliers. When no row reaches the threshold, including a constant column (standard deviation 0) and an empty one, the result is `$ok` with no indices. Returns `$dferr` if `col` is absent or is not numeric.
 
 ```toke
 m=example;
@@ -106,7 +106,7 @@ f=main():i64{
 
 ### analytics.groupstats(d: $dataframe; groupcol: $str; valuecol: $str): @($groupstat)!$dferr
 
-Groups the data frame by each distinct value in the string column `groupcol`, then computes count, sum, and mean of the numeric column `valuecol` within each group. The output array has one `$groupstat` entry per distinct group key, in the order the keys are first encountered. Returns `$dferr` if either column is absent or has the wrong type.
+Groups the data frame by each distinct value in the string column `groupcol`, then computes count, sum, and mean of the numeric column `valuecol` within each group. The output array has one `$groupstat` entry per distinct group key, in the order the keys are first encountered. A frame with no rows gives `$ok` with no groups. Returns `$dferr` if either column is absent or has the wrong type.
 
 ```toke
 m=example;
@@ -142,7 +142,7 @@ f=main():i64{
 
 ### analytics.timeseries(d: $dataframe; tscol: $str; valuecol: $str; window: u64): @($tspoint)!$dferr
 
-Aggregates values into fixed-width time buckets of `window` milliseconds using the numeric column `tscol` (Unix epoch ms) for ordering. Each bucket holds the mean of `valuecol` values that fall within it. Returns `$dferr` if either column is absent or is not numeric.
+Aggregates values into fixed-width time buckets of `window` milliseconds using the numeric column `tscol` (Unix epoch ms) for ordering. Each bucket holds the mean of `valuecol` values that fall within it. A frame with no rows gives `$ok` with no points. Returns `$dferr` if either column is absent or is not numeric, or if `window` is not positive.
 
 ```toke
 m=example;

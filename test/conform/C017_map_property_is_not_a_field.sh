@@ -67,7 +67,7 @@ reject_build() {
     local out rc=0
     rm -f case_bin
     out="$("${TKC}" --allow-all --out case_bin "case.tk" 2>&1)" || rc=$?
-    if [ "${rc}" -ne 0 ] && [ ! -x case_bin ] && printf '%s' "${out}" | grep -q 'E4035'; then
+    if [ "${rc}" -ne 0 ] && [ ! -x case_bin ] && grep -q 'E4035' <<<"${out}"; then
         echo "  PASS: ${name} refused with E4035"
         PASS=$((PASS + 1))
     else
@@ -101,7 +101,7 @@ reject_check() {
     printf '%s\n' "${src}" > "chk.tk"
     local out rc=0
     out="$("${TKC}" --check "chk.tk" 2>&1)" || rc=$?
-    if [ "${rc}" -ne 0 ] && printf '%s' "${out}" | grep -q 'E4035'; then
+    if [ "${rc}" -ne 0 ] && grep -q 'E4035' <<<"${out}"; then
         echo "  PASS: ${name} rejected by --check with E4035"
         PASS=$((PASS + 1))
     else

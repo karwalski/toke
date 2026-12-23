@@ -67,9 +67,9 @@ printf '[package]\nname = "app"\nversion = "0.1.0"\n[dependencies.greet]\nversio
 MallocScribble=1 MALLOC_PERTURB_=85 "${TKC}" --check ${AF} main.tk >out 2>err
 expect "1a-stale-rc" "$?" "0"
 W="$(grep '"error_code":"W9010"' err)"
-if [ -n "${W}" ] && ! printf '%s' "${W}" | grep -q '"fix":"[^"]'; then ok "1b-W9010-no-fix"
+if [ -n "${W}" ] && ! grep -q '"fix":"[^"]' <<<"${W}"; then ok "1b-W9010-no-fix"
 else bad "1b-W9010-no-fix" "$(head -c 400 err)"; fi
-if printf '%s' "${W}" | grep -q "out of date relative to pkg.toml ('greet')"; then ok "1c-names-dep"
+if grep -q "out of date relative to pkg.toml ('greet')" <<<"${W}"; then ok "1c-names-dep"
 else bad "1c-names-dep" "$(head -c 400 err)"; fi
 
 echo "C1960: ${PASS} passed, ${FAIL} failed"

@@ -63,7 +63,7 @@ else
     bad "2 -g module flags wrong"; grep -n 'module.flags\|Level\|Version' pg.ll 2>/dev/null | head -6 | sed 's/^/      | /'
 fi
 
-if "${TKC}" p.tk -g --out pg >c3.log 2>&1 && ./pg | grep -qx ok; then
+if "${TKC}" p.tk -g --out pg >c3.log 2>&1 && ./pg | grep -x ok >/dev/null; then
     ok "3 the -g program builds and runs"
 else
     bad "3 the -g program does not build"; sed 's/^/      | /' c3.log | head -5
@@ -93,14 +93,14 @@ if [ "${#OD_CANDIDATES[@]}" -gt 0 ] \
    && clang -Wno-override-module -target aarch64-unknown-linux-gnu -O1 -c pa.ll -o pa.o >>c4.log 2>&1; then
     for c in "${OD_CANDIDATES[@]}"; do
         if "$c" -r pa.o >pa.rel 2>>c4.log && grep -q stack_chk_guard pa.rel \
-           && grep stack_chk_guard pa.rel | grep -q R_AARCH64_; then OD="$c"; break; fi
+           && grep stack_chk_guard pa.rel | grep R_AARCH64_ >/dev/null; then OD="$c"; break; fi
     done
     [ -n "${OD}" ] || echo "  note: no objdump here names aarch64 relocations (tried: ${OD_CANDIDATES[*]})"
 fi
 if [ -n "${OD}" ]; then
-    if grep stack_chk_guard pa.rel | grep -q ADR_PREL_PG_HI21; then
+    if grep stack_chk_guard pa.rel | grep ADR_PREL_PG_HI21 >/dev/null; then
         bad "4 aarch64: the canary is addressed directly (ADR_PREL_PG_HI21)"
-    elif grep stack_chk_guard pa.rel | grep -q GOT; then
+    elif grep stack_chk_guard pa.rel | grep GOT >/dev/null; then
         ok "4 aarch64: the canary is reached through the GOT"
     else
         bad "4 aarch64: unexpected canary relocation"; grep stack_chk_guard pa.rel | head -3 | sed 's/^/      | /'

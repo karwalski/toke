@@ -53,10 +53,10 @@ rejects() {
     local name=$1 desc=$2 where=$3 got=$4 out rc
     printf '%s\n' "$5" > "${name}.tk"
     out="$("${TKC}" --check "${name}.tk" 2>&1)"; rc=$?
-    if [ "${rc}" -ne 0 ] && printf '%s' "${out}" | grep -q '"error_code":"E4031"' \
-       && printf '%s' "${out}" | grep -qF "${where}" \
-       && printf '%s' "${out}" | grep -qF "${got}" \
-       && ! printf '%s' "${out}" | grep -q '"fix"'; then
+    if [ "${rc}" -ne 0 ] && grep -q '"error_code":"E4031"' <<<"${out}" \
+       && grep -qF "${where}" <<<"${out}" \
+       && grep -qF "${got}" <<<"${out}" \
+       && ! grep -q '"fix"' <<<"${out}"; then
         echo "  PASS: ${desc} (E4031 '${got}', no fix)"; PASS=$((PASS + 1))
     else
         echo "  FAIL: ${desc}: expected E4031 [${where}] naming '${got}' without a fix, rc=${rc}: $(printf '%s' "${out}" | head -c 300)"; FAIL=$((FAIL + 1))
@@ -81,9 +81,9 @@ rejects_n() {
     out="$("${TKC}" --check "${name}.tk" 2>&1)"; rc=$?
     n="$(printf '%s\n' "${out}" | grep -c '"error_code":"E4031"')"
     if [ "${rc}" -ne 0 ] && [ "${n}" -eq "${want}" ] \
-       && printf '%s' "${out}" | grep -qF "${where}" \
-       && printf '%s' "${out}" | grep -qF "${got}" \
-       && ! printf '%s' "${out}" | grep -q '"fix"'; then
+       && grep -qF "${where}" <<<"${out}" \
+       && grep -qF "${got}" <<<"${out}" \
+       && ! grep -q '"fix"' <<<"${out}"; then
         echo "  PASS: ${desc} (${n} x E4031 '${got}', no fix)"; PASS=$((PASS + 1))
     else
         echo "  FAIL: ${desc}: expected ${want} x E4031 [${where}] naming '${got}' without a fix, got ${n}, rc=${rc}: $(printf '%s' "${out}" | head -c 300)"; FAIL=$((FAIL + 1))

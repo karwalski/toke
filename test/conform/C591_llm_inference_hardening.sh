@@ -58,7 +58,7 @@ echo "------------------------------------------------------------------------"
 command -v python3 >/dev/null 2>&1 || { echo "CONFORM-SKIP: python3 runs the local servers"; exit 0; }
 OPENSSL_BIN=""
 for c in /opt/homebrew/opt/openssl@3/bin/openssl /usr/local/opt/openssl@3/bin/openssl openssl; do
-    if command -v "${c}" >/dev/null 2>&1 && "${c}" version 2>/dev/null | grep -q '^OpenSSL 3'; then OPENSSL_BIN="${c}"; break; fi
+    if command -v "${c}" >/dev/null 2>&1 && "${c}" version 2>/dev/null | grep '^OpenSSL 3' >/dev/null; then OPENSSL_BIN="${c}"; break; fi
 done
 OSSL_CFLAGS=""; OSSL_LIBS=""
 if pkg-config --exists openssl 2>/dev/null; then

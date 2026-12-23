@@ -72,7 +72,7 @@ refuses() {
     printf '%s\n' "${src}" > "r.tk"
     local out
     out="$("${TKC}" --check "r.tk" 2>&1)"
-    if printf '%s' "${out}" | grep -q '"error_code":"E4026"'; then
+    if grep -q '"error_code":"E4026"' <<<"${out}"; then
         echo "  PASS: ${name} — E4026"
         PASS=$((PASS + 1))
     else
