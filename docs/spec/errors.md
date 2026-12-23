@@ -1171,7 +1171,9 @@ type (`str`, array, map, struct or sum, closure, or an error union whose value
 is one of these) assigned to a module-level `mut` binding. `got` is the
 value's type. Not E5001: a scalar assigned to a module-level `mut`, a store to
 a binding of the enclosing function, a value whose type the checker leaves
-unresolved, and anything outside an `{arena}` block. A module constant or
+unresolved, and anything outside an `{arena}` block. The result of a receiver
+`.append(e)` / `.push(e)` on an array of known type is that array type
+(127.530), so `{arena g=g.append(3)}` on a module-level `@i64` is E5001. A module constant or
 immutable `let` cannot be assigned at all (E4070). `{arena}` releases nothing
 today (`memory-model.md` §1.2), so no escape leaves a dangling reference; the
 full rule, and whether an escape is rejected or copied out, belongs to the

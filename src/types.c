@@ -7144,6 +7144,18 @@ static Type *recv_method_result_type(Ctx *cx, const Node *call) {
     if (strcmp(member, "map") == 0) return recv_map_result_type(cx, rt, call);
     if (strcmp(member, "reduce") == 0 || strcmp(member, "fold") == 0)
         return recv_reduce_result_type(cx, rt, call);   /* 127.551 */
+    /* 127.530: `a.append(e)` / `a.push(e)` on an ESTABLISHED array is the
+     * receiver's own @T: both lower to tk_array_append_w, which returns the
+     * array with e stored, and check_array_store_elem has already refused an
+     * e that is not a T.  Unmodelled, `{arena g=g.append(3)}` on a
+     * module-level array was not E5001 while `{arena g=@(3)}` was.  Only the
+     * one-argument receiver form is typed (the module form `arr.append(a;e)`
+     * returns NULL above as an import alias).  Answered here, not in
+     * recv_result_on, so a `mut` binding reassigned by `x=x.append(..)`
+     * stays untyped exactly as 127.371 leaves it. */
+    if ((strcmp(member, "append") == 0 || strcmp(member, "push") == 0)
+        && rt->kind == TY_ARRAY && call->child_count == 2)
+        return (Type *)rt;
     return recv_result_on(cx, rt, member);
 }
 

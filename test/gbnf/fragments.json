@@ -1,7 +1,7 @@
 {
  "story": "131.52",
  "generator": "scripts/gbnf_gate.py --write-fragments",
- "count": 2609,
+ "count": 2617,
  "fragments": [
   {
    "id": "19d7a1a4de0e",
@@ -7897,6 +7897,46 @@
    "id": "69a5c57f3fa6",
    "src": "diagnostics/D774#0~ws",
    "text": "m=test;\nf=main():i64{\n  {arena let x=1;x};\n  {arena lety=2;y}\n  if(true){};\n  <1\n};\n"
+  },
+  {
+   "id": "5852de146052",
+   "src": "diagnostics/D775#0",
+   "text": "m=test;\nlet g=mut.@(1);\nf=k():i64{\n  {arena g=g.append(3)}\n  <0\n};\n"
+  },
+  {
+   "id": "4f58f8ab04b1",
+   "src": "diagnostics/D775#0~del",
+   "text": "m=test;\nlet g=mut.@(1);\nf=k():i64{\n  {arena g=g.append(3)}\n  <0};\n"
+  },
+  {
+   "id": "d3de873a97c7",
+   "src": "diagnostics/D775#0~ins",
+   "text": "m=test;\nlet g=mut.@(1);\nf=k():i64{\n  {arena g=g.append(3)}\n  <0!\n};\n"
+  },
+  {
+   "id": "131a9b3c3799",
+   "src": "diagnostics/D775#0~ws",
+   "text": "m=test;let g=mut.@(1);\nf=k():i64{\n  {arena g=g.append(3)}\n  <0\n};\n"
+  },
+  {
+   "id": "e6159bb62aab",
+   "src": "diagnostics/D776#0",
+   "text": "m=test;\nlet xs=mut.@(\"a\");\nf=k():i64{\n  {arena xs=xs.push(\"b\")}\n  <0\n};\n"
+  },
+  {
+   "id": "b17005cfc141",
+   "src": "diagnostics/D776#0~del",
+   "text": "m=test;\nlet xs=mut.@(\"a\");\nf=k():i64{  {arena xs=xs.push(\"b\")}\n  <0\n};\n"
+  },
+  {
+   "id": "c3ad1e5ae33b",
+   "src": "diagnostics/D776#0~ins",
+   "text": "m=test;;\nlet xs=mut.@(\"a\");\nf=k():i64{\n  {arena xs=xs.push(\"b\")}\n  <0\n};\n"
+  },
+  {
+   "id": "cedea3a58906",
+   "src": "diagnostics/D776#0~ws",
+   "text": "m=test;\nlet xs=mut.@(\"a\");\nf=k():i64{\n  {arenaxs=xs.push(\"b\")}\n  <0\n};\n"
   },
   {
    "id": "d9672a252ecb",
