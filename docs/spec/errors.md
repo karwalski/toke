@@ -815,7 +815,10 @@ f=bad():i64{match true{true=>{<1}}};
 | **Conformance test** | -- |
 
 **Notes:** All arms of a `match` expression must evaluate to the same type. If
-one arm returns `i64` and another returns `$str`, this error fires.
+one arm returns `i64` and another returns `$str`, this error fires. An integer
+literal arm that fits its siblings' narrower integer type adopts it (story
+127.632): `mt e{$a:n n;$b:m 0}` with `n:i32` is an `i32`; `3000000000` in that
+arm is E4011. Conformance: C2652.
 
 The same rule covers the two tails of an expression-`if` (spec v0.4 §C: "the
 two tails must have the same type"; story 138.22). There the message reads

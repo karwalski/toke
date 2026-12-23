@@ -1021,6 +1021,11 @@ The `mt` keyword introduces a match expression. It is a reserved keyword (Sectio
    `$ok`/`$err` side of an error union. A scrutinee whose type is a record
    (plain fields, no variants) cannot be matched by variant arms.
    Violation: `[errors.md E4080]`.
+6. An integer literal arm adopts the narrower or unsigned integer type of its
+   sibling arms when its value fits, as a literal does in a `let`, an
+   argument or an expression-`if` tail (127.632): `mt e{$a:n n;$b:m 0}` with
+   `n:i32` is an `i32`, in either arm order. Only a literal does (`-1` is
+   one, `0-1` is `i64` arithmetic).
 
 ### 8.2 Exhaustiveness
 

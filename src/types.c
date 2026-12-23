@@ -3460,6 +3460,28 @@ static int null_filler(Ctx *cx, const Node *b) {
 }
 
 /*
+ * mt_lit_arms_narrow (127.632) -- do all the value-yielding arms of match `m`
+ * before child index `end` hold integer (or array) literals that fit `to`?
+ * Then the match's type is `to`, the typed arm's: `mt e{$a:n 0;$b:m m}` with
+ * m:i32 is an i32, whichever arm is written first.  A `<` arm yields no value
+ * and an arm of unknown type is tolerated, as the agreement check does.
+ */
+static int mt_lit_arms_narrow(const char *src, const Node *m, int end,
+                              const Type *to) {
+    int seen = 0;
+    for (int i = 1; i < end; i++) {
+        const Node *arm = m->children[i];
+        if (!arm || arm->kind != NODE_MATCH_ARM || arm->child_count < 3) continue;
+        const Node *b = arm->children[2];
+        if (!b || b->kind == NODE_RETURN_STMT) continue;
+        if (!b->rtype || b->rtype->kind == TY_UNKNOWN) continue;
+        if (!lit_narrows(src, b, to)) return 0;
+        seen = 1;
+    }
+    return seen;
+}
+
+/*
  * 138.22 — the two tails of an expression-`if` must have the same type
  * (spec v0.4 §C: "the two tails must have the same type").  Until this,
  * NODE_IF_STMT returned the then-tail's type and never looked at the other,
@@ -10276,6 +10298,15 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
              * types_compat already grants a value flow; bool is not. */
             if ((at->kind==TY_U64&&arm_type->kind==TY_I64)
                 ||(at->kind==TY_I64&&arm_type->kind==TY_U64)) continue;
+            /* 127.632: an integer literal arm adopts its siblings' narrow
+             * width when it fits, as a literal does in every other slot
+             * (lit_narrows) and as the tails of an expression-`if` do
+             * (if_tails_agree).  When every arm so far was a literal, the
+             * later typed arm's width is the match's, and each of those
+             * literals must fit it.  Only a literal: `0-1` is i64
+             * arithmetic here as in `let a:i32=0-1`; the literal is `-1`. */
+            if (lit_narrows(cx->src,body,arm_type)) continue;
+            if (mt_lit_arms_narrow(cx->src,node,i,at)) { arm_type=at; arm_body=body; continue; }
             if (tc_first_report(cx,arm)&&tc_can_emit(cx)) {
                 char msg[256];
                 snprintf(msg,sizeof(msg),"match arms have inconsistent types: '%s' vs '%s'",type_name(arm_type),type_name(at));
