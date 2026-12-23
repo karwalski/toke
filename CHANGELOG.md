@@ -913,6 +913,23 @@ Tests: `C1860`–`C1866`, `D605`–`D608` (`6055e9ca`, `c79119a7`, `e5678505`, `
   sources (the toke tree, ooke, the website, toke-test-programs); emitted IR
   byte-identical for the 1,273 that compile. Tests: T041, T042, T043.
 
+### Fixed — `tkc --pretty` keeps the program; `--fmt` keeps line comments (131.160, 131.161)
+
+- **`--pretty` changes layout, never tokens** (131.160). It had its own copy
+  of the formatter, so it still printed another program where `--fmt` no
+  longer did (131.157): a top-level `let` dropped, `&idx.handler` as `&idx`,
+  `a.0` as `a.get(0)`, and every optional `;` dropped or added. The two now
+  share one walker, `--pretty` checks its output and declines with E9037 as
+  `--fmt` does, and `make check-min-fmt` holds it to the same properties over
+  every tracked `.tk`. **Output change:** `--pretty` writes an optional `;`
+  exactly when the source did, and `--legacy --pretty` declines.
+- **`--fmt`, `--pretty` and `--expand` keep `#` and `//` comments** (131.161).
+  They deleted them, exit 0. Each is now written `(* text *)`, the rewrite
+  W1020 already offers as its `fix`. Where W1020 offers none, because the text
+  holds `(*` or `*)`, the run declines: source echoed, one E9038 record (new)
+  at the comment, exit 4. The playground's `tkc_format_source` does the same.
+- Conformance: C2636 (`--pretty`), C2637 (line comments, E9038).
+
 ### Fixed — parser
 
 - **`spawn&x`, the bitwise and of a binding named `spawn`, is the bitwise and

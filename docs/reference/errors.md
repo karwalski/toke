@@ -1924,7 +1924,7 @@ f=main():i64{sc{let h=sc w();};<0};
 
 ### E9037
 
-**`--fmt` declined; source echoed unchanged**
+**`--fmt` / `--pretty` declined; source echoed unchanged**
 
 | Field    | Value |
 |----------|-------|
@@ -1942,7 +1942,26 @@ text. A decline on default-syntax source is a formatter defect; please report
 it with the source. Under `--legacy` --fmt declines on every program that
 uses legacy spellings: the formatter writes the default syntax, and that
 conversion is `--migrate`'s job. No `fix`: there is nothing to repair in the
-program.
+program. `--pretty` makes the same promise and declines the same way (story
+131.160); `--expand` does not, because its notes are for display only.
+
+### E9038
+
+**`--fmt` / `--pretty` declined; a line comment cannot be kept**
+
+| Field    | Value |
+|----------|-------|
+| Severity | error |
+| Stage    | codegen |
+
+The formatter keeps every comment. It writes a `#` or `//` line comment, which
+the lexer accepts with [W1020](#w1020), as `(* text *)`, the rewrite W1020
+offers as its `fix` (story 131.161). When the comment's text holds `(*` or
+`*)`, that rewrite would nest or end early, so `tkc --fmt`, `--pretty` and
+`--expand` write the source to stdout byte for byte, emit this record at the
+first such comment, and exit **4** (`TKC_EXIT_DECLINED`) rather than lose the
+text. The playground's `tkc_format_source` returns the same record and no
+text. No `fix`: reword the comment, or write it as `(* *)` by hand.
 
 ## Package Resolution (E9011--E9014, E9025, E9028--E9035, W9010, W9011)
 

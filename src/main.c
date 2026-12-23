@@ -321,10 +321,12 @@ static const char *const HELP_SECTIONS[] = {
     "  -g / --debug        Emit DWARF debug metadata for lldb/gdb\n"
     "  -O0/-O1/-O2/-O3    Optimization level (default: -O2)\n"
     "  --fmt               Format source to canonical form and print to stdout;\n"
-    "                      layout only. Declines (echoes input, E9037, exit 4)\n"
-    "                      if the result would not be the source's tokens\n"
+    "                      layout only. Declines (echoes input, exit 4) if\n"
+    "                      the result would not be the source's tokens (E9037) or\n"
+    "                      a # or // comment cannot be kept as (* *) (E9038)\n"
     "  --min               Emit the single-line canonical (minified) form and exit\n"
-    "  --pretty            Pretty-print with whitespace for human readability\n"
+    "  --pretty            As --fmt, with more whitespace for human readability;\n"
+    "                      declines as --fmt does\n"
     "  --expand            Expand abbreviated identifiers as inline comments\n"
     "  --sourcemap         Emit .map source map alongside --fmt/--pretty output\n"
     "  --dump-ast          Dump parsed AST as JSON to stdout and exit\n"
@@ -1184,6 +1186,58 @@ static int migrate_decline(const char *sbuf, long slen, int line, const char *ms
     return EDECLINED;
 }
 
+/* fmt_decline — 131.157/131.160/131.161: --fmt / --pretty decline.  The
+ * source is echoed byte for byte, one `code` record (E9037 or E9038, no
+ * `fix`) is emitted at byte offset `at`, and the run exits EDECLINED. */
+static int fmt_decline(const char *sbuf, long slen, int at, int code, const char *msg,
+                       const char *got, const char *expected)
+{
+    fwrite(sbuf, 1, (size_t)slen, stdout);
+    fflush(stdout);
+    int line = 1, col = 1;
+    for (int k = 0; k < at && k < (int)slen; k++) {
+        if (sbuf[k] == '\n') { line++; col = 1; } else col++;
+    }
+    diag_set_source(sbuf, (size_t)slen);
+    diag_emit(DIAG_ERROR, code, at, line, col, msg,
+              "got", got, "expected", expected, (void *)0);
+    return EDECLINED;
+}
+
+/* fmt_comment_decline — 131.161: a `#` / `//` comment whose text holds `(*`
+ * or `*)` cannot be written as `(* text *)`, and --fmt / --pretty never drop
+ * a comment: decline (E9038) rather than lose the user's text.  `mode` names
+ * the flag.  Returns EDECLINED, or 0 when every comment can be kept. */
+static int fmt_comment_decline(const char *sbuf, long slen, const char *mode)
+{
+    int at = tkc_fmt_unkeepable_comment_at(sbuf, (int)slen);
+    if (at < 0) return 0;
+    char msg[256];
+    snprintf(msg, sizeof msg,
+             "%s declined: this '#' / '//' comment holds '(*' or '*)', so it cannot be "
+             "kept as a (* comment *); source echoed unchanged", mode);
+    return fmt_decline(sbuf, slen, at, E9038, msg, "a line comment holding '(*' or '*)'",
+                       "a comment that can be written (* text *)");
+}
+
+/* fmt_token_decline — 131.157/131.160: the formatted text must lex to the
+ * source's tokens; if it would not, decline with E9037 at the first token
+ * that differs.  Returns EDECLINED, or 0 when the tokens are the same. */
+static int fmt_token_decline(const char *sbuf, long slen, const char *formatted,
+                             Profile profile, const char *mode)
+{
+    int changed = tkc_fmt_changed_at(sbuf, (int)slen, formatted,
+                                     (int)strlen(formatted), profile);
+    if (changed < 0) return 0;
+    char msg[256];
+    snprintf(msg, sizeof msg,
+             "%s declined: the formatted text would not be the same tokens "
+             "as the source, so it would be another program; source echoed unchanged", mode);
+    return fmt_decline(sbuf, slen, changed, E9037, msg,
+                       "a token that differs from the source's here",
+                       "the same tokens in a new layout");
+}
+
 /* ── 123.12c: type-check after name-resolution errors ─────────────────
  *
  * Before 123.12c a file with any name-resolution error stopped there, so a
@@ -1539,29 +1593,16 @@ have_ast:
 
     /* --fmt: format and print to stdout, then exit */
     if (fmt_only) {
+        /* 131.161: every comment is kept; a line comment that cannot be
+         * written (* text *) is a decline (E9038), not a silent loss */
+        if ((rc = fmt_comment_decline(sbuf, slen, "--fmt")) != 0) goto done;
         char *formatted = tkc_format(ast, sbuf);
         if (!formatted) { rc = EINTERNAL; goto done; }
         /* 131.157: --fmt changes layout, never tokens.  Should the formatter
          * ever produce a different program, decline with E9037 and echo the
          * source rather than print it (no silent wrong answer). */
-        int changed = tkc_fmt_changed_at(sbuf, (int)slen, formatted,
-                                         (int)strlen(formatted), profile);
-        if (changed >= 0) {
+        if ((rc = fmt_token_decline(sbuf, slen, formatted, profile, "--fmt")) != 0) {
             free(formatted);
-            fwrite(sbuf, 1, (size_t)slen, stdout);
-            fflush(stdout);
-            int line = 1;
-            for (int k = 0; k < changed && k < (int)slen; k++)
-                if (sbuf[k] == '\n') line++;
-            int col = 1;
-            for (int k = changed - 1; k >= 0 && k < (int)slen && sbuf[k] != '\n'; k--) col++;
-            diag_set_source(sbuf, (size_t)slen);
-            diag_emit(DIAG_ERROR, E9037, changed, line, col,
-                      "--fmt declined: the formatted text would not be the same tokens "
-                      "as the source, so it would be another program; source echoed unchanged",
-                      "got", "a token that differs from the source's here",
-                      "expected", "the same tokens in a new layout", (void *)0);
-            rc = EDECLINED;
             goto done;
         }
         fputs(formatted, stdout);
@@ -1586,8 +1627,17 @@ have_ast:
     /* --pretty / --expand: pretty-print and/or expand, then exit */
     if (pretty || expand) {
         FmtOptions opts = { pretty, expand };
+        const char *mode = expand ? "--expand" : "--pretty";
+        if ((rc = fmt_comment_decline(sbuf, slen, mode)) != 0) goto done;   /* 131.161 */
         char *formatted = tkc_format_pretty(ast, sbuf, opts);
         if (!formatted) { rc = EINTERNAL; goto done; }
+        /* 131.160: --pretty prints the program, so it is the same program
+         * (E9037 otherwise).  --expand adds notes that are not toke comments
+         * (display only, 131.164), so its text is not checked. */
+        if (!expand && (rc = fmt_token_decline(sbuf, slen, formatted, profile, "--pretty")) != 0) {
+            free(formatted);
+            goto done;
+        }
         fputs(formatted, stdout);
         if (sourcemap) {
             char *compact = tkc_format(ast, sbuf);

@@ -147,7 +147,8 @@ source and `docs/reference/errors.md` by `python3 scripts/check_error_codes.py
 | E9034 | error | codegen | Two manifests give one package different sources | n/s |
 | E9035 | error | codegen | A package's modules could not be built | n/s |
 | E9036 | error | codegen | A construct the language specifies is not yet implemented by this compiler | C2350 |
-| E9037 | error | codegen | `--fmt` declined; source echoed unchanged | C2632 |
+| E9037 | error | codegen | `--fmt` / `--pretty` declined; source echoed unchanged | C2632, C2636 |
+| E9038 | error | codegen | `--fmt` / `--pretty` declined; a line comment cannot be kept | C2637 |
 
 **Legend:** `--` = no dedicated conformance test yet (code is exercised by compiler but not by a D/G-series test); `n/s` = not surveyed for this table — see `docs/reference/errors.md`.
 
