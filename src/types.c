@@ -7497,11 +7497,80 @@ static int reraise_records_agree(const Type *a, const Type *b) {
     return 1;
 }
 
+/*
+ * 127.587 -- `!` inside a function declaring `T!$s`, `$s` a SUM, on a std
+ * call (or on a value already bound from one) whose error type is not `$s`.
+ * Codegen re-raises a std error that does not pass through (llvm.c
+ * stdlib_err_passes_through: the same type, or two records of one layout --
+ * never into a sum) payload-less: a `$s` box with no variant (tag -1).
+ * `f=viasum(s:str):i64!$serr{let v=toml.load(s)!$serr;<1}` and
+ * `json.bool(o;k)!$s4` passed --check; a match on the re-raised value took
+ * its last arm (C083 once asserted that) and, since 127.581, traps RT012.  A
+ * record or a str error cannot become one of a sum's variants, nor can a
+ * variant of a different sum, any more than a user error can (127.225):
+ * E4076, judged as the user -> user re-raise is.  The error type of a std
+ * call is its interface's "error" key or the spelling after '!'; of any
+ * other operand that is not a call (`let r=toml.load(s); r!$serr`), the
+ * union type the checker gave it.  A record target is not judged here (a
+ * std record of the same layout passes through, and a let-bound user error
+ * keeps its RT010 backstop).  No `fix`: as for 127.225, the repair is a
+ * choice.
+ */
+static void reraise_into_sum_check(Ctx *cx, const Node *node, const char *from,
+                                   const char *what) {
+    const char *to = cx->fn_ret->name[0] == '$' ? cx->fn_ret->name + 1 : cx->fn_ret->name;
+    if (!from || !*to || reraise_err_shape(cx, to) != 2) return;
+    const char *fn = from[0] == '$' ? from + 1 : from;
+    if (!*fn || !strcmp(fn, to)) return;
+    int fs = reraise_err_shape(cx, fn);
+    int is_str = !strcmp(fn, "str");
+    if (!fs && !is_str) return;               /* an error type not known here */
+    if (!tc_first_report(cx, node) || !tc_can_emit(cx)) return;
+    char msg[512], exp[160], got[160];
+    snprintf(got, sizeof got, "%s%s", is_str ? "" : "$", fn);
+    snprintf(msg, sizeof msg,
+             "'!' re-raises the error of %s, of type '%s', into this "
+             "function's error type '$%s'; %s cannot become a variant of the "
+             "sum '$%s'. Declare the function '!%s', or match the error and "
+             "return a '$%s' value", what, got, to,
+             is_str ? "a str" : fs == 2 ? "a variant of another sum" : "a record",
+             to, got, to);
+    snprintf(exp, sizeof exp, "$%s", to);
+    diag_emit(DIAG_ERROR, E4076, node->start, node->line, node->col, msg,
+              "expected", exp, "got", got, (const char *)NULL);
+}
+static void check_std_reraise_into_sum(Ctx *cx, const Node *node,
+                                       const char *ab, const char *mb) {
+    const ImportedFunc *f = imported_func_lookup(cx->env->names, ab, mb);
+    if (!f) return;
+    char from[128] = {0};
+    if (f->errty && f->errty[0]) snprintf(from, sizeof from, "%s", f->errty);
+    else {
+        const char *bang = (f->ret && !f->abi_ret) ? strchr(f->ret, '!') : NULL;
+        if (!bang || !bang[1]) return;
+        snprintf(from, sizeof from, "%s", bang + 1);
+    }
+    char what[300];
+    snprintf(what, sizeof what, "std call '%s.%s'", ab, mb);
+    reraise_into_sum_check(cx, node, from, what);
+}
+
 static void check_reraise_type(Ctx *cx, const Node *node, const Type *inner) {
     if (!cx->fn_ret || cx->fn_ret->kind != TY_ERROR_TYPE || !cx->fn_ret->name) return;
     if (node->child_count < 1 || !node->children[0]) return;
     const Node *call = node->children[0];
-    if (call->kind != NODE_CALL_EXPR || call->child_count < 1 || !call->children[0]) return;
+    if (call->kind != NODE_CALL_EXPR) {                     /* 127.587 */
+        if (inner && inner->kind == TY_ERROR_TYPE && inner->name) {
+            char what[160] = "this value";
+            if (call->kind == NODE_IDENT && call->tok_len > 0 && call->tok_len < 120) {
+                char nb[128]; TOKSTR(nb, cx->src, call);
+                snprintf(what, sizeof what, "'%s'", nb);
+            }
+            reraise_into_sum_check(cx, node, inner->name, what);
+        }
+        return;
+    }
+    if (call->child_count < 1 || !call->children[0]) return;
     const Node *callee = call->children[0];
     char from[128] = {0};
     const Type *from_rec = NULL;
@@ -7517,7 +7586,11 @@ static void check_reraise_type(Ctx *cx, const Node *node, const Type *inner) {
         char mb[128]; TOKSTR(mb, cx->src, callee->children[1]);
         char pb[256];
         const char *mp = import_module_path(cx, ab, pb, sizeof pb);
-        if (!mp || !strncmp(mp, "std.", 4) || !strcmp(mp, "std")) return;
+        if (!mp) return;
+        if (!strncmp(mp, "std.", 4) || !strcmp(mp, "std")) {
+            check_std_reraise_into_sum(cx, node, ab, mb);   /* 127.587 */
+            return;
+        }
         const ImportedFunc *f = imported_func_lookup(cx->env->names, ab, mb);
         if (!f || !f->errty) return;
         snprintf(from, sizeof from, "%s", f->errty);
