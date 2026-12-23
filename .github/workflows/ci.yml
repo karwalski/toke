@@ -105,6 +105,10 @@ jobs:
       - name: Committed toke sources parse
         run: make check-tk-parse
 
+      # 131.157: tkc --min and --fmt keep the program, and are idempotent.
+      - name: Canonical forms keep the program
+        run: make check-min-fmt
+
       # Every diagnostic the compiler emits is documented, and errors.md lists
       # no dead code.
       - name: Diagnostic codes are documented
