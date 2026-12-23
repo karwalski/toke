@@ -30,8 +30,8 @@
  * with tk_strlen (tk_strhdr.h).  Nothing here is handed to toke directly:
  * the glue (ocr_glue.c) copies run text, ocr_page_text()'s join and
  * ocr_languages()'s list into sealed strings.  The runs' text, the join
- * (caller frees) and the static error / language buffers are this file's
- * own storage and stay as they are.
+ * (caller frees) and the static error buffer are this file's own storage and
+ * stay as they are.
  *
  * Story: 135.6
  */
@@ -234,16 +234,21 @@ static void clear_err(void) { g_err_code = OCR_ERR_NONE; g_err_msg[0] = '\0'; }
 extern void *objc_autoreleasePoolPush(void);
 extern void  objc_autoreleasePoolPop(void *pool);
 
-/* ── Configuration state ────────────────────────────────────────────── */
-
+/* ── One call's settings ─────────────────────────────────────────────
+ *
+ * On the caller's stack (127.646).  They were process-wide statics set by
+ * ocr_set_languages() / ocr_set_fast(), which one task could write while
+ * another task's recognition read them, and ocr_languages() cleared and
+ * refilled a static list under every other caller.  This file keeps no
+ * settings now: TkOcrOpts travels with each call.
+ */
 #define OCR_MAX_LANGS 16
 
-static char g_langs[OCR_MAX_LANGS][32];
-static int  g_lang_count = 0;
-static int  g_fast = 0;
-
-/* Cached, because ocr_languages() hands back a pointer the caller reads. */
-static char g_lang_list[1024] = "";
+typedef struct {
+    char langs[OCR_MAX_LANGS][32];
+    int  count;                     /* 0: the engine's default */
+    int  fast;
+} Settings;
 
 /* ── Selector safety ────────────────────────────────────────────────────
  *
@@ -383,26 +388,27 @@ const char *ocr_engine(void)
     return ocr_is_available() ? "vision" : "none";
 }
 
-static void ocr_languages_pooled(void);
+static void ocr_languages_pooled(char *out, size_t size);
 
-/* The result is copied into the static g_lang_list BEFORE the pool is
- * popped, so the returned pointer outlives every object it was built from. */
-const char *ocr_languages(void)
+/* The result is copied into the caller's buffer BEFORE the pool is popped, so
+ * it outlives every object it was built from. */
+void ocr_languages(char *out, size_t size)
 {
-    void *pool = objc_autoreleasePoolPush();
-    ocr_languages_pooled();
+    void *pool;
+    if (!out || !size) return;
+    pool = objc_autoreleasePoolPush();
+    ocr_languages_pooled(out, size);
     objc_autoreleasePoolPop(pool);
-    return g_lang_list;
 }
 
-static void ocr_languages_pooled(void)
+static void ocr_languages_pooled(char *out, size_t size)
 {
     VisionClasses vc;
     id req, langs;
     TkNSUInteger n, i;
     size_t pos = 0;
 
-    g_lang_list[0] = '\0';
+    out[0] = '\0';
     if (!vision_classes(&vc)) return;
 
     req = ms0(ms0((id)vc.request_cls, "alloc"), "init");
@@ -417,12 +423,12 @@ static void ocr_languages_pooled(void)
         size_t tl;
         if (!tag) continue;
         tl = tk_strlen(tag);
-        if (pos + tl + 2 >= sizeof g_lang_list) break;
-        if (pos) g_lang_list[pos++] = ',';
-        memcpy(g_lang_list + pos, tag, tl);
+        if (pos + tl + 2 >= size) break;
+        if (pos) out[pos++] = ',';
+        memcpy(out + pos, tag, tl);
         pos += tl;
     }
-    g_lang_list[pos] = '\0';
+    out[pos] = '\0';
     ms0(req, "release");
 }
 
@@ -445,29 +451,24 @@ static int list_has_item(const char *list, const char *item, size_t len)
 }
 
 /*
- * Every requested tag is checked against the live list BEFORE it is
- * accepted.  Vision silently ignores an unsupported tag and recognises in
+ * opts as a checked Settings, or 0 with the error set.
+ *
+ * Every requested tag is checked against the live list BEFORE anything is
+ * recognised.  Vision silently ignores an unsupported tag and recognises in
  * its default language instead, which produces confident output in the
  * wrong language — the exact shape of failure this module is trying not to
  * have.
  */
-int ocr_set_languages(const char *langs)
+static int read_opts(const TkOcrOpts *opts, Settings *st)
 {
     char buf[512];
-    char accepted[OCR_MAX_LANGS][32];
-    int  count = 0, k;
-    const char *supported;
+    char supported[OCR_LANGUAGES_SIZE];
+    const char *langs = opts ? opts->langs : NULL;
     char *tok, *save = NULL;
 
-    clear_err();
-
-    if (!langs || !*langs) { g_lang_count = 0; return 1; }
-
-    if (!ocr_is_available()) {
-        set_err(OCR_ERR_NOENGINE,
-                "no text recogniser on this platform; nothing to configure");
-        return 0;
-    }
+    st->count = 0;
+    st->fast  = opts && opts->fast;
+    if (!langs || !*langs) return 1;
 
     if (tk_strlen(langs) >= sizeof buf) {
         set_err(OCR_ERR_NOLANGUAGE, "language list too long");
@@ -475,7 +476,7 @@ int ocr_set_languages(const char *langs)
     }
     strcpy(buf, langs);
 
-    supported = ocr_languages();
+    ocr_languages(supported, sizeof supported);
 
     for (tok = strtok_r(buf, ",", &save); tok; tok = strtok_r(NULL, ",", &save)) {
         size_t tl;
@@ -484,11 +485,11 @@ int ocr_set_languages(const char *langs)
         while (tl && tok[tl - 1] == ' ') tok[--tl] = '\0';
         if (!tl) continue;
 
-        if (count >= OCR_MAX_LANGS) {
+        if (st->count >= OCR_MAX_LANGS) {
             set_err(OCR_ERR_NOLANGUAGE, "too many languages requested");
             return 0;
         }
-        if (tl >= sizeof accepted[0]) {
+        if (tl >= sizeof st->langs[0]) {
             set_err(OCR_ERR_NOLANGUAGE, "language tag too long");
             return 0;
         }
@@ -499,17 +500,10 @@ int ocr_set_languages(const char *langs)
             set_err(OCR_ERR_NOLANGUAGE, msg);
             return 0;
         }
-        strcpy(accepted[count++], tok);
+        strcpy(st->langs[st->count++], tok);
     }
-
-    /* Commit only once every tag has been accepted: a half-applied list
-     * would recognise in a language the caller never asked for. */
-    for (k = 0; k < count; k++) strcpy(g_langs[k], accepted[k]);
-    g_lang_count = count;
     return 1;
 }
-
-void ocr_set_fast(int fast) { g_fast = fast ? 1 : 0; }
 
 /* ── CGImage construction ───────────────────────────────────────────── */
 
@@ -637,17 +631,17 @@ static CGImageRef image_create_from_raw(const uint8_t *px, uint32_t w, uint32_t 
  */
 #define OCR_MIN_DIMENSION 20
 
-static TkOcrPage *recognize_cgimage_pooled(CGImageRef img);
+static TkOcrPage *recognize_cgimage_pooled(CGImageRef img, const Settings *st);
 
-static TkOcrPage *recognize_cgimage(CGImageRef img)
+static TkOcrPage *recognize_cgimage(CGImageRef img, const Settings *st)
 {
     void *pool = objc_autoreleasePoolPush();
-    TkOcrPage *page = recognize_cgimage_pooled(img);
+    TkOcrPage *page = recognize_cgimage_pooled(img, st);
     objc_autoreleasePoolPop(pool);
     return page;
 }
 
-static TkOcrPage *recognize_cgimage_pooled(CGImageRef img)
+static TkOcrPage *recognize_cgimage_pooled(CGImageRef img, const Settings *st)
 {
     VisionClasses vc;
     id handler, req, arr, err = NULL, results;
@@ -697,7 +691,7 @@ static TkOcrPage *recognize_cgimage_pooled(CGImageRef img)
     if (rev) ((VoidNU)objc_msgSend)(req, sel_getUid("setRevision:"), rev);
 
     ((VoidNI)objc_msgSend)(req, sel_getUid("setRecognitionLevel:"),
-                           g_fast ? (TkNSInteger)1 : (TkNSInteger)0);
+                           st->fast ? (TkNSInteger)1 : (TkNSInteger)0);
 
     /*
      * Language correction OFF by default.  It rewrites recognised text
@@ -707,13 +701,13 @@ static TkOcrPage *recognize_cgimage_pooled(CGImageRef img)
      */
     ((VoidBool)objc_msgSend)(req, sel_getUid("setUsesLanguageCorrection:"), NO);
 
-    if (g_lang_count > 0) {
+    if (st->count > 0) {
         id list = ms0((id)objc_getClass("NSMutableArray"), "array");
         int k;
-        for (k = 0; k < g_lang_count; k++) {
+        for (k = 0; k < st->count; k++) {
             id s = ((Msg1)objc_msgSend)((id)objc_getClass("NSString"),
                                         sel_getUid("stringWithUTF8String:"),
-                                        (id)(uintptr_t)g_langs[k]);
+                                        (id)(uintptr_t)st->langs[k]);
             if (s) ((VoidId)objc_msgSend)(list, sel_getUid("addObject:"), s);
         }
         ((VoidId)objc_msgSend)(req, sel_getUid("setRecognitionLanguages:"), list);
@@ -807,29 +801,33 @@ static TkOcrPage *recognize_cgimage_pooled(CGImageRef img)
     return page;
 }
 
-TkOcrPage *ocr_recognize_mem(const uint8_t *bytes, uint64_t len)
+TkOcrPage *ocr_recognize_mem(const uint8_t *bytes, uint64_t len,
+                             const TkOcrOpts *opts)
 {
     CGImageRef img;
     TkOcrPage *page;
+    Settings st;
 
     clear_err();
     if (!ocr_is_available()) {
         set_err(OCR_ERR_NOENGINE, "no text recogniser is available on this host");
         return NULL;
     }
+    if (!read_opts(opts, &st)) return NULL;
     img  = image_from_bytes(bytes, len);
-    page = recognize_cgimage(img);
+    page = recognize_cgimage(img, &st);
     if (img) CGImageRelease(img);
     return page;
 }
 
-TkOcrPage *ocr_recognize_file(const char *path)
+TkOcrPage *ocr_recognize_file(const char *path, const TkOcrOpts *opts)
 {
     CFStringRef s;
     CFURLRef url;
     CGImageSourceRef src;
     CGImageRef img;
     TkOcrPage *page;
+    Settings st;
 
     clear_err();
     if (!path || !*path) {
@@ -840,6 +838,7 @@ TkOcrPage *ocr_recognize_file(const char *path)
         set_err(OCR_ERR_NOENGINE, "no text recogniser is available on this host");
         return NULL;
     }
+    if (!read_opts(opts, &st)) return NULL;
 
     s = CFStringCreateWithCString(NULL, path, kCFStringEncodingUTF8);
     if (!s) { set_err(OCR_ERR_IO, "path is not valid UTF-8"); return NULL; }
@@ -856,28 +855,31 @@ TkOcrPage *ocr_recognize_file(const char *path)
     img = CGImageSourceCreateImageAtIndex(src, 0, NULL);
     CFRelease(src);
 
-    page = recognize_cgimage(img);
+    page = recognize_cgimage(img, &st);
     if (img) CGImageRelease(img);
     return page;
 }
 
 TkOcrPage *ocr_recognize_raw(const uint8_t *pixels, uint32_t width,
-                             uint32_t height, uint32_t channels)
+                             uint32_t height, uint32_t channels,
+                             const TkOcrOpts *opts)
 {
     CGImageRef img;
     TkOcrPage *page;
+    Settings st;
 
     clear_err();
     if (!ocr_is_available()) {
         set_err(OCR_ERR_NOENGINE, "no text recogniser is available on this host");
         return NULL;
     }
+    if (!read_opts(opts, &st)) return NULL;
     if (channels != 1 && channels != 3 && channels != 4) {
         set_err(OCR_ERR_BADIMAGE, "channels must be 1, 3 or 4");
         return NULL;
     }
     img  = image_create_from_raw(pixels, width, height, channels);
-    page = recognize_cgimage(img);
+    page = recognize_cgimage(img, &st);
     if (img) CGImageRelease(img);
     return page;
 }
@@ -901,35 +903,32 @@ static const char *no_engine_msg(void)
 
 int         ocr_is_available(void) { return 0; }
 const char *ocr_engine(void)       { return "none"; }
-const char *ocr_languages(void)    { return ""; }
 
-int ocr_set_languages(const char *langs)
+void ocr_languages(char *out, size_t size)
 {
-    (void)langs;
-    set_err(OCR_ERR_NOENGINE, no_engine_msg());
-    return 0;
+    if (out && size) out[0] = '\0';
 }
 
-void ocr_set_fast(int fast) { (void)fast; }
-
-TkOcrPage *ocr_recognize_mem(const uint8_t *bytes, uint64_t len)
+TkOcrPage *ocr_recognize_mem(const uint8_t *bytes, uint64_t len,
+                             const TkOcrOpts *opts)
 {
-    (void)bytes; (void)len;
+    (void)bytes; (void)len; (void)opts;
     set_err(OCR_ERR_NOENGINE, no_engine_msg());
     return NULL;
 }
 
-TkOcrPage *ocr_recognize_file(const char *path)
+TkOcrPage *ocr_recognize_file(const char *path, const TkOcrOpts *opts)
 {
-    (void)path;
+    (void)path; (void)opts;
     set_err(OCR_ERR_NOENGINE, no_engine_msg());
     return NULL;
 }
 
 TkOcrPage *ocr_recognize_raw(const uint8_t *pixels, uint32_t width,
-                             uint32_t height, uint32_t channels)
+                             uint32_t height, uint32_t channels,
+                             const TkOcrOpts *opts)
 {
-    (void)pixels; (void)width; (void)height; (void)channels;
+    (void)pixels; (void)width; (void)height; (void)channels; (void)opts;
     set_err(OCR_ERR_NOENGINE, no_engine_msg());
     return NULL;
 }

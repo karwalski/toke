@@ -1238,17 +1238,16 @@ Not listed: 4 further `"gen":"abi"` exports of `stdlib/net.tki`, whose types are
 
 ```text
 t=$ocrerr
+t=$ocropts
 t=$ocrrun
 f=engine():$str
 f=isavailable():bool
 f=languages():$str
-f=runs(a:@(byte)):@(ocrrun)!ocrerr
-f=runsfile(a:$str):@(ocrrun)!ocrerr
-f=runsraw(a:@(byte);b:i64;c:i64;d:i64):@(ocrrun)!ocrerr
-f=setfast(a:bool):void
-f=setlanguages(a:$str):bool
-f=text(a:@(byte)):$str!$ocrerr
-f=textfile(a:$str):$str!$ocrerr
+f=runs(a:@(byte);b:$ocropts):@(ocrrun)!ocrerr
+f=runsfile(a:$str;b:$ocropts):@(ocrrun)!ocrerr
+f=runsraw(a:@(byte);b:i64;c:i64;d:i64;e:$ocropts):@(ocrrun)!ocrerr
+f=text(a:@(byte);b:$ocropts):$str!$ocrerr
+f=textfile(a:$str;b:$ocropts):$str!$ocrerr
 ```
 
 ### std.option (generated)

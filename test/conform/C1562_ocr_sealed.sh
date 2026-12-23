@@ -6,10 +6,10 @@
 # O(1); the header must always equal strlen, and a sealed string is never
 # freed (free() of one aborts: the address did not come from malloc).
 #
-# ocr.languages() used to hand toke ocr.c's static g_lang_list itself, which
-# ocr_languages() clears and refills on every call (ocr.setlanguages calls
-# it too): a string the program held was rewritten under it.  The glue now
-# hands over a sealed copy.
+# ocr.languages() used to hand toke ocr.c's static list itself, which every
+# call that reads the list cleared and refilled: a string the program held was
+# rewritten under it.  The glue now hands over a sealed copy (and since
+# 127.646 the list is written to the caller's buffer; there is no static).
 #
 # WHAT IS ASSERTED:
 #   1. C (ASan+UBSan, run under TK_STR_VERIFY=1, so every trusted length read
@@ -18,9 +18,9 @@
 #      stdlib_link_set.sh --objects --except ocr_glue.c:
 #        - build_run: a run's text slot is sealed with the exact bytes
 #          (UTF-8 included), and a NULL text is a sealed "";
-#        - tk_ocr_languages_w: sealed, a copy (not ocr.c's buffer), equal to
-#          ocr_languages(), and unchanged after ocr_set_languages and
-#          another ocr_languages() call ("" sealed when there is no engine);
+#        - tk_ocr_languages_w: sealed, equal to ocr_languages(), and
+#          unchanged after a recognition that checks a language and another
+#          tk_ocr_languages_w() call ("" sealed when there is no engine);
 #        - with an engine and Pillow (else these cases are skipped, said
 #          so): tk_ocr_runs_w's every run text and tk_ocr_text_w's join are
 #          sealed, and the join holds "ACME BANK"; a blank page's text is a
@@ -36,7 +36,8 @@
 # tree's ../../stdlib must hold its .tki files).
 #   Base effa0ad8's src/stdlib + stdlib: 1 passed, 3 failed (macOS with
 #   Vision and Pillow) -- every producer case reports "not sealed" or, for
-#   languages, "not a copy"; the toke case passes there.
+#   languages, "not a copy"; the toke case passes there.  (A tree from
+#   before 127.646 no longer builds this driver: its calls take no options.)
 # Measured: this branch 4 passed (3 C + 1 toke) on macOS with Vision and
 # Pillow.
 #
@@ -129,26 +130,30 @@ int main(int argc, char **argv)
     const char *l1 = P(tk_ocr_languages_w());
     char snap[1024];
     snprintf(snap, sizeof snap, "%s", l1);
-    int copy = l1 != ocr_languages() && strcmp(l1, ocr_languages()) == 0;
-    if (!copy) printf("        (not a copy of ocr_languages())\n");
-    ocr_set_languages("en-US");
-    (void)ocr_languages();
-    ocr_set_languages(NULL);
+    char core[OCR_LANGUAGES_SIZE];
+    ocr_languages(core, sizeof core);
+    int copy = strcmp(l1, core) == 0;
+    if (!copy) printf("        (not ocr_languages()'s list)\n");
+    TkOcrOpts en = { "en-US", 0 };
+    static const uint8_t dot[1];
+    (void)ocr_recognize_raw(dot, 1, 1, 1, &en);   /* reads the list again */
+    (void)tk_ocr_languages_w();
     CHECK(sealed_eq(l1, snap) && copy && (ocr_is_available() ? strstr(l1, "en-US") != NULL : l1[0] == '\0'),
-          "tk_ocr_languages_w: a sealed copy, unchanged by later setlanguages/languages calls");
+          "tk_ocr_languages_w: a sealed copy, unchanged by later calls that read the list");
 
     if (!ocr_is_available() || !fix) {
         printf("  SKIP: recognition cases (engine %s, fixtures %s)\n",
                ocr_is_available() ? "present" : "absent", fix ? "present" : "absent");
         return bad;
     }
+    int64_t opts[2] = { I(""), 0 };
     int64_t img = load(argv[1], "text.png"), blank = load(argv[1], "blank.png");
-    int64_t runs = img ? tk_ocr_runs_w(img) : 0;
+    int64_t runs = img ? tk_ocr_runs_w(img, I(opts)) : 0;
     int ok = runs && alen(runs) >= 1;
     for (int64_t i = 0; ok && i < alen(runs); i++)
         ok = sealed_eq(P(((int64_t *)(intptr_t)aget(runs, i))[0]), NULL);
-    const char *t = img ? P(tk_ocr_text_w(img)) : NULL;
-    const char *b = blank ? P(tk_ocr_text_w(blank)) : NULL;
+    const char *t = img ? P(tk_ocr_text_w(img, I(opts))) : NULL;
+    const char *b = blank ? P(tk_ocr_text_w(blank, I(opts))) : NULL;
     CHECK(ok && sealed_eq(t, NULL) && strstr(t, "ACME BANK") != NULL && sealed_eq(b, ""),
           "tk_ocr_runs_w run texts, tk_ocr_text_w's join and a blank page's \"\": sealed");
     return bad;

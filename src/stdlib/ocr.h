@@ -134,29 +134,36 @@ int         ocr_is_available(void);
  * would extend, and the reason no caller has to name a platform. */
 const char *ocr_engine(void);
 
-/* Comma-separated BCP-47 tags the engine actually supports, queried live.
- * "" when there is no engine.  Never a compiled-in list.  The pointer is
- * ocr.c's static buffer, cleared and refilled by every call; the glue hands
- * toke a sealed copy (127.295), never the buffer. */
-const char *ocr_languages(void);
+/* Comma-separated BCP-47 tags the engine actually supports, queried live,
+ * written to out[size] as a string: "" when there is no engine, never a
+ * compiled-in list.  OCR_LANGUAGES_SIZE holds every list seen (30 tags, about
+ * 200 bytes); a tag that does not fit ends the list. */
+#define OCR_LANGUAGES_SIZE 1024
+void ocr_languages(char *out, size_t size);
 
-/* ── Configuration ──────────────────────────────────────────────────────
+/* ── Settings ───────────────────────────────────────────────────────────
  *
- * Process-wide and deliberately minimal.  Returns 0 and sets the last error
- * to OCR_ERR_NOLANGUAGE if any tag is one the engine does not support,
- * rather than silently recognising in the wrong language.
- * `langs` is a comma-separated BCP-47 list; NULL or "" restores the default.
+ * They belong to ONE call (127.646), so concurrent recognitions cannot see or
+ * tear each other's.  Until then ocr_set_languages() and ocr_set_fast() wrote
+ * process-wide statics.
+ *
+ * langs  a comma-separated BCP-47 list, most preferred first; NULL or "" is
+ *        the engine's default.  If the engine does not support a tag the call
+ *        fails with OCR_ERR_NOLANGUAGE rather than silently recognising in
+ *        the wrong language.
+ * fast   0 = accurate, 1 = fast.  Fast is roughly an order of magnitude
+ *        quicker and, in the probe sweep, returned NOTHING for every input
+ *        accurate got wrong — it refuses rather than guesses.
  */
-int  ocr_set_languages(const char *langs);
-
-/* 0 = accurate (the default), 1 = fast.  Fast is roughly an order of
- * magnitude quicker and, in the probe sweep, returned NOTHING for every
- * input accurate got wrong — it refuses rather than guesses. */
-void ocr_set_fast(int fast);
+typedef struct {
+    const char *langs;
+    int         fast;
+} TkOcrOpts;
 
 /* ── Recognition ────────────────────────────────────────────────────────
  *
- * All three decode to a CGImage and run one request.  NULL on failure, with
+ * All three decode to a CGImage and run one request with opts (NULL: the
+ * defaults, { "", 0 }).  NULL on failure, with
  * ocr_lasterr_kind() carrying which failure.  A page with no text at all is
  * a SUCCESS with zero runs — that is distinct from a failure and a caller
  * depends on the difference.
@@ -164,19 +171,21 @@ void ocr_set_fast(int fast);
 
 /* Encoded image bytes: PNG, JPEG, TIFF, BMP, GIF, HEIC — whatever ImageIO
  * on the host can decode. */
-TkOcrPage *ocr_recognize_mem(const uint8_t *bytes, uint64_t len);
+TkOcrPage *ocr_recognize_mem(const uint8_t *bytes, uint64_t len,
+                             const TkOcrOpts *opts);
 
 /* A path.  The route a large scan must take: a toke @(byte) costs eight
  * bytes per byte, so a 20 MB TIFF wants 160 MB of toke array before a
  * pixel is decoded.  Capability-gated at the glue, like every fs sink. */
-TkOcrPage *ocr_recognize_file(const char *path);
+TkOcrPage *ocr_recognize_file(const char *path, const TkOcrOpts *opts);
 
 /* Raw pixels, the composition point with std.image: greyscale, crop,
  * rotate and adaptive-threshold there, then recognise here without a
  * re-encode.  `channels` is 1 (grey), 3 (RGB) or 4 (RGBA); rows are tightly
  * packed, TOP row first, which is std.image's layout. */
 TkOcrPage *ocr_recognize_raw(const uint8_t *pixels, uint32_t width,
-                             uint32_t height, uint32_t channels);
+                             uint32_t height, uint32_t channels,
+                             const TkOcrOpts *opts);
 
 uint32_t        ocr_run_count(const TkOcrPage *page);
 const TkOcrRun *ocr_run_at(const TkOcrPage *page, uint32_t index);
