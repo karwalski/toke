@@ -1,0 +1,11 @@
+id: D806
+series: D
+description: "127.611: a std error union (str.slice, str!$sliceerr) as a method receiver, in place and through a let, is E4031 with no fix"
+input: |
+  m=p;
+  i=str:std.str;
+  f=a(s:$str):$str{<str.slice(s;0;3).upper()};
+  f=b(s:$str):$str{let u=str.slice(s;0;3); <u.upper()};
+expected_exit_code: 1
+expected_error_codes: ["E4031"]
+expected_fix_absent: true

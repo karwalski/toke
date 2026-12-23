@@ -1010,7 +1010,10 @@ semantics.md 5.1 lists, with the message `type mismatch: expected '<T>', got
 1.1). Since story 127.602 the position includes the base of a field read or a
 subscript (`the field read '.len'`, `the subscript`): `let y=yaml.fromjson(s);
 y.len` read `0` on a refused conversion. One diagnostic per base; the access is
-then typed on `T`. A map lookup as the base is not judged yet (story 127.610).
+then typed on `T`. Since story 127.611 it includes the receiver of a method
+call (`the receiver of the method '.upper'`): `let y=g(); y.upper()`,
+`g().split(",")`, `str.slice(s;0;3).upper()`. A map lookup as the base or the
+receiver is not judged yet (story 127.610).
 
 ---
 

@@ -8958,7 +8958,34 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
                  * passed --check and printed `3 262913 0 0`.  Inferring it
                  * runs every check the same call gets anywhere else, and
                  * gives recv_value_type the result type to judge. */
-                if (rv&&rv->kind==NODE_CALL_EXPR) infer(cx,rv);
+                Type *rvt=NULL;
+                if (rv&&rv->kind==NODE_CALL_EXPR) rvt=infer(cx,rv);
+                /* 127.611: an error union `T!E` as the RECEIVER of a method
+                 * (`let y=g(); y.upper()`, `g().split(",")`,
+                 * `str.slice(s;0;3).upper()`) reads the value of a fallible
+                 * result exactly as a field read of it does (127.602): the
+                 * glue was handed the zero filler on a failure.  E4031 via
+                 * union_value_use, no `fix` (register 1.1).  A receiver named
+                 * like an import alias is a module call, not a value, and a
+                 * map lookup (`m.get(k).upper()`) stays with 127.610 as
+                 * union_access_base leaves it. */
+                if (rv&&rv->kind==NODE_IDENT&&!rvt) {
+                    char ab[128]; TOKSTR(ab,cx->src,rv);
+                    char mb[256];
+                    int sh=alias_shadowed(cx,rv);
+                    Decl *ad=tc_lookup(cx->env->names->module_scope,ab,(int)strlen(ab));
+                    if ((sh||(!import_module_path(cx,ab,mb,sizeof mb)
+                              &&!(ad&&ad->kind==DECL_IMPORT_ALIAS)))
+                        &&recv_ident_is_bound(cx,ab))
+                        rvt=infer_impl(cx,rv);
+                }
+                if (rvt&&rvt->kind==TY_ERROR_TYPE&&rvt->name!=MAP_LOOKUP_ERR
+                    &&cal->child_count>=2&&cal->children[1]) {
+                    char mn[128]; TOKSTR(mn,cx->src,cal->children[1]);
+                    char what[200];
+                    snprintf(what,sizeof what,"the receiver of the method '.%s'",mn);
+                    union_value_use(cx,rv,rvt,NULL,what);
+                }
             }
             /* 127.1/127.96/127.115/127.128: and, for a call whose receiver is
              * a VALUE rather than a module, enforce the receiver dispatch. */
