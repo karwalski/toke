@@ -788,6 +788,8 @@ static const Node *find_binding_node(const Node *root, const char *src,
 static const Node *find_binding_before(const Node *root, const char *src,
                                        const char *name, int nlen,
                                        const Node *use);
+static const Node *tk_binder_at(const Node *root, const char *src, const Node *use,
+                                const char *name, int nlen, const Node *anchor);
 
 /* Shift a freshly-parsed sub-AST's token offsets by `delta` so they point into
  * the real source instead of the throwaway wrap buffer (123.11-fu).
@@ -1129,7 +1131,19 @@ static const Node *find_binding_before(const Node *root, const char *src,
         tree_anchor_rec(root, use->start, &a);
         if (a) use = a;
     }
-    if (use) find_binding_before_rec(root, src, name, nlen, use, &best);
+    /* 127.625: a closure parameter in force at the use answers, not a
+     * same-named `let` of the enclosing function.  The position search
+     * below sees only let/loop bindings, so in `let fv=fn(a:i64):i64{<a};
+     * let a="x"` (or with the `let` first) the closure's `a` was typed as
+     * the str: a false E4031 on a valid program.  The lexical binder
+     * (tk_binder_at, the walk name resolution follows) is asked first; a
+     * NODE_PARAM it returns is handed back as is, and every caller types
+     * only BIND/MUT_BIND/LOOP_INIT, so the name is left to the parameter. */
+    if (use) {
+        const Node *lb = tk_binder_at(root, src, use, name, nlen, NULL);
+        if (lb && lb->kind == NODE_PARAM) return lb;
+        find_binding_before_rec(root, src, name, nlen, use, &best);
+    }
     return best ? best : find_binding_node(root, src, name, nlen);
 }
 
@@ -8224,6 +8238,11 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
         if (((!d||!d->def_node)&&cx->fn_node)||shadow) {
             /* Search the function body for local bindings with type annotations. */
             const Node *bn=shadow?shadow:find_binding_before(cx->fn_node,cx->src,nb,nlen,node);
+            /* 127.625: a closure parameter in force here (find_binding_before
+             * hands it back) is of its declared type. */
+            if (bn && bn->kind==NODE_PARAM)
+                return bn->child_count>1&&bn->children[1]
+                     ? resolve_type(cx,bn->children[1]) : mk_type(A,TY_UNKNOWN);
             if (bn && (bn->kind==NODE_BIND_STMT||bn->kind==NODE_MUT_BIND_STMT)) {
                 /* Annotated `let x:T=init` → type at [1]. */
                 if (bn->child_count>2&&bn->children[1]) return resolve_type(cx,bn->children[1]);

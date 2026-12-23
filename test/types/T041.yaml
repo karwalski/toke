@@ -1,0 +1,9 @@
+id: T041
+series: T
+description: "valid: a closure parameter shadows a same-named let of the enclosing function, before or after the closure, so `<a` is the parameter's i64 (127.625)"
+input: |
+  m=t;
+  f=k():i64{ let fv=fn(a:i64):i64{<a}; let a="x"; <fv(1) };
+  f=j():i64{ let a=@(1); let fv=fn(a:i64):i64{let q=a;<q+1}; <fv(2) };
+expected_exit_code: 0
+expected_error_codes: []

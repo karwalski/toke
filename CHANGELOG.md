@@ -842,6 +842,22 @@ One spec amendment, decided by the owner on 2026-11-15 (register 2.1 (a), 2.2, 2
 
 Tests: `C1860`–`C1866`, `D605`–`D608` (`6055e9ca`, `c79119a7`, `e5678505`, `e25bbd7d`, `c44d48a4`). Open: the response header block is not capped (138.49).
 
+### Fixed — type checker
+
+- **A closure parameter is the parameter inside the closure, whatever the
+  enclosing function binds to the same name** (127.625). The checker typed a
+  name in a closure body from the enclosing function's nearest `let` of that
+  name, before or after the closure, so `let fv=fn(a:i64):i64{<a}; let
+  a="x"` was a false E4031 ("expected 'i64', got 'str'"), and in an `sc`
+  block a later `let a=sc w(1)` made the closure's `<a` a false E4083. The
+  binding search now asks the lexical binder first (the walk name resolution
+  follows), and a closure parameter answers with its declared type. A real
+  mismatch on the parameter is now reported where it was hidden:
+  `fn(a:str):i64{<a}` beside `let a=1` is E4031 (it checked clean). Measured
+  with `--check` against base `ebde33c0`: 0 changed results over 4,353
+  sources (the toke tree, ooke, the website, toke-test-programs); emitted IR
+  byte-identical for the 1,273 that compile. Tests: T041, T042, T043.
+
 ### Fixed — parser
 
 - **`spawn&x`, the bitwise and of a binding named `spawn`, is the bitwise and

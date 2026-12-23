@@ -1,0 +1,13 @@
+id: T043
+series: T
+description: "valid: in an sc block, a later let that binds a task handle to a closure parameter's name does not make the closure's `<a` a returned handle (no E4083, 127.625)"
+input: |
+  m=t;
+  f=w(x:i64):i64{<x};
+  f=main():i64{
+    sc{ let fv=fn(a:i64):i64{<a}; let a=sc w(1); let r=fv(2); };
+    <0
+  };
+expected_exit_code: 0
+expected_error_codes: []
+expected_absent_codes: ["E4083", "E4031"]
