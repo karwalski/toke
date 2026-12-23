@@ -6,7 +6,7 @@ section: spec
 
 **Status:** proposed, story 131.57 (2026-12-23). **Owner ratification:** pending. **Reference implementation:**
 `scripts/edit/toke_edit.py`. **Benchmark:** `bench/edit/run_edit_bench.py`, result
-`bench/edit/results/20261223.json`. **Conformance:** C2451. **Tool:** toke-mcp `toke_edit`.
+`bench/edit/results/20261224.json`. **Conformance:** C2451. **Tool:** toke-mcp `toke_edit`.
 
 ## 1. What it is for
 
@@ -121,7 +121,7 @@ Every number is computed; no model is run. Edit pairs come only from git-tracked
 
 - 689 tracked `.tk` files (test/fuzz excluded); 47 that `tkc --fmt` does not parse, and 3 on which `tkc --min`
   is not idempotent (story 131.157), are skipped.
-- **2,636 edit pairs**: 625 integer-literal changes, 592 statement insertions, 566 statement deletions, 507
+- **2,634 edit pairs**: 623 integer-literal changes, 592 statement insertions, 566 statement deletions, 507
   renames of a let-bound name (each at a site chosen by sha256 of the path), 257 `tkc --lint --fix` results,
   74 pattern rewrites (each non-canonical form of a `patterns/` entry to its canonical form), 15
   `tkc --migrate` results.
@@ -147,45 +147,45 @@ Every number is computed; no model is run. Edit pairs come only from git-tracked
 Rule 2 comes before rule 3 because of `design.md`'s "no silent wrong answer": a dialect that sometimes edits
 the wrong place is worse than one that refuses.
 
-### 5.3 Result (toke main `11b12292`, tkc 3.2.0, 2026-12-23)
+### 5.3 Result (tkc 3.2.0 built at toke main `11b12292`, 2026-12-24)
 
 Survival: outcomes ok / refused / wrong when the patch made in the layout on the left is applied to the
 layout named in the column. Apply and anti-apply were exact on every pair for every dialect.
 
 | dialect | made in | pairs | to raw | to fmt | to min |
 |---|---|---:|---|---|---|
-| `whole` | raw | 2,636 | — | 225 / 0 / 0 | 2,621 / 0 / 0 |
-| `whole` | min | 2,621 | 2,621 / 0 / 0 | 225 / 0 / 0 | — |
-| `udiff3` | raw | 2,636 | — | 45 / 180 / 0 | 80 / 2,541 / 0 |
-| `udiff3` | min | 2,621 | 106 / 2,515 / 0 | 0 / 225 / 0 | — |
-| `udiff0` | raw | 2,636 | — | 84 / 141 / 0 | 106 / 2,515 / 0 |
-| `udiff0` | fmt | 225 | 85 / 133 / **7** | — | 0 / 225 / 0 |
-| `v4a` | raw | 2,636 | — | 45 / 180 / 0 | 80 / 2,541 / 0 |
-| `v4a` | min | 2,621 | 110 / 2,511 / 0 | 0 / 225 / 0 | — |
-| `span` | raw | 2,636 | — | 30 / 2 / **193** | 395 / 528 / **1,698** |
-| `span` | min | 2,621 | 416 / 0 / **2,205** | 0 / 0 / **225** | — |
-| `srl` | raw | 2,636 | — | 71 / 154 / 0 | 350 / 2,271 / 0 |
-| `sr` | raw | 2,636 | — | 111 / 114 / 0 | 1,473 / 1,148 / 0 |
-| `sr` | min | 2,621 | 1,509 / 1,112 / 0 | 46 / 179 / 0 | — |
-| **`srw`** | raw | 2,636 | — | **225 / 0 / 0** | **2,619 / 2 / 0** |
+| `whole` | raw | 2,634 | — | 225 / 0 / 0 | 2,619 / 0 / 0 |
+| `whole` | min | 2,619 | 2,619 / 0 / 0 | 225 / 0 / 0 | — |
+| `udiff3` | raw | 2,634 | — | 43 / 182 / 0 | 80 / 2,539 / 0 |
+| `udiff3` | min | 2,619 | 106 / 2,513 / 0 | 0 / 225 / 0 | — |
+| `udiff0` | raw | 2,634 | — | 83 / 142 / 0 | 106 / 2,513 / 0 |
+| `udiff0` | fmt | 225 | 84 / 134 / **7** | — | 0 / 225 / 0 |
+| `v4a` | raw | 2,634 | — | 43 / 182 / 0 | 80 / 2,539 / 0 |
+| `v4a` | min | 2,619 | 110 / 2,509 / 0 | 0 / 225 / 0 | — |
+| `span` | raw | 2,634 | — | 30 / 2 / **193** | 395 / 536 / **1,688** |
+| `span` | min | 2,619 | 414 / 0 / **2,205** | 0 / 0 / **225** | — |
+| `srl` | raw | 2,634 | — | 70 / 155 / 0 | 350 / 2,269 / 0 |
+| `sr` | raw | 2,634 | — | 108 / 117 / 0 | 1,459 / 1,160 / 0 |
+| `sr` | min | 2,619 | 1,494 / 1,125 / 0 | 46 / 179 / 0 | — |
+| **`srw`** | raw | 2,634 | — | **225 / 0 / 0** | **2,614 / 5 / 0** |
 | **`srw`** | fmt | 225 | **225 / 0 / 0** | — | **225 / 0 / 0** |
-| **`srw`** | min | 2,621 | **2,619 / 2 / 0** | **225 / 0 / 0** | — |
-| `srwl` | raw | 2,636 | — | 225 / 0 / 0 | 2,617 / 4 / 0 |
-| `srwl` | min | 2,621 | 2,607 / 14 / 0 | 225 / 0 / 0 | — |
+| **`srw`** | min | 2,619 | **2,614 / 5 / 0** | **225 / 0 / 0** | — |
+| `srwl` | raw | 2,634 | — | 225 / 0 / 0 | 2,606 / 13 / 0 |
+| `srwl` | min | 2,619 | 2,596 / 23 / 0 | 225 / 0 / 0 | — |
 
 The full table, every layout of every dialect, is in the result file.
 
-Size, median per pair (2,636 pairs as written, 2,621 in `min`):
+Size, median per pair (2,634 pairs as written, 2,619 in `min`):
 
 | dialect | raw: bytes | raw: cl100k | raw: o200k | min: bytes | min: cl100k | min: o200k |
 |---|---:|---:|---:|---:|---:|---:|
 | `whole` | 326 | 156 | 157 | 284 | 143 | 145 |
-| `udiff3` | 298.5 | 129 | 131 | 602 | 300 | 305 |
-| `v4a` | 314.5 | 126 | 126.5 | 619 | 297 | 301 |
+| `udiff3` | 299.5 | 129 | 131 | 602 | 300 | 305 |
+| `v4a` | 315 | 126 | 126.5 | 619 | 297 | 301 |
 | `span` | 78 | 32 | 32 | 78 | 31 | 31 |
 | `srl` | 174 | 66 | 69 | 608 | 290 | 295 |
 | `sr` | 75 | 26 | 27 | 70 | 24 | 25 |
-| `srw` | 75.5 | 26 | 27 | 70 | 25 | 26 |
+| `srw` | 76 | 26 | 27 | 70 | 25 | 26 |
 | `srw`, JSON framing | — | 33 | — | — | 30 | — |
 
 What the numbers say:
@@ -193,17 +193,18 @@ What the numbers say:
 - **Line-based dialects do not survive `--min`.** `--min` puts a program on one line, so a line diff of a
   `--min` file is the whole file twice (`udiff3`, `v4a`, `srl` cost more than `whole` there), and a line diff
   made on readable source finds none of its lines in the `--min` file: `udiff3` and `v4a` were refused on
-  2,541 of 2,621 such crossings.
+  2,539 of 2,619 such crossings.
 - **Byte spans corrupt silently.** `span` is the smallest after the search/replace forms, and on another
-  layout it applied and gave the wrong program in 1,698 of 2,621 crossings to `min`. A lint fix object is a
+  layout it applied and gave the wrong program in 1,688 of 2,619 crossings to `min`. A lint fix object is a
   fine thing for `tkc` to emit, against the bytes it read; it is not an edit format.
-- **Exact-text search/replace refuses rather than corrupts**, but whitespace stops it: `sr` survived 1,473 of
-  2,621 crossings from readable to `min`.
-- **`srw` meets every rule.** Exact in its own layout, zero wrong anywhere, ok on 6,138 of 6,142 crossings,
-  and the same size as `sr`, the smallest dialect measured. The four refusals are two edits whose context
+- **Exact-text search/replace refuses rather than corrupts**, but whitespace stops it: `sr` survived 1,459 of
+  2,619 crossings from readable to `min`.
+- **`srw` meets every rule.** Exact in its own layout, zero wrong anywhere, ok on 6,128 of 6,138 crossings,
+  and the same size as `sr`, the smallest dialect measured. The ten refusals are five edits whose context
   holds text `--min` spells differently: a string literal with raw newlines, which `--min` writes as `\n`
-  (examples/pagehandler/main.tk), and a `#` line that `--min` drops as a comment (test/gbnf/extra/x66.tk).
-  Both were refused, not misapplied.
+  (examples/pagehandler/main.tk); a `#` line that `--min` drops as a comment (test/gbnf/extra/x66.tk); and a
+  chained tuple index with a blank or comment in it, `a.0 .1`, which `--min` joins to `a.0.1`, where the lexer
+  reads `0.1` as one token (test/gbnf/extra/x02.tk, x03.tk, x90.tk). All were refused, not misapplied.
 - **The lint mapping holds.** For all 257 files with fixable lint findings (434 fix objects), the edit
   built from the fix objects reproduced one `--lint --fix` round, reversed exactly, and applied to the `--min`
   layout with the right result.
@@ -222,7 +223,7 @@ That is story 131.156, which also holds the question of an `edit` family in the 
 - A comment inside the matched region is replaced with it (§2.1 rule 3), so an edit written against `--min`
   text drops the comments of the region it rewrites in a commented file.
 - A text that `--min` spells differently from the source (a string literal with raw newlines, a legacy `#`
-  comment) does not match across those layouts; the block is refused.
+  comment, a chained tuple index written `a.0 .1`) does not match across those layouts; the block is refused.
 - Block framing cannot carry a line that reads as a marker (§2); the JSON framing can.
 - `tkc --fmt` and `tkc --min` do not yet agree on every program (story 131.157), so a check that compares a
   result with `tkc --min` is only as good as `--min` on that program.
