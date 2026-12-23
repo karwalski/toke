@@ -150,6 +150,22 @@
    "expect": "m=main;f=main():i64{let x=mut.5;<x};"
   },
   {
+   "name": "reverse-dependent-blocks",
+   "note": "reversing goes last block first, so it restores the source",
+   "text": "m=main;f=main():i64{let x=mut.5;<x};",
+   "patch": "<<<<<<< SEARCH\nx=x+1;<x\n=======\n<x\n>>>>>>> REPLACE\n<<<<<<< SEARCH\nx=x*2;<x\n=======\n<x\n>>>>>>> REPLACE\n",
+   "reverse": true,
+   "expect": "m=main;f=main():i64{let x=mut.5;x=x*2;x=x+1;<x};"
+  },
+  {
+   "name": "reverse-chain",
+   "note": "a->b then b->c reverses to a",
+   "text": "x=c;",
+   "patch": "<<<<<<< SEARCH\na\n=======\nb\n>>>>>>> REPLACE\n<<<<<<< SEARCH\nb\n=======\nc\n>>>>>>> REPLACE\n",
+   "reverse": true,
+   "expect": "x=a;"
+  },
+  {
    "name": "half-shift",
    "note": "`<` `1` is not in `x<<1`: `<<` is one token, so the block matches nowhere",
    "text": "m=main;f=main():i64{let x=3;let y=x<<1;<y};",

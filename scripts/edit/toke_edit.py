@@ -348,8 +348,9 @@ def gen_blocks(old, new, granularity="token", match="exact"):
     region plus the least context -- whole units, grown one significant unit
     at a time on each side -- such that its search text applies (exactly
     once) to the text it meets going forwards, new[:start] + old[start:],
-    and its replace text applies to the text the reverse patch meets,
-    old[:start] + new[start:]. So every patch applies and anti-applies in
+    and its replace text applies to the text the reverse patch meets. A
+    patch is reversed last block first, so that is new[:end] + old[end:],
+    the later blocks undone. So every patch applies and anti-applies in
     the layout it was generated in. A block whose context would reach into
     the previous block or the next region is merged with it. Pure
     insertions get context like any other region. `match` is the applier
@@ -381,7 +382,7 @@ def gen_blocks(old, new, granularity="token", match="exact"):
                 continue
             so, sn = old[op[lo_o]:op[hi_o]], new[np_[lo_n]:np_[hi_n]]
             fwd = new[:np_[lo_n]] + old[op[lo_o]:]
-            rev = old[:op[lo_o]] + new[np_[lo_n]:]
+            rev = new[:np_[hi_n]] + old[op[hi_o]:]
             if _block_ok(fwd, so, sn, tokens) and _block_ok(rev, sn, so, tokens):
                 done.append((lo_o, hi_o, lo_n, hi_n))
                 break
@@ -471,8 +472,12 @@ def parse_blocks(text, framing="block"):
 
 
 def apply_blocks(text, blocks, match="exact", reverse=False):
+    """Apply blocks first to last; reverse undoes them, so it swaps search and
+    replace and goes last to first (each block was written against the text
+    its predecessors left). Blocks are named by their place in the patch."""
     fn = apply_block_tokens if match == "tokens" else apply_block_exact
-    for n, (s, r) in enumerate(blocks, 1):
+    order = list(enumerate(blocks, 1))
+    for n, (s, r) in reversed(order) if reverse else order:
         if reverse:
             s, r = r, s
         try:

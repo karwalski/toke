@@ -74,7 +74,10 @@ Blocks are applied in order, each to the text the previous one produced.
    `(*`, `*)`, `==`, `//`, `<=`, `<<`, `>=`, `>>`, `!=`, `||`, `&&`, or the parts of a float, as in `t.1`+`.5`),
    the applier inserts one space.
 
-An edit is **reversed** by applying each block with its search and replace texts swapped, in the same order.
+An edit is **reversed** by applying its blocks last to first, each with its search and replace texts swapped.
+The order matters: each block was written against the text the blocks before it left, so undoing them in the
+original order can give another program. A reversed block obeys the same rules, so an edit whose replace text
+is empty or not unique in the edited program is refused, not undone at a guess.
 
 The contract across layouts is the token sequence: applying an edit to any layout of a program gives a
 text whose `tkc --min` is the `tkc --min` of the intended program. Within one layout it is the bytes.

@@ -6,6 +6,7 @@ compiler's own canonicalisation on in-tree programs.
 """
 import json
 import os
+import random
 import subprocess
 import sys
 
@@ -176,6 +177,42 @@ def test_render_moves_near_markers_to_json(line):
     p = te.Patch("srw", old, new)
     assert p.framing == "json"
     assert p.apply(old) == new and p.anti_apply(new) == old
+
+
+def test_random_edits_reverse_or_refuse():
+    """Undoing an edit that applied gives the old tokens back or is refused:
+    never another program. And no splice makes or breaks a token."""
+    rnd = random.Random(13157)
+    atoms = ["a", "b", "1", "2", ".", "=", "<", ">", "!", "&", "|", "(", ")", ";", "/", "+"]
+    done = refused = 0
+    for _ in range(6000):
+        src = "".join(rnd.choice(atoms) for _ in range(rnd.randint(4, 14)))
+        text, blocks = src, []
+        for _ in range(rnd.randint(1, 3)):
+            t = _toks(text)
+            if not t:
+                break
+            i = rnd.randrange(len(t))
+            j = min(len(t), i + rnd.randint(1, 3))
+            search = " ".join(t[i:j])
+            repl = "".join(rnd.choice(atoms) for _ in range(rnd.randint(0, 3)))
+            try:
+                out = te.apply_block_tokens(text, search, repl)
+            except te.ApplyError:
+                continue
+            assert _toks(out) == t[:i] + _toks(repl) + t[j:], (text, search, repl)
+            text = out
+            blocks.append((search, repl))
+        if not blocks:
+            continue
+        try:
+            back = te.apply_blocks(text, blocks, "tokens", reverse=True)
+        except te.ApplyError:
+            refused += 1
+            continue
+        done += 1
+        assert _toks(back) == _toks(src), (src, blocks)
+    assert done > 1000 and refused > 100
 
 
 def test_udiff_no_newline_at_eof():
