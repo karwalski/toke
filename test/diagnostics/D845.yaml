@@ -1,0 +1,15 @@
+id: D845
+series: D
+description: "139.15 control: the same file with no member read and no sum label cannot need a layout, so its unused import is still reported and fixed though the file does not type-check"
+input: |
+  m=t;
+  i=ty:d845.ty;
+  i=mk:d845.mk;
+  f=main():i64{<mk.num(3)};
+flags: --lint
+expected_exit_code: 0
+expected_error_codes: ["unused-import"]
+expected_fixed_output: |
+  m=t;
+  i=mk:d845.mk;
+  f=main():i64{<mk.num(3)};

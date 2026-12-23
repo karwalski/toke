@@ -833,6 +833,57 @@ static int import_drop_rechecks(const LintOptions *o, const char *src,
     return nr != NULL;
 }
 
+/* 139.15: in a file that does not type-check (most often because the
+ * interfaces of its user modules are not on the search path) the re-check
+ * above has nothing to compare with, so an import that supplies only a layout
+ * cannot be told from an unused one: `mk.mk(3).x` needs the import of the
+ * module that declares `$pt`, and nothing in the file names it (E4034 without
+ * it).  1 when the file holds a form that may need such a layout:
+ *   - a member read whose receiver is not an import alias, or
+ *   - an `mt` arm label other than the result, option and scalar ones (a sum
+ *     type's variant, whose own type may be the import's), or
+ *   - a binding named like an import alias, which a member read may mean. */
+static int is_import_alias(const Node *root, const char *src, const Node *id)
+{
+    for (int i = 0; i < root->child_count; i++) {
+        const Node *imp = root->children[i];
+        if (!imp || imp->kind != NODE_IMPORT) continue;
+        for (int j = 0; j < imp->child_count; j++)
+            if (is_ident(imp->children[j])) {
+                if (ident_eq(imp->children[j], id, src)) return 1;
+                break;
+            }
+    }
+    return 0;
+}
+
+static int may_need_import_layout(const Node *root, const Node *n, const char *src)
+{
+    if (!n) return 0;
+    if (n->kind == NODE_FIELD_EXPR && n->child_count > 0 && n->children[0]
+        && !(n->children[0]->kind == NODE_IDENT
+             && is_import_alias(root, src, n->children[0])))
+        return 1;
+    if ((n->kind == NODE_BIND_STMT || n->kind == NODE_MUT_BIND_STMT
+         || n->kind == NODE_LOOP_INIT || n->kind == NODE_PARAM)
+        && n->child_count > 0 && is_import_alias(root, src, n->children[0]))
+        return 1;
+    if (n->kind == NODE_MATCH_ARM) {
+        if (n->child_count > 1 && is_import_alias(root, src, n->children[1]))
+            return 1;
+        const char *s;
+        int len = node_name(n->child_count > 0 && n->children[0] ? n->children[0] : n,
+                            src, &s), known = 0;
+        for (int i = 0; lint_predefined_types[i] && !known; i++)
+            known = (int)strlen(lint_predefined_types[i]) == len
+                    && memcmp(lint_predefined_types[i], s, (size_t)len) == 0;
+        if (!known) return 1;
+    }
+    for (int i = 0; i < n->child_count; i++)
+        if (may_need_import_layout(root, n->children[i], src)) return 1;
+    return 0;
+}
+
 /* ── Rule: unused-import ──────────────────────────────────────────────── */
 
 /*
@@ -861,6 +912,11 @@ static int rule_unused_import(const Node *root, const char *src,
      * establishes (`r.text` on the `$res` another module returns, E4034
      * without it, 138.40).  A use only codegen needs is not seen. */
     int probe = opts && opts->typed && opts->recheck;
+    if (!probe)     /* 139.15: nothing to re-check; report only what is certain */
+        for (int i = 0; i < root->child_count; i++)
+            if (root->children[i] && root->children[i]->kind != NODE_IMPORT
+                && may_need_import_layout(root, root->children[i], src))
+                return 0;
     int drop_s[64], drop_e[64], drop_n = 0;
 
     for (int i = 0; i < root->child_count; i++) {

@@ -1,0 +1,16 @@
+id: D844
+series: D
+description: "139.15: in a file that does not type-check (its modules' interfaces are not on the search path) an import that may supply a record layout is not reported unused, and --fix keeps it -- deleting `ty` is E4034 in the build of the program"
+input: |
+  m=t;
+  i=ty:d844.ty;
+  i=mk:d844.mk;
+  f=main():i64{<mk.mk(3).x};
+flags: --lint
+expected_exit_code: 0
+expected_absent_codes: ["unused-import"]
+expected_fixed_output: |
+  m=t;
+  i=ty:d844.ty;
+  i=mk:d844.mk;
+  f=main():i64{<mk.mk(3).x};
