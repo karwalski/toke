@@ -186,10 +186,16 @@ int64_t tk_yaml_arr_w(int64_t v, int64_t key) {
 
 /* 127.577: yaml.fromjson(s:$str):$str!$yamlerr.  The YAML is refused, never
  * truncated, past 1 MiB + 64 bytes per input byte (at most 256 MiB) or past
- * 256 levels of nesting: $toolarge, whose messages are literals in yaml.c. */
+ * 256 levels of nesting: $toolarge, whose messages are literals in yaml.c.
+ * 127.600: an input that is not JSON is $parse, never a partial document;
+ * its message ends with the byte offset of the first byte that is not JSON
+ * (copied through tk_err_msg's per-thread ring, as yaml_raise_at's are). */
 int64_t tk_yaml_fromjson_w(int64_t json) {
     if (!json) return yaml_raise(YAML_ERR_PARSE, "yaml.fromjson: null input");
-    StrYamlResult r = yaml_from_json_r((const char *)(intptr_t)json);
+    size_t at = 0;
+    StrYamlResult r = yaml_from_json_at((const char *)(intptr_t)json, &at);
+    if (r.is_err && r.err.kind == YAML_ERR_PARSE)
+        return yaml_raise(r.err.kind, tk_err_msg("%s at byte %zu", r.err.msg, at));
     if (r.is_err) return yaml_raise(r.err.kind, r.err.msg);
     tk_current_error = 0;   /* 127.123: an ok return MUST clear the slot. */
     return (int64_t)(intptr_t)r.ok;
