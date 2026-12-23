@@ -7783,8 +7783,8 @@ int map_lit_typed_empty(const Node *n) {
  * E4076.  Judged only where both types are named sums or records the checker
  * can lay out and the callee is a user function -- a local one (or a function
  * value) whose type infer() knows, or `alias.fn` from a user module's
- * interface.  A std.* callee keeps 127.182's payload-less re-raise: that is
- * the sentinel ABI, not this decision.  `!$none`, `!str` and a type the
+ * interface.  A std.* callee and a map lookup's miss are judged below
+ * (reraise_named_check, reraise_map_miss_check).  `!$none`, `!str` and a type the
  * checker cannot resolve are not judged.
  *
  * No `fix`: the repair is a choice -- declare the function with the callee's
@@ -7832,49 +7832,88 @@ static int reraise_records_agree(const Type *a, const Type *b) {
 }
 
 /*
- * 127.587 -- `!` inside a function declaring `T!$s`, `$s` a SUM, on a std
- * call (or on a value already bound from one) whose error type is not `$s`.
- * Codegen re-raises a std error that does not pass through (llvm.c
- * stdlib_err_passes_through: the same type, or two records of one layout --
- * never into a sum) payload-less: a `$s` box with no variant (tag -1).
- * `f=viasum(s:str):i64!$serr{let v=toml.load(s)!$serr;<1}` and
- * `json.bool(o;k)!$s4` passed --check; a match on the re-raised value took
- * its last arm (C083 once asserted that) and, since 127.581, traps RT012.  A
- * record or a str error cannot become one of a sum's variants, nor can a
- * variant of a different sum, any more than a user error can (127.225):
- * E4076, judged as the user -> user re-raise is.  The error type of a std
- * call is its interface's "error" key or the spelling after '!'; of any
- * other operand that is not a call (`let r=toml.load(s); r!$serr`), the
- * union type the checker gave it.  A record target is not judged here (a
- * std record of the same layout passes through, and a let-bound user error
- * keeps its RT010 backstop).  No `fix`: as for 127.225, the repair is a
- * choice.
+ * 127.587, 127.631 -- `!` inside a function declaring `T!$t` on a std call
+ * (or on a value already bound from a fallible call) whose error type is not
+ * `$t`.  Codegen passes such an error through only into the same type or
+ * between two records of one layout (llvm.c stdlib_err_passes_through);
+ * anything else is re-raised payload-less.  For a sum that is a box with no
+ * variant (tag -1): `f=viasum(s:str):i64!$serr{let v=toml.load(s)!$serr;<1}`
+ * passed --check, and a match on the re-raised value took its last arm (C083
+ * once asserted that) and, since 127.581, traps RT012.  For a record it is a
+ * nil: `t=$myerr{code:i64;why:$str}` over toml's {msg:str} passed --check
+ * and `e.code` trapped RT005 (127.631).  A record or a str error cannot
+ * become a variant of a sum or a record of another layout, nor can a variant
+ * of a different sum become one of this sum's, any more than a user error
+ * can (127.225): E4076, judged as the user -> user re-raise is.  A std SUM
+ * into a record (`file.read(p)!$configerr`) arrives as the same nil and is
+ * NOT judged yet: ooke's sources use it at 15 sites whose callers read no
+ * field, and they migrate first (127.696).  The error type of a std call is
+ * its interface's "error" key or the spelling after '!'; of any other operand
+ * that is not a call (`let r=toml.load(s); r!$serr`), the union type the
+ * checker gave it.  A record whose fields have the same types in the same
+ * order passes through and is accepted; so is one the checker cannot lay
+ * out.  No `fix`: as for 127.225, the repair is a choice.
  */
-static void reraise_into_sum_check(Ctx *cx, const Node *node, const char *from,
-                                   const char *what) {
+static void reraise_named_check(Ctx *cx, const Node *node, const char *from,
+                                const Type *from_rec, const char *what) {
     const char *to = cx->fn_ret->name[0] == '$' ? cx->fn_ret->name + 1 : cx->fn_ret->name;
-    if (!from || !*to || reraise_err_shape(cx, to) != 2) return;
-    const char *fn = from[0] == '$' ? from + 1 : from;
+    if (!from || !*to) return;
+    int ts = reraise_err_shape(cx, to);
+    if (!ts) return;
+    const char *dot = strrchr(from, '.');     /* std.llmtool's `llm.llmerr` */
+    const char *fn = dot ? dot + 1 : from;
+    if (fn[0] == '$') fn++;
     if (!*fn || !strcmp(fn, to)) return;
     int fs = reraise_err_shape(cx, fn);
     int is_str = !strcmp(fn, "str");
     if (!fs && !is_str) return;               /* an error type not known here */
+    if (fs == 2 && ts == 1) return;                        /* not yet: 127.696 */
+    if (fs == 1 && ts == 1) {
+        if (!from_rec || from_rec->field_count < 1)
+            from_rec = imported_struct_type(cx, fn, 0);
+        if (reraise_records_agree(from_rec, cx->fn_ret) != 0) return;
+    }
     if (!tc_first_report(cx, node) || !tc_can_emit(cx)) return;
-    char msg[512], exp[160], got[160];
+    char msg[512], exp[160], got[160], why[200];
     snprintf(got, sizeof got, "%s%s", is_str ? "" : "$", fn);
+    snprintf(why, sizeof why, ts == 2 ? "%s cannot become a variant of the sum '$%s'"
+                                      : "%s cannot become the record '$%s'",
+             is_str ? "a str" : fs == 2 ? "a variant of another sum"
+             : ts == 2 ? "a record" : "a record of another layout", to);
     snprintf(msg, sizeof msg,
              "'!' re-raises the error of %s, of type '%s', into this "
-             "function's error type '$%s'; %s cannot become a variant of the "
-             "sum '$%s'. Declare the function '!%s', or match the error and "
-             "return a '$%s' value", what, got, to,
-             is_str ? "a str" : fs == 2 ? "a variant of another sum" : "a record",
-             to, got, to);
+             "function's error type '$%s'; %s. Declare the function '!%s', or "
+             "match the error and return a '$%s' value", what, got, to, why, got, to);
     snprintf(exp, sizeof exp, "$%s", to);
     diag_emit(DIAG_ERROR, E4076, node->start, node->line, node->col, msg,
               "expected", exp, "got", got, (const char *)NULL);
 }
-static void check_std_reraise_into_sum(Ctx *cx, const Node *node,
-                                       const char *ab, const char *mb) {
+
+/*
+ * 127.631 -- `m.get(k)!$s` with `$s` a SUM.  A map lookup's miss carries no
+ * payload (semantics.md 10.1), so there is no variant to re-raise: the caller
+ * got the tag -1 box and its variant match trapped RT012.  E4076, no `fix`
+ * (which variant a miss means is the program's choice).  Into a record the
+ * miss still propagates payload-less: `m.get(k)!$e` is semantics.md 10.1's
+ * documented form (C881), its caller decides on the channel, and a read of
+ * one of `$e`'s fields traps RT005 (127.696).
+ */
+static void reraise_map_miss_check(Ctx *cx, const Node *node) {
+    const char *to = cx->fn_ret->name[0] == '$' ? cx->fn_ret->name + 1 : cx->fn_ret->name;
+    if (reraise_err_shape(cx, to) != 2) return;
+    if (!tc_first_report(cx, node) || !tc_can_emit(cx)) return;
+    char msg[512], exp[160];
+    snprintf(msg, sizeof msg,
+             "'!' re-raises the miss of a map lookup into this function's "
+             "error type '$%s'; a miss carries no error value, so it is no "
+             "variant of the sum '$%s'. Match the lookup and return a '$%s' "
+             "value for the miss", to, to, to);
+    snprintf(exp, sizeof exp, "$%s", to);
+    diag_emit(DIAG_ERROR, E4076, node->start, node->line, node->col, msg,
+              "expected", exp, "got", "a map lookup's miss", (const char *)NULL);
+}
+static void check_std_reraise(Ctx *cx, const Node *node,
+                              const char *ab, const char *mb) {
     const ImportedFunc *f = imported_func_lookup(cx->env->names, ab, mb);
     if (!f) return;
     char from[128] = {0};
@@ -7886,7 +7925,7 @@ static void check_std_reraise_into_sum(Ctx *cx, const Node *node,
     }
     char what[300];
     snprintf(what, sizeof what, "std call '%s.%s'", ab, mb);
-    reraise_into_sum_check(cx, node, from, what);
+    reraise_named_check(cx, node, from, NULL, what);
 }
 
 static void check_reraise_type(Ctx *cx, const Node *node, const Type *inner) {
@@ -7894,13 +7933,15 @@ static void check_reraise_type(Ctx *cx, const Node *node, const Type *inner) {
     if (node->child_count < 1 || !node->children[0]) return;
     const Node *call = node->children[0];
     if (call->kind != NODE_CALL_EXPR) {                     /* 127.587 */
-        if (inner && inner->kind == TY_ERROR_TYPE && inner->name) {
+        if (inner && inner->kind == TY_ERROR_TYPE && inner->name == MAP_LOOKUP_ERR) {
+            reraise_map_miss_check(cx, node);               /* 127.631 */
+        } else if (inner && inner->kind == TY_ERROR_TYPE && inner->name) {
             char what[160] = "this value";
             if (call->kind == NODE_IDENT && call->tok_len > 0 && call->tok_len < 120) {
                 char nb[128]; TOKSTR(nb, cx->src, call);
                 snprintf(what, sizeof what, "'%s'", nb);
             }
-            reraise_into_sum_check(cx, node, inner->name, what);
+            reraise_named_check(cx, node, inner->name, inner, what);
         }
         return;
     }
@@ -7922,7 +7963,7 @@ static void check_reraise_type(Ctx *cx, const Node *node, const Type *inner) {
         const char *mp = import_module_path(cx, ab, pb, sizeof pb);
         if (!mp) return;
         if (!strncmp(mp, "std.", 4) || !strcmp(mp, "std")) {
-            check_std_reraise_into_sum(cx, node, ab, mb);   /* 127.587 */
+            check_std_reraise(cx, node, ab, mb);   /* 127.587 */
             return;
         }
         const ImportedFunc *f = imported_func_lookup(cx->env->names, ab, mb);

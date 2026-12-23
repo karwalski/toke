@@ -1269,7 +1269,7 @@ the intended pattern is not knowable from the rejected one.
 
 ### E4076
 
-**`!` re-raises a user error into a different error type, or a std error into a sum of another type**
+**`!` re-raises an error into an error type that cannot hold it**
 
 | Field    | Value |
 |----------|-------|
@@ -1286,14 +1286,16 @@ Owner decision 2026-10-01 §2.3 made it a check-time error.
 
 The error passes through `!` into the same type, or into a record whose
 fields have the same types in the same order. Any other pair of named sum
-or record types is E4076. A `std.*` callee (story 127.587), or a value
-bound from one (`let r=toml.load(s); r!$serr`), is judged when this
-function's error type is a sum: a std record, a `str` error, or a variant of
-another sum cannot become one of the sum's variants, so re-raising it into a
-sum of another type is E4076 (it used to be re-raised as a box with no
-variant, which a match on it could not dispatch). Into a record, a std error
-is not judged here (a record of the same layout passes through). Neither are
-`!str`, `!$none`, or a type the checker cannot resolve. There is no `fix`, because
+or record types is E4076. A `std.*` callee (stories 127.587, 127.631), or a
+value bound from one (`let r=toml.load(s); r!$serr`), is judged by the same
+rule: a std record, a `str` error, or a variant of another sum cannot become
+one of a sum's variants, and a std record of another layout or a `str` error
+cannot become a record. Such an error used to be re-raised with no payload: a
+match on the sum trapped `RT012`, and a read of the record's field trapped
+`RT005`. A map lookup's miss (`m.get(k)!$s`) carries no error value, so into a
+sum it is E4076. Not judged yet are a std sum and a map lookup's miss into a
+record, which still propagate with no payload (story 127.696); nor are `!str`,
+`!$none`, and a type the checker cannot resolve. There is no `fix`, because
 the repair is a choice: declare the function with the callee's error type,
 or match the error and return a value of this function's own type:
 `mt inner(n){$ok:v v;$err:e <$eb{$q:1}}`.

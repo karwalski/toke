@@ -611,10 +611,14 @@ error union type. Its semantics are:
    or record types is a check-time error `[errors.md E4076]`. A re-raise
    the checker cannot judge, between two types whose layouts differ, traps
    `RT010` when the error occurs (memory-model §6.6). An error from a
-   `std.*` call, or from a value bound from one, cannot be re-raised into a
-   sum of another type: a std record, a `str` error, or another sum's
-   variant is not one of that sum's variants `[errors.md E4076]` (127.587).
-   Into a record whose layout differs, it is re-raised without its payload.
+   `std.*` call, or from a value bound from one, follows the same rule: a
+   std record, a `str` error, or another sum's variant is not one of a sum's
+   variants, and a std record of another layout or a `str` error is not this
+   function's record `[errors.md E4076]` (127.587, 127.631). A map lookup's
+   miss carries no error value (10.1), so `m.get(k)!$s` with `$s` a sum is
+   `[errors.md E4076]` too. Not judged yet (127.696): a std sum, or a map
+   miss, re-raised into a record. It arrives with no payload, so the caller's
+   `$err` arm is taken and a read of a field of the error traps `RT005`.
 6. A call through a function value (a `let` bound to a function, a copy of
    `&f`, a closure, an array element, an immediately applied closure) is a
    call of that value's signature, and the error type is part of the
