@@ -7,8 +7,8 @@
 # typed as the element, and the coverage check ran over its variants against
 # the arms $ok/$err.  127.424 / 127.426 exempted record elements only.
 #
-# Negative control: TKC=<a48914e2's toke> -- cases 1 and 2 red
-# (build-failed / E4010); 3-6 green on both.
+# Negative control: TKC=<a48914e2's toke> -- cases 1-3 red
+# (build-failed, or the false E4010 on the outer match); 4-6 green on both.
 #
 # Story: 127.633
 

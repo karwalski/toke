@@ -8,3 +8,6 @@ input: |
 expected_exit_code: 1
 expected_error_codes: ["E4031"]
 expected_fix_absent: true
+expected_diag_field:
+  field: expected
+  value: "a numeric type"
