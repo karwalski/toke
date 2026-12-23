@@ -24,6 +24,13 @@
  * Errors follow 114.53/127.67: set tk_current_error and return an empty array
  * (or 0.0), because an empty result is itself meaningful and the 0 sentinel
  * cannot carry the difference on its own.
+ *
+ * 127.635: an empty ANSWER is $ok with zero elements, not $dferr — describe of
+ * a frame with no numeric column, anomalies on an empty or constant column or
+ * with no row past the threshold, groupstats and timeseries on a frame with
+ * no rows.  Errors are values for failures (docs/about/design.md); "nothing
+ * matched" is a result.  $dferr is kept for a null dataframe, an absent
+ * column or one of the wrong type, an invalid window and allocation failure.
  */
 #include "analytics.h"
 #include <stdint.h>
@@ -58,6 +65,15 @@ static void an_raise(const char *msg) {
  * before, with the box raised. */
 static int64_t empty_arr(const char *msg) { an_raise(msg); return tk_arr_alloc(0, 0); }
 
+/* 127.635: an empty answer — $ok, zero elements.  `op` names the call for the
+ * one failure left on this path, the allocation of the empty array itself. */
+static int64_t ok_empty(const char *op) {
+    int64_t h = tk_arr_alloc(0, 0);
+    if (!h) return empty_arr(tk_err_msg("%s: out of memory", op));
+    tk_current_error = 0;
+    return h;
+}
+
 /* Why column `name` of `df` cannot be used as a column of type `want`, or
  * NULL when it can.  The C cores return the same empty result for an absent
  * column, a column of the wrong type and an allocation failure; checking the
@@ -80,9 +96,9 @@ int64_t tk_analytics_describe_w(int64_t df) {
     uint64_t nnum = 0;
     for (uint64_t i = 0; i < ((TkDataframe *)(intptr_t)df)->ncols; i++)
         if (((TkDataframe *)(intptr_t)df)->cols[i].type == DF_COL_F64) nnum++;
+    if (nnum == 0) return ok_empty("analytics.describe");   /* 127.635 */
     DescribeResult r = analytics_describe((TkDataframe *)(intptr_t)df);
-    if (!r.rows) return empty_arr(nnum ? "analytics.describe: out of memory"
-                                       : "analytics.describe: no numeric column");
+    if (!r.rows) return empty_arr("analytics.describe: out of memory");
     tk_current_error = 0;
 
     int64_t n = (int64_t)r.ncols;
@@ -156,16 +172,13 @@ int64_t tk_analytics_anomalies_w(int64_t df, int64_t col, int64_t threshold) {
     memcpy(&z, &threshold, sizeof z);
     AnomalyResult r = analytics_anomalies((TkDataframe *)(intptr_t)df,
                                           (const char *)(intptr_t)col, z);
-    /* 127.588: the core also returns no array for an empty column, a
-     * constant column and a column with no row past the threshold; those
-     * are still $dferr here (127.635 decides whether they are an empty
-     * $ok), and the message says which. */
+    /* 127.635: the core also returns no array for an empty column, a
+     * constant column (stddev 0) and a column with no row past the
+     * threshold.  Each is the answer "no outlier": $ok, zero indices.  Only
+     * an allocation failure, which the core flags, is $dferr. */
     if (!r.outlier_indices) {
-        DfCol *c = df_column((TkDataframe *)(intptr_t)df, (const char *)(intptr_t)col);
-        return empty_arr(c && c->nrows == 0
-            ? tk_err_msg("analytics.anomalies: empty column: %s", (const char *)(intptr_t)col)
-            : tk_err_msg("analytics.anomalies: no row reaches the threshold in column: %s",
-                         (const char *)(intptr_t)col));
+        if (r.oom) return empty_arr("analytics.anomalies: out of memory");
+        return ok_empty("analytics.anomalies");
     }
     tk_current_error = 0;
 
@@ -188,10 +201,9 @@ int64_t tk_analytics_groupstats_w(int64_t df, int64_t groupcol, int64_t valuecol
     GroupStatResult r = analytics_groupstats((TkDataframe *)(intptr_t)df,
                                              (const char *)(intptr_t)groupcol,
                                              (const char *)(intptr_t)valuecol);
-    if (!r.rows)   /* an empty frame is still $dferr: 127.635 */
-        return empty_arr(((TkDataframe *)(intptr_t)df)->nrows == 0
-                             ? "analytics.groupstats: empty dataframe"
-                             : "analytics.groupstats: out of memory");
+    if (((TkDataframe *)(intptr_t)df)->nrows == 0)   /* 127.635: no group */
+        return ok_empty("analytics.groupstats");
+    if (!r.rows) return empty_arr("analytics.groupstats: out of memory");
     tk_current_error = 0;
 
     int64_t n = (int64_t)r.ngroups;
@@ -255,9 +267,10 @@ int64_t tk_analytics_timeseries_w(int64_t df, int64_t tscol, int64_t valuecol,
                                            window);
     if (!ts.values || !ts.timestamps) {
         free(ts.values); free(ts.timestamps);
-        return empty_arr(((TkDataframe *)(intptr_t)df)->nrows == 0   /* 127.635 */
-                             ? "analytics.timeseries: empty dataframe"
-                             : "analytics.timeseries: out of memory");
+        /* 127.635: a column with no rows has no bucket: $ok, zero points */
+        DfCol *tc = df_column((TkDataframe *)(intptr_t)df, (const char *)(intptr_t)tscol);
+        if (tc && tc->nrows == 0) return ok_empty("analytics.timeseries");
+        return empty_arr("analytics.timeseries: out of memory");
     }
     tk_current_error = 0;
 
