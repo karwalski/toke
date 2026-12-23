@@ -55,6 +55,7 @@ void diag_emit_span(DiagSeverity severity, int code,
 int  diag_error_count(void);
 void diag_reset(void);
 void diag_suppress(int on);
+int  diag_suppressed(void);   /* 127.570 */
 void diag_reset_counts(void);
 
 /* Alternate format selector used by main.c (TEXT=0, JSON=1, SARIF=2). */

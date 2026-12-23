@@ -52,6 +52,11 @@ typedef enum {
     TY_PTR,          /* raw pointer *T — FFI only */
     TY_MAP,          /* [K:V] — key type in ->elem, value type via ->field_types[0] */
     TY_UNKNOWN,      /* sentinel: sub-expression already emitted an error */
+    /* 127.570 (ADR-0017 D4.1): a task handle `sc():T`, the type of `sc E`;
+     * the task's result type T in ->elem (an error union for a fallible
+     * task).  Appended, never inserted: no Type is serialised by number, but
+     * keep the earlier kinds where they are. */
+    TY_TASK,
 } TypeKind;
 
 #define E4040 4040  /* map key type mismatch                          */
@@ -71,6 +76,12 @@ typedef enum {
 #define E4079 4079  /* `as str` cast of a composite (record / array / map) */
 #define E4080 4080  /* match on a record value names variants: a record has none */
 #define E4081 4081  /* task.spawn / spawn operand is not a function value taking no parameters */
+/* 127.570 (ADR-0017 D4.4): the `sc` task rules.  No `fix` on any of them. */
+#define E4082 4082  /* task expression `sc E` outside an sc block of its own function body */
+#define E4083 4083  /* a task handle escapes the sc block that started its task */
+#define E4084 4084  /* a fallible task's result is not read on every path through its block */
+#define E4085 4085  /* the operand of an `sc` task is not a call */
+#define E5003 5003  /* a task in an {arena} block belongs to an sc block outside it */
 #define E9036 9036  /* construct the language specifies is not yet implemented by this compiler (127.569) */
 
 typedef struct Type {
@@ -115,6 +126,16 @@ int tk_type_is_fnval(const Type *t);
 int tk_type_identical(const Type *a, const Type *b);
 int type_check(const Node *ast, const char *src,
                NameEnv *names, Arena *arena, TypeEnv *out);
+
+/*
+ * sc_forms_unlowered (127.570) -- the ADR-0017 forms the checker accepts
+ * (the task expression `sc E` and the handle type `sc():T`) are not lowered
+ * until story 127.571.  The driver calls this after a clean type check and
+ * before code generation: it emits one E9036 per construct (no `fix`; the
+ * program is not wrong) and returns how many, so such a program is checked
+ * (`tkc --check` judges it) but never compiled into wrong code.
+ */
+int sc_forms_unlowered(const Node *ast);
 
 /*
  * tk_name_bound_at (127.214) — 1 when `name`, used at `use` inside `root`
