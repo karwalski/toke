@@ -8,15 +8,22 @@
 > [`docs/metrics-baseline.md`](docs/metrics-baseline.md), which is the only source for
 > a toke number.
 
-**Last updated:** 2026-11-12, regenerated from `docs/progress.md` at `main` `f7d59452`
+**Last updated:** 2026-12-23 (Epic 140 hold; open-epics table re-rendered from `docs/progress.md` at `09fa1acf`)
 **Compiler:** toke 3.2.0 (`tkc --version`)
 **Language version:** **v0.4** — [`docs/spec/toke-spec-v0.4.md`](docs/spec/toke-spec-v0.4.md)
 is normative. Epic 116 shipped the breaking `=`/`==` split, expression-`if`/`match`,
 `&&`/`||`, and a backtrack-free grammar; v1.0 RFC pending.
 **Current phase (tracker header):** corpus rewrite and compiler hardening (Epics 127 and
 131); the 2026-08-19 training-data freeze is reopened and will be re-declared by 131.27.
-**Active milestone (tracker header):** Epic 127 to zero P0, then the 131 rewrite waves,
-then `AUDIT_131`. Epic 127 has no open P0 row (table below).
+**Active milestone (tracker header):** Epic 127 to zero P0. Epic 127 has no open P0 row
+(table below).
+
+**Anthropic-terms hold (Epic 140, 2026-12-23).** Claude agents do not author training data
+(the v0.4 corpus is Claude output: training on it needs Anthropic's prior authorization,
+owner decision 140.2). They do no tokenizer or pretraining work and run no model training.
+The 131 rewrite waves, `AUDIT_131`, the tokenizer phases and the trained lanes of Epic 128
+are held for the owner to run by hand. Compiler, stdlib, docs, ooke, website, MCP, eval and
+Lane A continue.
 
 **No v0.4-native model exists.** Every model number on this page, and in
 `docs/metrics-baseline.md`, is from a v0.3-syntax model.
@@ -57,28 +64,25 @@ P0/P1" counts only rows whose priority cell states one.
 | Epic | Subject | Open | In progress | Review | Blocked | Planned | Backlog | Other open | Open P0 | Open P1 |
 |---|---|---|---|---|---|---|---|---|---|---|
 | 71 | MCP service, console and production deployment | 4 | 0 | 0 | 4 | 0 | 0 | 0 | 0 | 0 |
-| 81 | 1B purpose-built model | 4 | 0 | 0 | 0 | 0 | 4 | 0 | 0 | 0 |
 | 99 | Publishing and distribution | 1 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 0 |
 | 100 | Application requirements catalogue | 1 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 0 |
-| 102 | From-scratch training architecture (v2) | 1 | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 0 |
 | 103 | Compiler stubs and incomplete implementations | 1 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 0 |
 | 108 | Worker fleet management | 1 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 0 |
-| 116 | toke-for-LLM foundations | 2 | 0 | 0 | 2 | 0 | 0 | 0 | 1 | 1 |
 | 118 | Library corpus: v0.4 rebuild | 1 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 1 |
 | 121 | Security fix backlog (from Epic 120) | 1 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 1 |
 | 122 | Extended security hardening, PQC | 1 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 1 |
-| 127 | Compiler and diagnostic findings | 42 | 0 | 7 | 6 | 16 | 13 | 0 | 0 | 4 |
-| 128 | Training strategy reset | 13 | 0 | 0 | 3 | 10 | 0 | 0 | 7 | 4 |
+| 127 | Compiler and diagnostic findings | 57 | 0 | 12 | 15 | 10 | 20 | 0 | 0 | 7 |
+| 128 | Training strategy reset | 13 | 0 | 0 | 8 | 5 | 0 | 0 | 7 | 4 |
 | 130 | Workspace audit and cleanup | 2 | 0 | 0 | 2 | 0 | 0 | 0 | 0 | 1 |
-| 131 | Token-efficient-by-default toke, corpus rewrite | 27 | 2 | 2 | 2 | 21 | 0 | 0 | 4 | 18 |
-| 132 | Awareness and discoverability | 12 | 1 | 1 | 9 | 1 | 0 | 0 | 1 | 5 |
+| 131 | Token-efficient-by-default toke, corpus rewrite | 25 | 1 | 0 | 19 | 5 | 0 | 0 | 4 | 17 |
+| 132 | Awareness and discoverability | 9 | 0 | 1 | 7 | 1 | 0 | 0 | 1 | 5 |
 | 133 | Competitive review vs KERN / KERN-py | 3 | 0 | 0 | 3 | 0 | 0 | 0 | 0 | 1 |
 | 134 | ooke uplift and website relaunch | 2 | 0 | 0 | 2 | 0 | 0 | 0 | 0 | 0 |
-| 135 | Document and image libraries | 2 | 0 | 1 | 0 | 0 | 1 | 0 | 0 | 0 |
-| 136 | The bindings surface loke depends on | 1 | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 0 |
-| 138 | loke's 2026-09-27 handoff | 9 | 0 | 0 | 4 | 2 | 3 | 0 | 2 | 1 |
+| 135 | Document and image libraries | 2 | 0 | 2 | 0 | 0 | 0 | 0 | 0 | 0 |
+| 138 | loke's 2026-09-27 handoff | 4 | 1 | 1 | 1 | 0 | 1 | 0 | 1 | 1 |
 | 139 | toke-ocr | 3 | 0 | 0 | 1 | 2 | 0 | 0 | 0 | 2 |
-| **Total** | | **134** | **3** | **11** | **45** | **54** | **21** | **0** | **15** | **40** |
+| 140 | Anthropic-terms hold: work Claude does not do, prepared for the owner to run by hand (2026-12-23) | 2 | 0 | 0 | 1 | 1 | 0 | 0 | 1 | 1 |
+| **Total** | | **133** | **2** | **16** | **70** | **24** | **21** | **0** | **14** | **42** |
 
 "Other open" is the status `open`, which the tracker's status list does not define;
 `make check-progress` rejects it (132.139), and the two Epic 128 rows that carry it are
@@ -88,8 +92,8 @@ baselined there until the tracker gives them a defined status.
 
 ## Current focus (detail in `docs/progress.md`)
 
-- **Epic 131 — corpus rewrite.** The largest open epic. Its rewrite waves and the
-  `AUDIT_131` re-freeze are the active milestone; most of what remains is `planned`.
+- **Epic 131 — corpus rewrite.** The largest open epic. Its rewrite waves, the
+  `AUDIT_131` re-freeze and the tokenizer phases are **on hold** under Epic 140.
 - **Epic 127 — compiler and diagnostic findings.** No open P0. Recently closed on
   `main`: router `:param`/`*` dispatch (127.343), SIGPIPE guards on the plain-HTTP and
   WebSocket clients (127.341, 127.347). The Linux HTTPS client guard (127.346) is at
@@ -102,7 +106,9 @@ baselined there until the tracker gives them a defined status.
   (122.15). The PQC migration roadmap (122.5) stays blocked.
 - **Next on the compiler:** the compact `[byte]` ABI (135.18), still `planned` on
   `main`.
-- **Epic 128 — training reset.** Compute-gated; holds the most open P0 rows.
+- **Epic 128 — training reset.** The trained lanes (B–E) and the architecture ADR are
+  **on hold** under Epic 140, for the owner to run by hand on local hardware. Lane A
+  (no training), BENCH-128 and the scorecard harness stay Claude work.
 - **Epic 132 — awareness and discoverability.** Mostly done; what remains is largely
   blocked on owner actions (registry publishing, the site deploy, the Homebrew tap).
 
