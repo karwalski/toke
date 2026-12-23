@@ -45,6 +45,7 @@ toke 3.2.0 already accepts, so it builds on both.
 | 19 | **`yaml.fromjson` is `$str!$yamlerr`, and `$yamlerr` gains `$toolarge`** (127.577, the owner policy of 127.546 applied to std.yaml). The YAML is refused with `$toolarge`, never truncated, when it would exceed 1 MiB + 64 bytes per input byte or 256 MiB, and when a value is nested more than 256 levels deep, which until now returned the document with its deeper levels silently dropped (see Security fixes). A use of the result as a plain `$str` argument is now **E4031** naming the union (`got 'str!$yamlerr'`), no `fix`. A malformed element still ends the conversion with the text before it, as before. Measured before landing: no `yaml.fromjson` call in ooke `main`, the website's own sources (its `content/docs` is the toke docs, synced), toke-test-programs or toke-mcp; toke-corpus holds the old signature only in data (5 lines of `data/tokenizer_training_pre131.txt`, 1 record of `exemplars/doc_examples.jsonl`), not migrated here; in the toke tree, conformance scripts C1652 and C2285 and the examples in `docs/stdlib/yaml.md` and `docs/reference/data-formats.md` were migrated. No source in those trees matches over `$yamlerr`'s variants; a match that lists only the three old arms is E4010 (row 17). | 127.577 | `mt yaml.fromjson(j){$ok:y y;$err:e <your value>}`, or `!` in a fallible function; add a `$toolarge:m ..` arm to a match over `$yamlerr` |
 | 20 | **The parser reads ADR-0017's `sc` forms; `spawn` is an ordinary identifier** (127.569, ADR-0017 stage S2). After `sc`, `{` opens the block and anything else is a task expression `sc f(x)` (one token of lookahead, no backtracking); the handle type `sc():T` (and `sc():T!E` for a fallible task) parses in a `let` annotation, in every other type position, and in typed-empty literals (`@(sc():i64)`, `@($str:sc():i64)`). `docs/spec/grammar.ebnf` gains `ScopeStmt`, `ScTaskExpr` and `ScType` (56 productions, was 53); `toke.gbnf` admits a task only as a call and leaves the withdrawn `spawn` form out; `toke.lark`, `toke-lexeme.lark` and `toke-xgr.gbnf` are regenerated. New AST kinds `SC_TASK_EXPR` and `SC_TYPE` (`--dump-ast`), printed by `--fmt`, `--python-view` (`task(f(x))`, `Task[T]`) and walked by `--lint`; `.tkir` is format 1.3. **Staging (choice):** the checker (127.570), lowering and runtime (127.571) are later merges, so until then each task expression and handle type is **E9036** (a construct the language specifies is not yet implemented by this compiler; new, at the end of the E9xxx series; no `fix`), the checker stops there, and no such program is lowered or run. E9036 rather than a borrowed type-checker code, because a valid program must not be reported ill-typed. The withdrawn form still parses into the old node inside an `sc` block wherever `spawn` is followed by `&` or an identifier (`spawn &f`, `spawn g`, `spawn fn():T{..}`, `spawn w()`, which stays E4081), so `std.task` programs compile and behave exactly as before; 127.572 turns these into E2038. ADR-0017 D7.2 names only `&` and `fn`; the recogniser also takes a value's name because semantics.md §7.1.10 gives `spawn g` a migration `fix`, and an identifier followed by an identifier is never valid otherwise. **Breaking:** every other `spawn` is now an identifier: `let spawn=3; sc{let x=spawn+1;}` checks (E2002 before), and `spawn(x)` inside `sc` calls a function named `spawn` (before, it spawned the parenthesised value). | 127.569 | Write `spawn g` for the old parenthesised `spawn(g)` until 127.572; the new form `sc g()` compiles from 127.571. |
 | 21 | **A field read or a subscript of an error union is E4031** (127.602, the position 127.323 left open). `let y=yaml.fromjson(s); y.len` checked clean and read `0` when the conversion was refused, and so did every other `T!E` read as the base of an access: a user `T!E` (`let y=g(); y.len`, `g().len`, a struct field `p.x` of a `$pt!$e`), a std `T!E` in place or through a `let` (`yaml.fromjson(s).len`, `toon.tojson(t).len`, `let ks=json.keys(o); ks.get(0)`) and the receiver slice (`let d=c.slice(1;3); d.len`). Each is now **E4031** through the 127.323 rule and message, naming the access (`the field read '.len'`, `the subscript`), `expected` the value type and `got` the union; **no `fix`**. A subscript of a user `T!E` was already E4031 ("cannot index into '@(i64)!$e'"); it now gives the union message. **Not yet judged:** a map lookup as the base (`m.get(k).len`, `mm.get(k).get(i)`; story 127.610) and a union as a method receiver (`y.upper()`). | 127.602 | Unwrap first: `mt y {$ok:v v.len;$err:e ..}`, or `g()!$e` in a fallible function. Measured before landing (`--check`, every `.tk`/`.toke` and every embedded test or docs program): toke tree 2 sources (the AIA-100 macro-bench pair, migrated with the `$err` arm keeping the old result; output identity re-proved) + 1 conform program (C736) + 1 docs example (`docs/compiler/lint-rules-v1.md`, whose `s.isErr` was never toke); ooke `main` 0; the website 0; toke-test-programs 18 `results/` files, 5 of which checked clean before (CRY-025, AIA-124, SYS-011, SYS-007 x2; not edited here). |
+| 22 | **`process.wait` is `i32!$waiterr`; `process.exitcode` is withdrawn** (127.596, decided by design.md principles). `process.wait` returned a bare `i32` with two sentinels: `-1` for a handle the runtime did not hand out or a failed wait, and `-N` for a child ended by signal `N` -- so a child killed by SIGHUP (`1`) answered exactly as a bad handle did, and a caller comparing with `0` read a signal as a failure code it could not name. Now `$ok` is always the child's real exit status (0..255), and the new sum `$waiterr` names the rest: `$signaled:i32` (the signal number), `$badhandle:$str`, `$io:$str`. It is its own sum, not `$processerr`, so a match over `process.spawn`'s errors gains no variant that cannot happen there. `process.exitcode` (a `"gen":"abi"` second name for the same call, with the same colliding sentinel) is withdrawn: one canonical form. A use of `process.wait`'s result as a plain `i32` (`==`, `as`, interpolation, a return) is now **E4031** naming the union, no `fix`; `process.exitcode` is E4027. The C API follows: `WaitResult` gains `sig`, `PROCESS_ERR_SIGNALED` is new, `process_timeout` returns `WaitResult`, `process_exit_code` and `I32ProcessResult` are withdrawn. Measured before landing: in the toke tree C087, C1000, C1850, C1905, C1906, C2060, C2230, C592, D625-D627, D700, D701, `test/stdlib/test_process.c` and `docs/stdlib/process.md` were migrated; ooke `main` (3095dfe) breaks at `src/repair.tk:34`, `src/run.tk:53` and `:82`, `src/main.tk:194` and `:207`, and its `childstatus`/`childfailed` decoding of `-1`/`-N` (`src/main.tk` ~45-91) is superseded (story 127.599); the website has no caller; toke-test-programs has 5 `results/solutions` files that call it (SYS-029, -076, -085, -097, -098). | 127.596 | `mt process.wait(h){$ok:c ..;$err:e mt e{$signaled:n ..;$badhandle:m ..;$io:m ..}}`, or `!` in a fallible function; replace `process.exitcode(h)` with the same `process.wait(h)` match (a waited handle answers again without blocking) |
 
 Measured before the flip with this checker against main `685aa852` (rows 127.319, 127.323
 and 127.462, batch Z211): 92 of 695 toke-tree sources and 15 of 509 documentation programs;
@@ -906,6 +907,64 @@ Tests: `C1860`–`C1866`, `D605`–`D608` (`6055e9ca`, `c79119a7`, `e5678505`, `
   TLS pools, 4 of 12 rounds `drain_timeout` on the old loops; and at
   `server_listening`, a plain pool and a single process, 4 rounds each); S002
   drops its 0.5 s settle.
+
+- **A `std.vecstore` handle shared between tasks is defined, and concurrent
+  saves of one collection file leave one save's whole content** (127.595).
+  A collection had no lock: `vecstore.upsert`, `vecstore.delete`,
+  `vecstore.deletebefore`, `vecstore.search` and `vecstore.count` touched the
+  entry array while a flush wrote it, so a handle shared between `sc` tasks
+  was a data race (a growth under a concurrent search read freed memory).
+  And every save wrote the fixed temporary `{name}.vecs.tmp`, so two saves of
+  one file at once (two stores opened on one directory) wrote into the same
+  temporary, could install a mix of both, and the second save's rename
+  failed (`vecstore.flush` returned `false`). Each collection now has its own
+  lock, held by every operation and by its save, and each save creates its
+  own temporary (`{name}.vecs.tmp.{pid}.{n}`, exclusive create, the file mode
+  unchanged) before the atomic rename. No toke-visible signature changes.
+  Tests: C2421 (TSan-clean; every case fails on the base), C435 updated.
+
+- **A `std.file` failure belongs to the call that failed, in every task**
+  (127.594). The byte calls (`file.readbytes`, `file.writebytes`,
+  `file.readrange`, `file.size`) still wrote a process-wide last-error slot
+  in the C runtime (`g_file_err_kind` / `g_file_err_msg`, left over from the
+  `file.lasterr` accessors 127.102b retired), on success and on failure, and
+  a failing call's message pointed into it. Two `sc` tasks calling them at
+  once were a data race, and the message one task's `$err` arm bound could
+  name another task's path and reason. The slot and its C accessors
+  (`file_lasterr`, `file_lasterrkind`, `file_setlasterr`) are withdrawn; a
+  failure's message is formatted into storage owned by the calling thread
+  and travels in the result. No toke-visible signature changes. Test: C2420
+  (TSan-clean; every case fails on the base).
+
+- **One output call is one unit: concurrent writers no longer tear lines**
+  (127.576; `docs/spec/semantics.md` 7.1.8 now states the guarantee per
+  writer class). The audit of every stdlib writer found `io.print`,
+  `io.println`, `io.eprint`, `io.eprintln` and the single-call printers
+  already atomic (one stdio call, which holds the stream's lock), and five
+  classes that were not. (1) `os.write` looped over write(2) with no lock,
+  so a long buffer to a pipe or socket was split by another thread's write;
+  on fd 1 / fd 2 it also wrote past stdio's buffer, into the middle of a line
+  `io.print` had half flushed. (2) `json.print` of a string or an array
+  (`tk_json_print_str`/`_arr`/`_arr_bool`/`_arr_str`), `db.print` and the
+  `CAPnnn` runtime diagnostics made one stdio call per piece. (3)
+  `file.write` / `file.append` (and `appendline`, `writelines`, `copy`'s
+  destination) wrote through stdio in buffer-sized pieces after an `O_TRUNC`
+  open, so two appenders tore lines and two writers of one path left a mix
+  of both; `file.writebytes` had the same truncate race. (4) `net.write` was
+  one write(2) that could return a short count (and raised `SIGPIPE` on a
+  closed peer); `sse.emit` likewise; `tk_send_all` (ws frames, router
+  replies) looped with no lock. Now: a per-descriptor mutex
+  (`src/stdlib/tk_fdlock.h`) is held across every descriptor writer's loop,
+  and on fd 1 / fd 2 it also holds the stdio lock and flushes first; the
+  multi-call printers hold `flockfile` for the whole value; the file writers
+  take `flock(LOCK_EX)` on a regular file for the whole write, truncate under
+  it, and write with direct write(2) calls; `net.write` and `sse` send every
+  byte through `tk_send_all` (`MSG_NOSIGNAL`). `net.write` now returns the
+  full length or `0`, never a short count. HTTP server responses are written
+  by the connection's own thread and were not changed.
+  `test/conform/C2410_output_write_atomicity.sh` (8 threads, 20 KB lines;
+  12 of its 16 cases fail on the previous tree; all pass now, the mixed
+  stdout case also under TSan).
 
 - **`df.filter(d;col;op;val)` reads its `op` and `val` strings** (138.66). The
   glue passed `op`'s pointer to the C filter as its operator code and `val`'s

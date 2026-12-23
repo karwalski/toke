@@ -26,6 +26,8 @@
 #include <time.h>
 #include <pthread.h>
 #include <unistd.h>   /* 136.15: fsync */
+#include <errno.h>    /* 127.595: EEXIST on the temp file */
+#include <fcntl.h>    /* 127.595: open(O_CREAT|O_EXCL) */
 
 /* -------------------------------------------------------------------------
  * Internal constants
@@ -85,6 +87,15 @@ struct TkVecCollection {
     int32_t   dim;        /* locked in on first upsert; 0 = unset */
     int       dirty;      /* 1 if unsaved changes exist */
     char     *file_path;  /* heap-allocated full path */
+    /* 127.595: every read and write of the fields above, and every save,
+     * holds this lock.  A collection handle may be shared between `sc`
+     * tasks (ADR-0017 confines task handles, not std handles), and until
+     * 127.595 upsert / delete / search / count touched the entry array with
+     * no lock at all -- a data race, and a realloc under a concurrent
+     * search was a use-after-free.  Lock order: the store's mutex, then a
+     * collection's lock; never the reverse. */
+    pthread_mutex_t lock;
+    int       retired;    /* 127.595: vecstore_retire ran; every call fails */
 };
 
 /* The store itself — holds a list of open collections. */
@@ -94,6 +105,7 @@ struct TkVecStore {
     int32_t            ncol;
     int32_t            col_cap;
     pthread_mutex_t    mutex;
+    int                retired;   /* 127.595: vecstore_retire ran */
 };
 
 /* -------------------------------------------------------------------------
@@ -165,6 +177,7 @@ static void collection_free(TkVecCollection *col)
     free(col->entries);
     free(col->name);
     free(col->file_path);
+    pthread_mutex_destroy(&col->lock);
     free(col);
 }
 
@@ -191,13 +204,29 @@ static void collection_free(TkVecCollection *col)
  *     floats   f32[dim]
  */
 
-static int collection_write(TkVecCollection *col, const char *tmp);
+static int collection_write(TkVecCollection *col, FILE *fp, const char *tmp);
 
-/* 136.15: the save is atomic and synced.  It writes {path}.tmp, fsyncs it and
- * renames it over {path}, so a process killed part-way through a flush (or a
- * close) leaves the previous complete file, never a truncated one: fopen "wb"
- * on the real path truncated it before the first byte was written.  Every
- * early return below goes through save_fail, which removes the temporary. */
+/* 136.15: the save is atomic and synced.  It writes a temporary file beside
+ * {path}, fsyncs it and renames it over {path}, so a process killed
+ * part-way through a flush (or a close) leaves the previous complete file,
+ * never a truncated one: fopen "wb" on the real path truncated it before the
+ * first byte was written.  Every early return below goes through save_fail,
+ * which removes the temporary.
+ *
+ * 127.595: the temporary's name is unique to this save.  It was the fixed
+ * "{path}.tmp", so two saves of one collection file at once -- two flushes,
+ * or two stores opened on one directory -- both fopen("wb")'d the same file
+ * and the rename could install a mix of both.  Now each save creates its own
+ * file with O_CREAT|O_EXCL ("{path}.tmp.{pid}.{n}", n a process-wide
+ * counter; an existing name is skipped, so a file a crashed process left
+ * behind is never written into), and rename(2) replaces {path} atomically:
+ * the collection file is always one save's whole content.  Not mkstemp:
+ * mkstemp creates the file 0600, the rename would give the collection file
+ * that mode, and restoring the umask-governed mode fopen gave it needs
+ * umask(2), which is process-wide and cannot be read without being set.
+ * O_EXCL makes the same exclusive-create guarantee with the mode unchanged.
+ * The caller holds col->lock, so a save of one collection through one store
+ * also never overlaps an upsert or delete: it writes one consistent state. */
 static int save_fail(FILE *fp, const char *tmp)
 {
     if (fp) fclose(fp);
@@ -205,25 +234,51 @@ static int save_fail(FILE *fp, const char *tmp)
     return 0;
 }
 
+static pthread_mutex_t tmp_seq_lock = PTHREAD_MUTEX_INITIALIZER;
+static unsigned long   tmp_seq;
+
+/* A new, exclusively created temporary beside path, opened for writing; its
+ * name in *out (malloc'd).  NULL on failure, with nothing created. */
+static FILE *open_unique_tmp(const char *path, char **out)
+{
+    size_t plen = tk_strlen(path);
+    size_t cap  = plen + 64;
+    char *name = (char *)malloc(cap);
+    if (!name) return NULL;
+    for (int attempt = 0; attempt < 1000; attempt++) {
+        pthread_mutex_lock(&tmp_seq_lock);
+        unsigned long n = ++tmp_seq;
+        pthread_mutex_unlock(&tmp_seq_lock);
+        snprintf(name, cap, "%s.tmp.%ld.%lu", path, (long)getpid(), n);
+        int fd = open(name, O_WRONLY | O_CREAT | O_EXCL, 0666);
+        if (fd < 0) {
+            if (errno == EEXIST) continue;
+            break;
+        }
+        FILE *fp = fdopen(fd, "wb");
+        if (!fp) { close(fd); remove(name); break; }
+        *out = name;
+        return fp;
+    }
+    free(name);
+    return NULL;
+}
+
+/* Caller holds col->lock. */
 static int collection_save(TkVecCollection *col)
 {
     if (!col || !col->file_path) return 0;
-    size_t plen = tk_strlen(col->file_path);
-    char *tmp = (char *)malloc(plen + 5);
-    if (!tmp) return 0;
-    memcpy(tmp, col->file_path, plen);
-    memcpy(tmp + plen, ".tmp", 5);
-    int ok = collection_write(col, tmp);
+    char *tmp = NULL;
+    FILE *fp = open_unique_tmp(col->file_path, &tmp);
+    if (!fp) return 0;
+    int ok = collection_write(col, fp, tmp);
     if (ok && rename(tmp, col->file_path) != 0) ok = save_fail(NULL, tmp);
     free(tmp);
     return ok;
 }
 
-static int collection_write(TkVecCollection *col, const char *tmp)
+static int collection_write(TkVecCollection *col, FILE *fp, const char *tmp)
 {
-    FILE *fp = fopen(tmp, "wb");
-    if (!fp) return 0;
-
     uint32_t magic   = VECS_MAGIC;
     uint32_t version = VECS_VERSION;
     uint32_t count   = (uint32_t)col->count;
@@ -409,12 +464,16 @@ int vecstore_flush(TkVecStore *vs)
     if (!vs) return 0;
     int ok = 1;
     pthread_mutex_lock(&vs->mutex);
+    if (vs->retired) ok = 0;   /* 127.595: a flush that raced a close */
     for (int32_t i = 0; i < vs->ncol; i++) {
         TkVecCollection *col = vs->collections[i];
-        if (col && col->dirty) {
+        if (!col) continue;
+        pthread_mutex_lock(&col->lock);   /* 127.595 */
+        if (col->dirty) {
             if (collection_save(col)) col->dirty = 0;
             else ok = 0;
         }
+        pthread_mutex_unlock(&col->lock);
     }
     pthread_mutex_unlock(&vs->mutex);
     return ok;
@@ -425,8 +484,13 @@ int vecstore_dirty(TkVecStore *vs)
     if (!vs) return 0;
     int d = 0;
     pthread_mutex_lock(&vs->mutex);
-    for (int32_t i = 0; i < vs->ncol && !d; i++)
-        if (vs->collections[i] && vs->collections[i]->dirty) d = 1;
+    for (int32_t i = 0; i < vs->ncol && !d; i++) {
+        TkVecCollection *col = vs->collections[i];
+        if (!col) continue;
+        pthread_mutex_lock(&col->lock);   /* 127.595 */
+        d = col->dirty;
+        pthread_mutex_unlock(&col->lock);
+    }
     pthread_mutex_unlock(&vs->mutex);
     return d;
 }
@@ -439,8 +503,10 @@ void vecstore_close(TkVecStore *vs)
 
     for (int32_t i = 0; i < vs->ncol; i++) {
         TkVecCollection *col = vs->collections[i];
-        if (col && col->dirty) {
-            collection_save(col);
+        if (col) {
+            pthread_mutex_lock(&col->lock);   /* 127.595 */
+            if (col->dirty) collection_save(col);
+            pthread_mutex_unlock(&col->lock);
         }
         collection_free(col);
         vs->collections[i] = NULL;
@@ -470,6 +536,7 @@ void vecstore_retire(TkVecStore *vs)
     for (int32_t i = 0; i < vs->ncol; i++) {
         TkVecCollection *col = vs->collections[i];
         if (!col) continue;
+        pthread_mutex_lock(&col->lock);   /* 127.595 */
         if (col->dirty) collection_save(col);
         for (int32_t j = 0; j < col->count; j++)
             entry_free_members(&col->entries[j]);
@@ -479,15 +546,21 @@ void vecstore_retire(TkVecStore *vs)
         col->file_path = NULL;
         col->count = col->capacity = 0;
         col->dirty = 0;
+        col->retired = 1;
+        pthread_mutex_unlock(&col->lock);
         vs->collections[i] = NULL;
     }
 
     free(vs->collections);
     vs->collections = NULL;
     vs->ncol = vs->col_cap = 0;
+    vs->retired = 1;
 
+    /* 127.595: the mutexes are NOT destroyed.  The shells live for the life
+     * of the process, and a call that passed the handle registry just before
+     * the close may still lock them: it then finds `retired` and fails,
+     * instead of locking a destroyed mutex (undefined behaviour). */
     pthread_mutex_unlock(&vs->mutex);
-    pthread_mutex_destroy(&vs->mutex);
 }
 
 /* -------------------------------------------------------------------------
@@ -502,6 +575,7 @@ TkVecCollection *vecstore_collection(TkVecStore *vs, const char *name)
     if (strchr(name, '/') || strchr(name, '\\')) return NULL;
 
     pthread_mutex_lock(&vs->mutex);
+    if (vs->retired) { pthread_mutex_unlock(&vs->mutex); return NULL; }   /* 127.595 */
 
     /* Check if already open */
     for (int32_t i = 0; i < vs->ncol; i++) {
@@ -528,7 +602,8 @@ TkVecCollection *vecstore_collection(TkVecStore *vs, const char *name)
     col->dim      = 0;
     col->dirty    = 0;
     col->entries  = (VecEntry *)calloc((size_t)col->capacity, sizeof(VecEntry));
-    if (!col->entries) {
+    if (!col->entries || pthread_mutex_init(&col->lock, NULL) != 0) {
+        free(col->entries);
         free(col->file_path);
         free(col->name);
         free(col);
@@ -564,30 +639,16 @@ TkVecCollection *vecstore_collection(TkVecStore *vs, const char *name)
     return col;
 }
 
-int vecstore_upsert(TkVecCollection *col,
-                    const char      *id,
-                    const float     *embedding,
-                    int32_t          dim,
-                    const char      *payload)
+/* 127.595: the five collection operations below run with col->lock held
+ * (the public wrappers at the end of the collection section take it), so a
+ * collection handle shared between tasks is defined: each call sees and
+ * leaves one whole state, in an unspecified order (semantics.md 7.1.8). */
+static int upsert_locked(TkVecCollection *col,
+                         const char      *id,
+                         const float     *embedding,
+                         int32_t          dim,
+                         const char      *payload)
 {
-    if (!col || !id || !embedding || dim < 1 || !payload) return 0;
-
-    /* Lock: find the parent store's mutex by convention — the collection does
-     * not hold a back-pointer to the store.  We use the collection's own lock
-     * embedded in the store; since collections are only accessed via a store
-     * we rely on callers to use a single store per thread or higher-level
-     * coordination.  For intra-store safety, operations on different
-     * collections are independent: each collection is only registered once and
-     * accessed through the same store lock path.
-     *
-     * For simplicity and correctness, the public API locks at the store level
-     * (in vecstore_collection).  Individual collection functions do not
-     * re-acquire the store mutex to avoid requiring a back-pointer.  This
-     * implementation is safe when:
-     *   a) a single thread uses a given collection, or
-     *   b) the caller synchronises externally.
-     *
-     * Story 72.5 does not require intra-collection concurrent writes. */
 
     /* Validate / lock in dimension */
     if (col->dim == 0) {
@@ -709,14 +770,13 @@ static void insert_sorted(TkSearchResult *arr, int32_t *n, int32_t cap,
     }
 }
 
-TkSearchResultArray vecstore_search(TkVecCollection *col,
-                                    const float     *query,
-                                    int32_t          dim,
-                                    int32_t          top_k,
-                                    double           min_score)
+static TkSearchResultArray search_locked(TkVecCollection *col,
+                                         const float     *query,
+                                         int32_t          dim,
+                                         int32_t          top_k,
+                                         double           min_score)
 {
     TkSearchResultArray out = { NULL, 0 };
-    if (!col || !query || dim < 1 || top_k < 1) return out;
     if (col->count == 0) return out;
     if (col->dim != dim) return out;
 
@@ -756,9 +816,8 @@ TkSearchResultArray vecstore_search(TkVecCollection *col,
     return out;
 }
 
-int vecstore_delete(TkVecCollection *col, const char *id)
+static int delete_locked(TkVecCollection *col, const char *id)
 {
-    if (!col || !id) return 0;
     for (int32_t i = 0; i < col->count; i++) {
         if (strcmp(col->entries[i].id, id) == 0) {
             entry_free_members(&col->entries[i]);
@@ -774,9 +833,8 @@ int vecstore_delete(TkVecCollection *col, const char *id)
     return 0;
 }
 
-int32_t vecstore_delete_before(TkVecCollection *col, int64_t before_ts)
+static int32_t delete_before_locked(TkVecCollection *col, int64_t before_ts)
 {
-    if (!col) return 0;
     int32_t removed = 0;
     int32_t i = 0;
     while (i < col->count) {
@@ -796,10 +854,55 @@ int32_t vecstore_delete_before(TkVecCollection *col, int64_t before_ts)
     return removed;
 }
 
+/* The public collection operations: argument checks, then the lock.  A
+ * retired collection (its store was closed while the call was on its way
+ * in) answers as an empty one and changes nothing. */
+int vecstore_upsert(TkVecCollection *col, const char *id,
+                    const float *embedding, int32_t dim, const char *payload)
+{
+    if (!col || !id || !embedding || dim < 1 || !payload) return 0;
+    pthread_mutex_lock(&col->lock);
+    int ok = col->retired ? 0 : upsert_locked(col, id, embedding, dim, payload);
+    pthread_mutex_unlock(&col->lock);
+    return ok;
+}
+
+TkSearchResultArray vecstore_search(TkVecCollection *col, const float *query,
+                                    int32_t dim, int32_t top_k, double min_score)
+{
+    TkSearchResultArray out = { NULL, 0 };
+    if (!col || !query || dim < 1 || top_k < 1) return out;
+    pthread_mutex_lock(&col->lock);
+    if (!col->retired) out = search_locked(col, query, dim, top_k, min_score);
+    pthread_mutex_unlock(&col->lock);
+    return out;
+}
+
+int vecstore_delete(TkVecCollection *col, const char *id)
+{
+    if (!col || !id) return 0;
+    pthread_mutex_lock(&col->lock);
+    int ok = col->retired ? 0 : delete_locked(col, id);
+    pthread_mutex_unlock(&col->lock);
+    return ok;
+}
+
+int32_t vecstore_delete_before(TkVecCollection *col, int64_t before_ts)
+{
+    if (!col) return 0;
+    pthread_mutex_lock(&col->lock);
+    int32_t n = col->retired ? 0 : delete_before_locked(col, before_ts);
+    pthread_mutex_unlock(&col->lock);
+    return n;
+}
+
 int32_t vecstore_count(TkVecCollection *col)
 {
     if (!col) return 0;
-    return col->count;
+    pthread_mutex_lock(&col->lock);
+    int32_t n = col->count;
+    pthread_mutex_unlock(&col->lock);
+    return n;
 }
 
 /* -------------------------------------------------------------------------

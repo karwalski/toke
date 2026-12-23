@@ -509,6 +509,15 @@ f=example():void{
 };
 ```
 
+### Printing from concurrent tasks
+
+`json.print` (in each typed form), `json.printarr` and `json.printval` write
+one line to stdout per call, and that line is one unit: the printers that
+write a value in pieces (a string, an array) hold stdout's stdio lock for the
+whole line, so another task's output cannot land inside it (127.576; before
+it, an array printed one element per call and two tasks' arrays were mixed).
+See `docs/spec/semantics.md` 7.1.8.
+
 ## Usage Examples
 
 ### Encoding and round-trip decode

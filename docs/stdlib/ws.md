@@ -89,6 +89,15 @@ and server use. The program's own `SIGPIPE` disposition is not changed.
 closes before the write and one that closes during it; the router's WebSocket
 server replies are covered by `C1302_router_ws_server_peer_close_no_sigpipe.sh`.
 
+## Sending from concurrent tasks
+
+One `ws.send`, `ws.sendbytes` or `ws.close` puts one whole frame on the
+connection: the frame is encoded into one buffer and written in a loop that
+holds a lock on the socket, so frames from two tasks on one connection are
+never interleaved (127.576; before it, two long frames could be, which the
+peer reads as a protocol error). `ws.broadcast` is one such send per
+connection. Which task's frame goes first is unspecified.
+
 ## Handling a failed connect
 
 `ws.connect` returns `$wsconn!$wserr`, so every caller has to say what happens

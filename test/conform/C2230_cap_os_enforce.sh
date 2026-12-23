@@ -115,7 +115,7 @@ f=main():i64{
   }el{};
   if(op=="spawnwait"){
     let a=mt args.get(3) {$ok:v v;$err:e ""};
-    let r=mt process.spawn(@(p;a)) {$ok:h process.wait(h);$err:e 0-999};
+    let r=mt process.spawn(@(p;a)) {$ok:h mt process.wait(h) {$ok:c c as i64;$err:w 0-998};$err:e 0-999};
     io.println("wait-done \(r)");
   }el{};
   if(op=="ownlog"){

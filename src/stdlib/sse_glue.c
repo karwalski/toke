@@ -25,6 +25,7 @@
  */
 #include "sse.h"
 #include "tk_strhdr.h"   /* 127.295: tk_strlen */
+#include "tk_nosigpipe.h" /* 127.576: one event, one unit */
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -79,9 +80,13 @@ static int64_t sse_write(int64_t id, const char *block) {
     int fd = (int)id;
     if (fd <= 0) fd = 1;              /* 0 = stdout for standalone programs */
     size_t len = tk_strlen(block);   /* a malloc'd event: strlen fallback */
-    ssize_t n = write(fd, block, len);
+    /* 127.576: this was ONE write(2), and a short write was a failure with
+     * part of the event already on the stream -- which another task's event
+     * could then follow, mid-block.  tk_send_all writes every byte under the
+     * descriptor's lock (tk_fdlock.h; on fd 1 after flushing stdout), with
+     * MSG_NOSIGNAL on a socket, so one sse.emit is one block on the stream. */
+    int ok = (tk_send_all(fd, block, len) == 0);
     free((void *)block);
-    int ok = (n == (ssize_t)len);
     tk_current_error = ok ? 0 : 1;
     return ok ? 0 : -1;
 }

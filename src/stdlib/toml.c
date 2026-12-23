@@ -50,7 +50,7 @@ static const char *toml_miss(const toml_table_t *tab, const char *key,
  *
  * 127.272: err_msg points into this thread's g_toml_err and is valid until
  * the next toml_load on the same thread -- the contract csv.c (g_csv_err)
- * and file.c (g_file_err_msg) already keep.  It used to be a malloc'd copy
+ * and file.c (file_err_ring, 127.594) keep.  It used to be a malloc'd copy
  * of the parser's stack buffer that nothing ever freed: the glue stored the
  * pointer in the error box, which the runtime reuses and never frees
  * (127.109), so every failed toml.load leaked 256 bytes.  A message that must

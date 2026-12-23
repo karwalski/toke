@@ -6899,64 +6899,64 @@
    "text": "m=t;\nf=main():i64{\n  <0};\n"
   },
   {
-   "id": "1a82144794f0",
+   "id": "a59228762e2e",
    "src": "diagnostics/D625#0",
-   "text": "m=t;\ni=process:std.process;\nf=main():i64{\n  let w=process.wait(5);\n  <0\n};\n"
+   "text": "m=t;\ni=process:std.process;\nf=main():i64{\n  let w=mt process.wait(5){$ok:c c as i64;$err:e 0-1};\n  <0\n};\n"
   },
   {
-   "id": "4c8ee6f10790",
+   "id": "abdca1ff5f94",
    "src": "diagnostics/D625#0~del",
-   "text": "m=t;\ni=process:std.process;\nf=main():i64{\n  let w=process.wait(5);\n <0\n};\n"
+   "text": "m=t;\ni=process:std.process;\nf=main():i6{\n  let w=mt process.wait(5){$ok:c c as i64;$err:e 0-1};\n  <0\n};\n"
   },
   {
-   "id": "201ef8148723",
+   "id": "8ff38fa5e1e6",
    "src": "diagnostics/D625#0~ins",
-   "text": "m=t;\ni=process:std.proce!ss;\nf=main():i64{\n  let w=process.wait(5);\n  <0\n};\n"
+   "text": "m=t;\ni=process:std.process;\nf=main():i64{\n  let w=mt process.wait(5){$ok:c c as i64;$err:e 0-1};\n  <0\nx};\n"
   },
   {
-   "id": "e3a2e7e1441b",
+   "id": "a23cecb10f6c",
    "src": "diagnostics/D625#0~ws",
-   "text": "m=t;\ni=process:std.process;\nf=main():i64{\n  let w=process.wait(5);\n  <0};\n"
+   "text": "m=t;\ni=process:std.process;\nf=main():i64{\n  let w=mt process.wait(5){$ok:c cas i64;$err:e 0-1};\n  <0\n};\n"
   },
   {
-   "id": "32fc473dd4c2",
+   "id": "a58ed0cc695b",
    "src": "diagnostics/D626#0",
-   "text": "m=t;\ni=process:std.process;\nf=waitfor(h:i64):i64{\n  <process.wait(h) as i64\n};\nf=main():i64{\n  <waitfor(0)\n};\n"
+   "text": "m=t;\ni=process:std.process;\nf=waitfor(h:i64):i64{\n  <mt process.wait(h){$ok:c c as i64;$err:e 0-1}\n};\nf=main():i64{\n  <waitfor(0)\n};\n"
   },
   {
-   "id": "6b32c44fb322",
+   "id": "0b3f4634ecb6",
    "src": "diagnostics/D626#0~del",
-   "text": "m=t;\ni=process:std.process;\nf=waitfor(h:i64):i64{\n  <process.wait(h) as i64\n};\nf=main():i64\n  <waitfor(0)\n};\n"
+   "text": "m=t;\ni=process:std.process;\nf=waitfor(h:i64):i64{\n  <mt process.wait(h){$ok:c c as i64;$err:e 0-1}\n};\nf=main():i64\n  <waitfor(0)\n};\n"
   },
   {
-   "id": "dffac8911a75",
+   "id": "50783ca592a6",
    "src": "diagnostics/D626#0~ins",
-   "text": "m=t;\ni=process:std.process;\nf=waitfor(h:i64):i64{\n  <process.wait(h) as i-64\n};\nf=main():i64{\n  <waitfor(0)\n};\n"
+   "text": "m=t;\ni=process:std.process;\nf=waitfor(h:i64):i64{\n  <mt process.wait(h){$ok:c c as i64;$err:e 0-1}\n};\nf=ma(in():i64{\n  <waitfor(0)\n};\n"
   },
   {
-   "id": "6827c989af81",
+   "id": "774e04f052d4",
    "src": "diagnostics/D626#0~ws",
-   "text": "m=t;\ni=process:std.process;\nf=waitfor(h:i64):i64{\n  <process.wait(h) as i64\n};\nf=main():i64{\n  <waitfor(0)};\n"
+   "text": "m=t;\ni=process:std.process;\nf=waitfor(h:i64):i64{\n  <mt process.wait(h){$ok:c c asi64;$err:e 0-1}\n};\nf=main():i64{\n  <waitfor(0)\n};\n"
   },
   {
-   "id": "9544c9eef136",
+   "id": "bccf3ab988a8",
    "src": "diagnostics/D627#0",
-   "text": "m=t;\ni=process:std.process;\nf=waith(h:$handle):i64{\n  <process.wait(h) as i64\n};\nf=main():i64{\n  <waith(7)\n};\n"
+   "text": "m=t;\ni=process:std.process;\nf=waith(h:$handle):i64{\n  <mt process.wait(h){$ok:c c as i64;$err:e 0-1}\n};\nf=main():i64{\n  <waith(7)\n};\n"
   },
   {
-   "id": "4e42accdeace",
+   "id": "65126040a83a",
    "src": "diagnostics/D627#0~del",
-   "text": "m=t;\ni=process:std.process;\nf=waith(h:$handle):i64{\n  <process.wait(h as i64\n};\nf=main():i64{\n  <waith(7)\n};\n"
+   "text": "m=t;\ni=process:std.process;\nf=waith(h:handle):i64{\n  <mt process.wait(h){$ok:c c as i64;$err:e 0-1}\n};\nf=main():i64{\n  <waith(7)\n};\n"
   },
   {
-   "id": "74c710fd2c20",
+   "id": "99d7c18e9ce4",
    "src": "diagnostics/D627#0~ins",
-   "text": "m=t;\ni+=process:std.process;\nf=waith(h:$handle):i64{\n  <process.wait(h) as i64\n};\nf=main():i64{\n  <waith(7)\n};\n"
+   "text": "m=t;\ni=process:std.process;\nf=waith(h:$handle):i64{\n  <mt process.\"wait(h){$ok:c c as i64;$err:e 0-1}\n};\nf=main():i64{\n  <waith(7)\n};\n"
   },
   {
-   "id": "034fb0c98da7",
+   "id": "8686b98fc9c9",
    "src": "diagnostics/D627#0~ws",
-   "text": "m=t;i=process:std.process;\nf=waith(h:$handle):i64{\n  <process.wait(h) as i64\n};\nf=main():i64{\n  <waith(7)\n};\n"
+   "text": "m=t;\ni=process:std.process;\nf=waith(h:$handle):i64{\n  <mt process.wait(h){$ok:cc as i64;$err:e 0-1}\n};\nf=main():i64{\n  <waith(7)\n};\n"
   },
   {
    "id": "3976b63c80eb",
@@ -7319,44 +7319,44 @@
    "text": "m=a;\ni=str:std.str;f=main():i64{\n  let n=str.substr(\"abc\";\"x\";2);\n  <0\n};\n"
   },
   {
-   "id": "74819d344293",
+   "id": "4139fa8a743a",
    "src": "diagnostics/D700#0",
-   "text": "m=a;\ni=process:std.process;\nf=main():i64{\n  let a=process.wait(true);\n  <0\n};\n"
+   "text": "m=a;\ni=process:std.process;\nf=main():i64{\n  let a=mt process.wait(true){$ok:c c as i64;$err:e 0-1};\n  <0\n};\n"
   },
   {
-   "id": "ede5d9205175",
+   "id": "5cccfe858d74",
    "src": "diagnostics/D700#0~del",
-   "text": "m=a;\ni=process:std.process;\nf=main():i6{\n  let a=process.wait(true);\n  <0\n};\n"
+   "text": "m=a;\ni=process:std.process;f=main():i64{\n  let a=mt process.wait(true){$ok:c c as i64;$err:e 0-1};\n  <0\n};\n"
   },
   {
-   "id": "2ab6b936055d",
+   "id": "b416a2cabeaa",
    "src": "diagnostics/D700#0~ins",
-   "text": "m=a;\ni=process:s*td.process;\nf=main():i64{\n  let a=process.wait(true);\n  <0\n};\n"
+   "text": "m=a;\ni=process:std.process;\nf=main():i64{\n  let a=mt process.wait(tru e){$ok:c c as i64;$err:e 0-1};\n  <0\n};\n"
   },
   {
-   "id": "35d549d2723f",
+   "id": "1108e7a46d1b",
    "src": "diagnostics/D700#0~ws",
-   "text": "m=a;\ni=process:std.process;\nf=main():i64{\n  let a=process.wait(true);\n  <0};\n"
+   "text": "m=a;\ni=process:std.process;\nf=main():i64{\n  let a=mt process.wait(true){$ok:c c as i64;$err:e 0-1};\n  <0\n};"
   },
   {
-   "id": "fc0a92cb3a78",
+   "id": "958ecdb54773",
    "src": "diagnostics/D701#0",
-   "text": "m=a;\ni=process:std.process;\nf=w(h:$handle):i64{<process.wait(h)};\nf=main():i64{\n  let a=w(false);\n  <0\n};\n"
+   "text": "m=a;\ni=process:std.process;\nf=w(h:$handle):i64{<mt process.wait(h){$ok:c c as i64;$err:e 0-1}};\nf=main():i64{\n  let a=w(false);\n  <0\n};\n"
   },
   {
-   "id": "74ddd20f8582",
+   "id": "ba8dfe64e4c2",
    "src": "diagnostics/D701#0~del",
-   "text": "m=a;\ni=proces:std.process;\nf=w(h:$handle):i64{<process.wait(h)};\nf=main():i64{\n  let a=w(false);\n  <0\n};\n"
+   "text": "m=a;\ni=procss:std.process;\nf=w(h:$handle):i64{<mt process.wait(h){$ok:c c as i64;$err:e 0-1}};\nf=main():i64{\n  let a=w(false);\n  <0\n};\n"
   },
   {
-   "id": "2b86d755c156",
+   "id": "05730c0c6e0b",
    "src": "diagnostics/D701#0~ins",
-   "text": "m=a;\ni=process:std.process;\nf=w(h:$handle):i64{<process.wait(h)};\nf=main():i64}{\n  let a=w(false);\n  <0\n};\n"
+   "text": "m=a;\ni=proce$ss:std.process;\nf=w(h:$handle):i64{<mt process.wait(h){$ok:c c as i64;$err:e 0-1}};\nf=main():i64{\n  let a=w(false);\n  <0\n};\n"
   },
   {
-   "id": "361128f7adc2",
+   "id": "e301f5dc5b3d",
    "src": "diagnostics/D701#0~ws",
-   "text": "m=a;\ni=process:std.process;\nf=w(h:$handle):i64{<process.wait(h)};\nf=main():i64{\n  let a=w(false);\n  <0\n};"
+   "text": "m=a;\ni=process:std.process;\nf=w(h:$handle):i64{<mt process.wait(h){$ok:c c as i64;$err:e 0-1}};f=main():i64{\n  let a=w(false);\n  <0\n};\n"
   },
   {
    "id": "6c7bcd7ce2df",

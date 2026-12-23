@@ -844,8 +844,62 @@ unspecified order. This is an unspecified order among defined outcomes, not
 undefined behaviour. Each single output write is atomic: the text of one
 write (one `io.println`, for example) is never interleaved with another
 task's output, so no line is torn (ADR-0017 owner resolution 7). The compiler
-emits no lint for output from tasks. *Runtime: 127.571; the atomicity of
-every output function is audited by story 127.576.*
+emits no lint for output from tasks. *Runtime: 127.571.*
+
+"Atomic" means: the bytes of one call reach the stream or file contiguously,
+with no byte of another task's call between them. It does not order the calls
+(which of two tasks writes first is unspecified), and it does not make a
+call all-or-nothing (a call that fails partway has written part of its text).
+What it is atomic against depends on the writer class. Audited by story
+127.576; `test/conform/C2410_output_write_atomicity.sh` checks every class.
+
+1. **The standard streams.** `io.print`, `io.println`, `io.eprint`,
+   `io.eprintln`, `io.printf`, `str.print`, `fmt.print`, `i18n.print`,
+   `http.print`, `process.print`, `json.print` (every typed form),
+   `json.printarr`, `json.printval`, `yaml.print`, `toon.print`, `db.print`,
+   `log.*` (on stderr or on the file `log` was pointed at: one stdio stream
+   either way), and the runtime's own diagnostics (`RTnnn`, `CAPnnn`). One call holds the stream's stdio lock for its whole text, so
+   its bytes are contiguous in stdout (or stderr) whatever stdout is: a
+   terminal, a pipe, a regular file or a socket. This holds against every
+   other call in the program, including `os.write` to descriptor 1 or 2
+   (item 2). stdout and stderr are separate streams; their relative order is
+   unspecified.
+2. **Descriptors.** `os.write`, `net.write`, `sse.emit`, `sse.emitdata`,
+   `ws.send`, `ws.sendbytes`, `ws.close`, `ws.broadcast` (per connection) and
+   `tls.write`. One call writes every byte in a loop of write(2) / send(2)
+   calls under a lock on the descriptor (`tls.write`: on the connection,
+   with one `SSL_write`), so its bytes are contiguous against every other
+   such call on the same descriptor in the program. On descriptor 1 or 2 the
+   call also holds the stdio lock and flushes the stream first, so it lands
+   between two whole item-1 calls. The lock is per descriptor number: two
+   descriptors that share one pipe or socket (a `dup`, or a second
+   `os.open` of a FIFO) are not ordered against each other.
+3. **Files named by path.** `file.write`, `file.append`, `file.appendline`,
+   `file.writelines`, `file.writebytes` and the destination of `file.copy`.
+   On a regular file the call holds an exclusive `flock` on it for its whole
+   write, and a call that replaces the contents truncates under that lock,
+   not at open. So `file.append` adds one contiguous run of bytes at the end
+   of the file, and after concurrent `file.write` calls to one path the file
+   holds one call's whole content, never a mix. Because `flock` is a lock on
+   the file, this holds across toke processes too. It is advisory: a
+   program that writes the file without `flock` is not held back, and on a
+   filesystem without `flock` (some network mounts) the write goes ahead
+   unlocked. Readers take no lock: a `file.read` during a `file.write` can
+   see the file empty or part written. For an atomic replace, write a
+   temporary file and `file.move` it into place.
+4. **Server responses.** `http` and `router` responses, and their streamed
+   bodies, are written by the thread that serves the connection. A program
+   cannot reach one connection from two tasks, so none of its bytes can be
+   interleaved by another task.
+
+**Other processes.** Only items 1 to 3 order the writers of *this*
+program, plus item 3's file lock. Bytes from another process on the same
+pipe or socket are ordered only by the kernel: a pipe or FIFO write is atomic
+up to `PIPE_BUF` bytes (512 on Darwin, 4096 on Linux) and a stream socket
+promises nothing; on a regular file opened with `O_APPEND`, each write(2)
+lands whole at the end on a local filesystem. A program whose output is
+shared with another process must keep each line within `PIPE_BUF` to rely
+on the pipe.
 
 #### 7.1.9 Tasks and `{arena}` blocks
 

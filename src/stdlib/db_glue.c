@@ -316,6 +316,9 @@ int64_t tk_db_print_w(int64_t rows) {
     if (!rows) return 0;
     int64_t *ptr = (int64_t *)(intptr_t)rows;
     int64_t count = ptr[-1];
+    /* 127.576: several printf calls per row, so stdout's lock is held for the
+     * whole call: one db.print is one unit, never torn by another task. */
+    flockfile(stdout);
     for (int64_t i = 0; i < count; i++) {
         if (!ptr[i]) continue;
         Row r = row_view(ptr[i]);
@@ -326,6 +329,7 @@ int64_t tk_db_print_w(int64_t rows) {
         row_view_free(&r);
         printf("\n");
     }
+    funlockfile(stdout);
     return 0;
 }
 

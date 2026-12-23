@@ -16,7 +16,7 @@
       "params": [
         "handle"
       ],
-      "return": "i32"
+      "return": "i32!waiterr"
     },
     {
       "kind": "func",
@@ -67,6 +67,25 @@
       ]
     },
     {
+      "kind": "type",
+      "name": "waiterr",
+      "is_sum": true,
+      "fields": [
+        {
+          "name": "$signaled",
+          "type": "i32"
+        },
+        {
+          "name": "$badhandle",
+          "type": "str"
+        },
+        {
+          "name": "$io",
+          "type": "str"
+        }
+      ]
+    },
+    {
       "kind": "func",
       "name": "process.badhandle",
       "params": [],
@@ -94,15 +113,6 @@
     {
       "kind": "func",
       "name": "process.exit",
-      "params": [
-        "i64"
-      ],
-      "return": "i64",
-      "gen": "abi"
-    },
-    {
-      "kind": "func",
-      "name": "process.exitcode",
       "params": [
         "i64"
       ],

@@ -5,7 +5,7 @@ input: |
   m=t;
   i=process:std.process;
   f=main():i64{
-    let w=process.wait(5);
+    let w=mt process.wait(5){$ok:c c as i64;$err:e 0-1};
     <0
   };
 expected_exit_code: 1

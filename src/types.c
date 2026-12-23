@@ -3714,7 +3714,8 @@ static int user_module_call(Ctx *cx, const Node *call) {
  * NODE_MATCH_STMT: "non-zero i64 = Ok, zero i64 = Err").  Over a real
  * error union that is the fallible-call convention.  Over a plain scalar it
  * is a test against zero: `mt process.wait(h) {$ok:v v;$err:e 1}` —
- * process.wait returns an i32 exit status — takes `$err` exactly when the
+ * process.wait returned an i32 exit status until 127.596 made it
+ * i32!$waiterr — takes `$err` exactly when the
  * child SUCCEEDED, and printed 1 for an exit of 0.  That silently broke
  * `ooke compile`.
  *

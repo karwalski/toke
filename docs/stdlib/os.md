@@ -66,6 +66,19 @@ failure is the `$err` arm: `e.code` is the errno and `e.msg` says how many
 bytes reached the descriptor before it. On a non-blocking descriptor,
 `EAGAIN` is a failure, not a retry.
 
+**One call is one unit (127.576).** The loop runs under a lock on the
+descriptor, so another task's `os.write`, `net.write`, `sse.emit` or
+`ws.send` to the same descriptor cannot land between two of its write(2)
+calls. On descriptor 1 or 2 it also holds stdout's (stderr's) stdio lock and
+flushes it first, so the bytes come after everything `io.print` & co. have
+been given and never inside one of their lines. The lock is per descriptor
+number, in this process: a `dup` of the descriptor, or another process
+writing the same pipe, is ordered only by the kernel (a pipe write is atomic
+up to `PIPE_BUF`, 512 bytes on Darwin and 4096 on Linux). Descriptors from
+65536 up share a lock with the descriptor 65536 below them, which can make
+writes to the two wait for each other but never mixes their bytes.
+See `docs/spec/semantics.md` 7.1.8.
+
 **Changed in 121.70.** `os.write` used to return `i64`: one write(2), whose
 partial count was returned as if it were the whole, and `0` on error -- the
 same value a write of `""` returns. `let n=o.write(fd;s)` still compiles

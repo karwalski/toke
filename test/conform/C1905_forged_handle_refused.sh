@@ -35,9 +35,10 @@ expect() {
 }
 WORK="$(mktemp -d)"; trap 'rm -rf "${WORK}"' EXIT
 H='m=fh;i=io:std.io;i=s:std.str;i=process:std.process;i=vec:std.vec;
-f=waith(h:$handle):i64{<process.wait(h) as i64};
-f=waitq(h:process.$handle):i64{<process.wait(h) as i64};
-f=asint(x:i64):i64{<x};'
+f=waith(h:$handle):i64{<mt process.wait(h){$ok:c c as i64;$err:e 0-1}};
+f=waitq(h:process.$handle):i64{<mt process.wait(h){$ok:c c as i64;$err:e 0-1}};
+f=asint(x:i64):i64{<x};
+f=whyw(h:$handle):str{<mt process.wait(h){$ok:c "ok \(c)";$err:e mt e{$signaled:n "signaled \(n)";$badhandle:m "badhandle";$io:m "io"}}};'
 # chk <body> — `--check` a main whose body is <body>; prints
 # "rc=<n> <first error_code> <expected> <got> fix=<count of fix fields>".
 chk() {
@@ -68,7 +69,7 @@ expect "2-int-literal-into-stdout" \
 # 3 — the shape loke writes (T-67 laundered.tk): a helper `h:i64` passes
 #     its parameter on; refused inside the helper, where it reaches wait
 H0="${H}"; H="${H}
-f=waitfor(h:i64):i64{<process.wait(h) as i64};"
+f=waitfor(h:i64):i64{<mt process.wait(h){\$ok:c c as i64;\$err:e 0-1}};"
 expect "3-helper-i64-param" \
   "$(chk 'let w=waitfor(5);')" "rc=1 E4031 handle i64 fix=0"
 H="${H0}"
@@ -103,9 +104,10 @@ expect "12-int-local-into-cstring" \
 expect "13-control-literal-zero" \
   "$(chk 'let w=process.wait(0); let n=vec.len(0); let a=waith(0); let b=waitq(0); let r=s.reverse(0);')" \
   "rc=0    fix=0"
-# 14 — control: wait(0) still answers -1 (T-67 zero.tk)
+# 14 — control: wait(0) answers $badhandle (T-67 zero.tk; until 127.596
+#      the bare sentinel -1, which a child ended by SIGHUP also returned)
 expect "14-control-zero-runs" \
-  "$(run 'io.println("w0=\(process.wait(0))");')" "w0=-1 "
+  "$(run 'io.println("w0=\(whyw(0))");')" "w0=badhandle "
 # 15 — control: a real handle, to std and through $handle parameters
 expect "15-control-real-handle-check" \
   "$(chk "let h=${SPAWN}; let w=process.wait(h); let a=waith(h); let b=waitq(h);")" \
@@ -129,7 +131,7 @@ expect "23-fnvalue-handle-param" \
   "$(chk 'let g=waith; let w=g(5);')" "rc=1 E4031 handle i64 fix=0"
 # 24 — a closure called in place with a $handle parameter
 expect "24-closure-handle-param" \
-  "$(chk 'let w=(fn(h:$handle):i64{<process.wait(h) as i64})(7);')" "rc=1 E4031 handle i64 fix=0"
+  "$(chk 'let w=(fn(h:$handle):i64{<mt process.wait(h){$ok:c c as i64;$err:e 0-1}})(7);')" "rc=1 E4031 handle i64 fix=0"
 # 25 — control: the literal 0 through a function value
 expect "25-control-fnvalue-zero" \
   "$(chk 'let g=waith; let w=g(0);')" "rc=0    fix=0"
@@ -138,7 +140,7 @@ expect "25-control-fnvalue-zero" \
 cat > "${WORK}/a_lib.tk" <<'EOF'
 m=c1905.lib;
 i=process:std.process;
-f=waitfor(h:$handle):i64{<process.wait(h) as i64};
+f=waitfor(h:$handle):i64{<mt process.wait(h){$ok:c c as i64;$err:e 0-1}};
 EOF
 ( cd "${WORK}" && "${TKC}" --emit-interface --check a_lib.tk >/dev/null 2>&1 )
 imp() {

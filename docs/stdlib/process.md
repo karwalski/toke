@@ -19,9 +19,9 @@ The `std.process` module provides functions for spawning child processes, readin
 
 An opaque handle representing a spawned child process. Obtained from `process.spawn` and passed to `process.wait`, `process.stdout`, and `process.kill`.
 
-**Only a value `process.spawn` returned is a handle.** The runtime keeps a registry of the handles it has handed out and looks every argument up there without reading it as memory. Any other value (an integer, a pid from `process.spawndetached`, a handle changed by arithmetic, a value cast with `as`) is answered exactly as `process.badhandle()` (`0`) is: `process.wait` and `process.exitcode` return `-1`, `process.stdout` and `process.stderr` take the `$err` arm with `$io`, `process.kill` returns `false`, `process.isalive` returns `0`, and `process.hasexited` and `process.poll` return `1`. Before 138.36 such a value was read as a process record, and the program died with SIGSEGV (loke T-67).
+**Only a value `process.spawn` returned is a handle.** The runtime keeps a registry of the handles it has handed out and looks every argument up there without reading it as memory. Any other value (an integer, a pid from `process.spawndetached`, a handle changed by arithmetic, a value cast with `as`) is answered exactly as `process.badhandle()` (`0`) is: `process.wait` takes the `$err` arm with `$waiterr.$badhandle`, `process.stdout` and `process.stderr` take the `$err` arm with `$io`, `process.kill` returns `false`, `process.isalive` returns `0`, and `process.hasexited` and `process.poll` return `1`. Before 138.36 such a value was read as a process record, and the program died with SIGSEGV (loke T-67).
 
-A waited handle stays valid: `process.wait` returns the same exit code again, `process.stdout` and `process.stderr` return the output drained while waiting, and `process.kill` returns `false` because the child has exited. No call in `std.process` frees a handle. Once the child has been reaped (by `process.wait`, or by a `process.poll`, `process.hasexited` or `process.isalive` that sees it exit), the runtime closes the child's stdin pipe and reads what is already in its output pipes into the handle, so a reaped handle holds no file descriptor (unless a grandchild still holds an output pipe open) and a long-running program can spawn without limit; before 138.48 every spawn kept its stdin pipe open for the life of the program.
+A waited handle stays valid: `process.wait` gives the same answer again, `process.stdout` and `process.stderr` return the output drained while waiting, and `process.kill` returns `false` because the child has exited. No call in `std.process` frees a handle. Once the child has been reaped (by `process.wait`, or by a `process.poll`, `process.hasexited` or `process.isalive` that sees it exit), the runtime closes the child's stdin pipe and reads what is already in its output pipes into the handle, so a reaped handle holds no file descriptor (unless a grandchild still holds an output pipe open) and a long-running program can spawn without limit; before 138.48 every spawn kept its stdin pipe open for the life of the program.
 
 ### $processerr
 
@@ -31,7 +31,19 @@ A sum type representing process operation failures.
 |---------|---------|
 | $notfound | The executable was not found on the path or at the given location |
 | $permission | Permission was denied when attempting to execute the file |
-| $io | An I/O error occurred during pipe read, fork, or wait |
+| $io | An I/O error occurred during pipe read or fork |
+
+### $waiterr
+
+The error of `process.wait` (127.596): why there is no exit status. It is its
+own sum rather than `$processerr`, so a match over `process.spawn`'s errors has
+no variant that cannot happen there.
+
+| Variant | Payload | Meaning |
+|---------|---------|---------|
+| $signaled | `i32` | The child was ended by a signal; the payload is the signal number (for example `15` for SIGTERM, `9` for SIGKILL) |
+| $badhandle | `$str` | The argument is not a handle `process.spawn` returned (see `$handle`) |
+| $io | `$str` | The wait itself failed |
 
 ## Functions
 
@@ -49,18 +61,30 @@ f=demo():void{
 };
 ```
 
-### process.wait(h: $handle): i32
+### process.wait(h: $handle): i32!$waiterr
 
-Blocks until the child process exits and returns its integer exit code, or `-1` if the handle is invalid or the underlying wait syscall fails. It is a plain `i32`, not an error union — compare the code; do not `mt` it with `$ok`/`$err` arms (that is E4031, 127.202: a `$ok`/`$err` match on an `i32` takes `$err` whenever the code is 0, i.e. on success).
+Blocks until the child process ends. `$ok` is its exit status, always `0` to
+`255`. A child ended by a signal is `$err` with `$waiterr.$signaled` and the
+signal number; an argument that is not a live handle is `$waiterr.$badhandle`;
+a failed wait is `$waiterr.$io`. The answer is kept on the handle, so a second
+`process.wait` returns it again without blocking.
+
+Before 127.596 `process.wait` returned a bare `i32`: `-1` for an invalid handle
+or a failed wait, and `-N` for a child ended by signal `N` -- so a child ended
+by SIGHUP (`1`) gave the same `-1` as a bad handle. `process.exitcode`, the
+same call under a second name, was withdrawn with it; use `process.wait`.
 
 <!-- skip-check -->
 ```toke
 m=main;
 i=process:std.process;
 
-f=demo():void{
+f=demo():i64{
   let h=mt process.spawn(@("echo";"hello toke")) {$ok:v v;$err:e process.badhandle()};
-  let code=process.wait(h);
+  <mt process.wait(h) {
+    $ok:code code as i64;
+    $err:e mt e {$signaled:n 128+(n as i64);$badhandle:m 0-1;$io:m 0-1}
+  };
 };
 ```
 
@@ -91,7 +115,7 @@ i=process:std.process;
 f=demo():void{
   let h=mt process.spawn(@("sleep";"60")) {$ok:v v;$err:e process.badhandle()};
   let ok=process.kill(h);
-  let code=process.wait(h);
+  let why=mt process.wait(h) {$ok:c "exited";$err:e mt e {$signaled:n "signaled";$badhandle:m "badhandle";$io:m "io"}};
 };
 ```
 
@@ -153,8 +177,8 @@ i=str:std.str;
 f=main():i64{
   let h=mt process.spawn(@("echo";"round trip")) {$ok:v v;$err:e process.badhandle()};
   let out=mt process.stdout(h) {$ok:s s;$err:e ""};
-  let code=process.wait(h);
-  let msg=str.concat("exit: ";str.fromint(code as i64));
+  let code=mt process.wait(h) {$ok:c c as i64;$err:e 0-1};
+  let msg=str.concat("exit: ";str.fromint(code));
   log.info(msg;@());
   <0;
 };
@@ -170,7 +194,7 @@ i=log:std.log;
 f=main():i64{
   let h=mt process.spawn(@("sleep";"30")) {$ok:v v;$err:e process.badhandle()};
   let killed=process.kill(h);
-  let code=process.wait(h);
+  let sig=mt process.wait(h) {$ok:c 0;$err:e mt e {$signaled:n n as i64;$badhandle:m 0;$io:m 0}};
   log.info("process cleaned up";@());
   <0;
 };

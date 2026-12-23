@@ -201,6 +201,13 @@ f=isactive():bool{
 };
 ```
 
+### Printing rows from concurrent tasks
+
+`db.print(rows)` writes each row to stdout as one line of tab-separated
+`name=value` pairs. The whole call holds stdout's stdio lock, so the rows
+of one `db.print` are contiguous and never interleaved with another task's
+output (127.576; `docs/spec/semantics.md` 7.1.8).
+
 ## Usage Example
 
 ```toke
