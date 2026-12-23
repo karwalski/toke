@@ -1,0 +1,69 @@
+{
+ "meta": {
+  "date": "2026-12-23T16:03:36",
+  "tkc_bin_sha": "23e99df70fa677fa7621a470e5eb1d97aa1911e4d3f136a9206f0c49bf709816",
+  "tkc_version": "toke 3.2.0 (git 36fc3cacbbb7, dirty)",
+  "tkc_path": "/Users/matthew.watt/tk/tmpwork/wt_z315/tkc",
+  "tkc_resolved": "/Users/matthew.watt/tk/tmpwork/wt_z315/toke",
+  "tkc_pinned_copy": "/var/folders/gf/4ylkzm4d3bg50537kywj3pph0000gp/T/tkc_pin_4wpazdd_/tkc",
+  "toke_head": "36fc3cacbbb7e29061a45f4dcac99919316ca073",
+  "toke_src_dirty": true,
+  "tkc_git_sha": "36fc3cacbbb7",
+  "tkc_git_dirty": true,
+  "stdin_runner": "builtin (validate.py not importable)",
+  "orig_only": false,
+  "rule": "identical iff raw stdout bytes AND exit status equal on every workload run; library pairs must also pass their manifest (norm_stdout, exit 0)",
+  "identical": 1,
+  "total": 1
+ },
+ "pairs": [
+  {
+   "name": "AIA-100",
+   "kind": "library",
+   "identical": true,
+   "reasons": [],
+   "orig_sha256": "ea3ef3210c3f2602a2607be04afc32df545444b04de1daee8fbdf12787bae631",
+   "orig_check": true,
+   "orig_min_sha256": "2a95f3ad13bc376b9fc3a57cc56bb66c87ba8123509b5d0bce8616ff1f23ada5",
+   "canon_sha256": "8e1b7c9828427ceee62668f7ce0ad7be40a3f131ea70ab669246892b8b16d9ca",
+   "canon_check": true,
+   "canon_min_sha256": "2c2bcfc95436f3fe1f917285c2023d945f11b050b123a232da56bfae4ac47b8a",
+   "orig_build": true,
+   "canon_build": true,
+   "cases": [
+    {
+     "case": 0,
+     "exit": {
+      "orig": 0,
+      "canon": 0
+     },
+     "stdout_sha256": {
+      "orig": "44933d97545d2d50edc80cb884a1f2fe50c8bf63f6eb7557be40c1daaa851773",
+      "canon": "44933d97545d2d50edc80cb884a1f2fe50c8bf63f6eb7557be40c1daaa851773"
+     },
+     "manifest_pass": {
+      "orig": true,
+      "canon": true
+     },
+     "identical": true
+    },
+    {
+     "case": 1,
+     "exit": {
+      "orig": 0,
+      "canon": 0
+     },
+     "stdout_sha256": {
+      "orig": "d473077a3fd6fb57309111f176fb44cf63aaed930c64a53c754b9a9763aa9ac1",
+      "canon": "d473077a3fd6fb57309111f176fb44cf63aaed930c64a53c754b9a9763aa9ac1"
+     },
+     "manifest_pass": {
+      "orig": true,
+      "canon": true
+     },
+     "identical": true
+    }
+   ]
+  }
+ ]
+}
