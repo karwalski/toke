@@ -531,7 +531,9 @@ return types.
 An `$err:e` binding is a value like any other: it keeps the error it was bound
 to for as long as the program can reach it -- stored in an array or a record,
 captured by a closure, passed to a function, or read after a later call has
-failed (story 127.683).
+failed (story 127.683). Returning it from a function with the same error type,
+as `<e` or as the arm's value in `<mt f(x){$ok:v v;$err:e e}`, fails with that
+error; a failure that carried no payload stays a failure (127.700, 127.701).
 
 A value of an error union type is read only after it is unwrapped -- by an
 `mt` with `$ok`/`$err` arms, by `!` (5.2), or by `getor` for a map lookup

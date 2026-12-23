@@ -3231,7 +3231,46 @@ static int mt_arm_order(Ctx *c, const Node *n, const char *err_ty,
 }
 /* 127.245: an arm body that yields this function's ERROR value — a literal
  * of the error type, a value of it (`$bad(x)`), or `$err(x)`. */
-static int mt_body_is_err_value(Ctx *c, const Node *b) {
+static const char *expr_struct_type(Ctx *c, const Node *n);
+static const char *get_llvm_name(Ctx *c, const char *toke_name);
+static int fallible_local_index(Ctx *c, const char *lname);
+static void classify_fallible_call(Ctx *c, const Node *call, int *out_uce,
+                                   int *out_zok, const char **out_err_type);
+
+static int la_same_ident(Ctx *c, const Node *a, const Node *b) {
+    return a && b && a->tok_len == b->tok_len &&
+           !memcmp(c->src + a->tok_start, c->src + b->tok_start, (size_t)a->tok_len);
+}
+/* 127.700: the declared type of what arm `arm` of match `m` binds, when that
+ * is an error payload or a sum variant's payload; "" otherwise. */
+static void arm_bind_type(Ctx *c, const Node *m, const Node *arm, char *out, size_t sz) {
+    out[0] = '\0';
+    const Node *sc = m->children[0];
+    if (!sc || mt_label_is(c, arm, "ok", "Ok")) return;
+    char ety[NAME_BUF] = "";
+    if (sc->kind == NODE_IDENT) {
+        char sn[NAME_BUF]; tok_cp(c->src, sc, sn, sizeof sn);
+        int fi = fallible_local_index(c, get_llvm_name(c, sn));
+        if (fi >= 0) snprintf(ety, sizeof ety, "%s", c->fall_errty[fi]);
+    } else {
+        int u = 0, z = 0; const char *e = NULL;
+        classify_fallible_call(c, sc, &u, &z, &e);
+        if (e) snprintf(ety, sizeof ety, "%s", e);
+    }
+    const char *t = NULL;
+    if (ety[0] && mt_label_is(c, arm, "err", "Err")) t = ety;
+    else {
+        const char *sn = ety[0] ? ety : expr_struct_type(c, sc);
+        const StructInfo *si = sn ? lookup_struct(c, sn) : NULL;
+        char v[128]; tok_cp(c->src, arm->children[0], v, sizeof v);
+        if (si && si->is_sum && struct_has_field(si, v))
+            t = si->field_types[struct_field_index(si, v)];
+    }
+    if (t && *t == '$') t++;
+    if (t) snprintf(out, sz, "%s", t);
+}
+static int mt_body_is_err_value(Ctx *c, const Node *m, const Node *arm) {
+    const Node *b = arm && arm->child_count >= 3 ? arm->children[2] : NULL;
     if (!b || !c->cur_fn_err[0] || b->kind == NODE_RETURN_STMT) return 0;
     if (b->kind == NODE_CALL_EXPR && b->child_count == 2 && b->children[0] &&
         b->children[0]->kind == NODE_TYPE_IDENT) {
@@ -3242,13 +3281,20 @@ static int mt_body_is_err_value(Ctx *c, const Node *b) {
     }
     char rsn[NAME_BUF] = "";
     if (b->kind == NODE_STRUCT_LIT) tok_cp(c->src, b, rsn, sizeof rsn);
+    else if (b->kind == NODE_IDENT && m && arm && arm->child_count >= 2 &&
+             la_same_ident(c, b, arm->children[1])) {
+        /* 127.700: `$err:e e` -- this is asked before the arm binds `e`, so
+         * no tag names it yet (or a stale one does).  Its type is the
+         * payload's: the matched call's error type, or the sum variant's. */
+        arm_bind_type(c, m, arm, rsn, sizeof rsn);
+    }
     else { const char *est = expr_struct_type(c, b); if (est) snprintf(rsn, sizeof rsn, "%s", est); }
     return rsn[0] && !strcmp(rsn, c->cur_fn_err);
 }
 /* 127.245: at an arm's entry, mark the returned match's error path. */
-static void mt_ret_mark(Ctx *c, int slot, const Node *arm) {
+static void mt_ret_mark(Ctx *c, int slot, const Node *m, const Node *arm) {
     if (slot < 0 || !arm || arm->child_count < 3) return;
-    if (mt_body_is_err_value(c, arm->children[2]))
+    if (mt_body_is_err_value(c, m, arm))
         fprintf(c->out, "  store i64 1, i64* %%t%d ; 127.245 error-valued arm\n", slot);
 }
 static void set_local_type(Ctx *c, const char *name, const char *ty);
@@ -8845,7 +8891,7 @@ static int emit_expr(Ctx *c, const Node *n)
                 const Node *arm = n->children[i];
                 if (!arm || arm->child_count < 1) continue;
                 fprintf(c->out, "svarm%d:\n", arm_lbls[ai]);
-                mt_ret_mark(c, ret_slot, arm);   /* 127.245 */
+                mt_ret_mark(c, ret_slot, n, arm);   /* 127.245 */
                 int arm_saved_al = c->alias_count;   /* 138.x: arm-scoped binding */
                 int arm_pc0 = c->ptr_count, arm_lc0 = c->local_count; char arm_bn[NAME_BUF]; arm_bn[0] = '\0';   /* 127.246 (4) */
                 PtrShadow psh; psh.active = 0;       /* 127.237 (3) */
@@ -9033,7 +9079,7 @@ static int emit_expr(Ctx *c, const Node *n)
                 if (!arm || arm->child_count < 1) continue;
 
                 fprintf(c->out, "marm%d:\n", arm_labels[arm_i]);
-                mt_ret_mark(c, ret_slot, arm);   /* 127.245 */
+                mt_ret_mark(c, ret_slot, n, arm);   /* 127.245 */
                 int arm_saved_al = c->alias_count;   /* arm-scoped binding */
                 int arm_pc0 = c->ptr_count, arm_lc0 = c->local_count; char arm_bn[NAME_BUF]; arm_bn[0] = '\0';   /* 127.246 (4) */
                 PtrShadow psh; psh.active = 0;       /* 127.237 (3) */
@@ -9420,7 +9466,7 @@ static int emit_expr(Ctx *c, const Node *n)
                 if (arm_idx - 2 < flat_n)
                     fprintf(c->out, "rmfv%d:\n", flat_lbl[arm_idx - 2]);
             }
-            mt_ret_mark(c, ret_slot, arm);   /* 127.245 */
+            mt_ret_mark(c, ret_slot, n, arm);   /* 127.245 */
 
             /* 127.231 (1): a variant arm of a flat match binds that variant's
              * payload, typed as the sum declares it (the sum-tag switch's
@@ -12929,7 +12975,7 @@ static void emit_stmt_ir(Ctx *c, const Node *n)
                     int any_err = 0;
                     for (int i = 1; i < rex->child_count && !any_err; i++) {
                         const Node *a = rex->children[i];
-                        if (a && a->child_count >= 3 && mt_body_is_err_value(c, a->children[2]))
+                        if (a && a->child_count >= 3 && mt_body_is_err_value(c, rex, a))
                             any_err = 1;
                     }
                     if (any_err) {
@@ -13003,6 +13049,13 @@ static void emit_stmt_ir(Ctx *c, const Node *n)
                         box = next_tmp(c);
                         fprintf(c->out, "  %%t%d = call i64 @tk_err_rebox(i64 %%t%d, i64 %d) ; 127.683\n",
                                 box, iv, err_box_bytes(c, c->cur_fn_err));
+                        /* 127.701: the arm binds nil for a payload-less
+                         * failure (127.97), and 0 in the slot is success: the
+                         * failure is re-raised as the flag it was. */
+                        int nz = next_tmp(c), rw = next_tmp(c);
+                        fprintf(c->out, "  %%t%d = icmp eq i64 %%t%d, 0\n", nz, box);
+                        fprintf(c->out, "  %%t%d = select i1 %%t%d, i64 1, i64 %%t%d ; 127.701\n", rw, nz, box);
+                        box = rw;
                         bt = "i64";
                     }
                     if (!strcmp(bt, "i8*")) {
