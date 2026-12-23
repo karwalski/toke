@@ -35,7 +35,7 @@
  * token = (serial << 32) | (slot + 1).  proc_lookup() reads only the
  * registry, never the value as memory.  So a value the runtime did not hand
  * out finds no live slot and is answered exactly as NULL is --
- * wait/exitcode -1, stdout/stderr $err, kill false, isalive 0,
+ * wait $err $badhandle (127.596), stdout/stderr $err, kill false, isalive 0,
  * hasexited/poll 1.  Every integer below 2^32 is refused (its serial half is
  * 0), and so is a real token with either half moved (h+1, h + 2^32), and a
  * token of another kind.  0 is never a token, so `$err:e 0` and
@@ -217,19 +217,33 @@ int64_t tk_process_kill_w(int64_t p) {
 int64_t tk_process_badhandle_w(void) {
     return 0; /* NULL handle is the sentinel for "bad handle" */
 }
+/* 127.596: process.wait(h): i32!$waiterr.  $ok is always the child's real
+ * exit status, 0..255.  Until 127.596 wait returned a bare i32 with two
+ * sentinels inside the status range's sign: -1 for "no such handle" or a
+ * failed wait, and -N for "ended by signal N" -- so a child killed by
+ * SIGHUP (1) was indistinguishable from a bad handle, and a caller that
+ * forgot the sign read a signal as an exit code.  Now each outcome has its
+ * own variant: $signaled carries the signal number (an i32 payload), and
+ * $badhandle / $io carry a message.  $waiterr is its own sum, not
+ * $processerr, so a match over spawn's errors gains no impossible variant.
+ * Variant tags follow the .tki order: $signaled 0, $badhandle 1, $io 2.
+ * process.exitcode, the same call under a second name, is withdrawn. */
+static int64_t wait_raise(int64_t tag, int64_t payload) {
+    int64_t *box = (int64_t *)tk_err_box(2 * (int64_t)sizeof(int64_t));
+    box[0] = tag;
+    box[1] = payload;
+    tk_current_error = (int64_t)(intptr_t)box;
+    return 0;
+}
 int64_t tk_process_wait_w(int64_t p) {
     ProcessHandle *h = proc_lookup(p);   /* 138.36 */
-    if (!h) return -1;
+    if (!h) return wait_raise(1, (int64_t)(intptr_t)"process.wait: not a live process handle");
     WaitResult r = process_wait(h);
-    if (r.is_err) return -1;
-    return (int64_t)r.ok;
-}
-int64_t tk_process_exitcode_w(int64_t p) {
-    ProcessHandle *h = proc_lookup(p);   /* 138.36 */
-    if (!h) return -1;
-    I32ProcessResult r = process_exit_code(h);
-    if (r.is_err) return -1;
-    return (int64_t)r.ok;
+    if (r.is_err) {
+        if (r.err_kind == PROCESS_ERR_SIGNALED) return wait_raise(0, (int64_t)r.sig);
+        return wait_raise(2, (int64_t)(intptr_t)(r.err_msg && *r.err_msg ? r.err_msg : "process.wait: I/O error"));
+    }
+    return proc_ok((int64_t)r.ok);
 }
 int64_t tk_process_hasexited_w(int64_t p) {
     ProcessHandle *h = proc_lookup(p);   /* 138.36 */

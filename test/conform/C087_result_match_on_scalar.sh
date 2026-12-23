@@ -8,8 +8,11 @@
 # child succeeded (printed 1 for an exit of 0), which broke `ooke compile`.
 #
 # WHAT IS ASSERTED.
-#   1  a stdlib call whose interface states a scalar return (process.wait,
-#      i32): E4031, no fix;
+#   1  a stdlib call whose interface states a scalar return (str.compare,
+#      i64; until 127.596 this case was process.wait, which is now a real
+#      i32!$waiterr): E4031, no fix; and the filed shape itself,
+#      `mt process.wait(h) {$ok:x x;$err:e 1}`, now checks clean and takes
+#      $ok for an exit of 0;
 #   2  a user function returning i64, and a let bound to it: E4031 each;
 #   3  a real T!E scrutinee checks clean and runs;
 #   4  NOT judged, and must check clean and run: a bool (the zero test is the
@@ -17,7 +20,7 @@
 #      (the zero test is the null test fallible pointer returns use).
 #
 # Negative control: TKC built from 84e1f4d — cases 1 and 2 check clean
-# (2 of 7 red).  (The bool prints 0: the match's result slot is i64.)
+# (2 of 9 red; 1b needs 127.596's std.process).  (The bool prints 0: the match's result slot is i64.)
 #
 # Story: 127.202
 
@@ -38,16 +41,29 @@ fixes() { "${TKC}" --check "$1" 2>&1 | awk '/"error_code":"E4031"/ && /"fix":/{f
 cat > "${WORK}/p1.tk" <<'EOF'
 m=t;
 i=io:std.io;
-i=process:std.process;
+i=s:std.str;
 f=main():i64{
-  let h=process.spawn(@("true"));
-  let c=mt h {$ok:v mt process.wait(v) {$ok:x x;$err:e 1};$err:e 2};
+  let c=mt s.compare("a";"a") {$ok:x x;$err:e 1};
   io.println("\(c)");
   <0
 };
 EOF
-expect "1-process-wait-errors" "$(errs "${WORK}/p1.tk")" "E4031 "
-expect "1-process-wait-no-fix" "$(fixes "${WORK}/p1.tk")" "nofix"
+expect "1-std-scalar-errors" "$(errs "${WORK}/p1.tk")" "E4031 "
+expect "1-std-scalar-no-fix" "$(fixes "${WORK}/p1.tk")" "nofix"
+
+cat > "${WORK}/p1b.tk" <<'EOF'
+m=t;
+i=io:std.io;
+i=process:std.process;
+f=main():i64{
+  let h=process.spawn(@("true"));
+  let c=mt h {$ok:v mt process.wait(v) {$ok:x x as i64;$err:e 1};$err:e 2};
+  io.println("\(c)");
+  <0
+};
+EOF
+expect "1b-process-wait-is-a-result-checks" "$(errs "${WORK}/p1b.tk")" ""
+expect "1b-process-wait-is-a-result-runs"   "$(runs "${WORK}/p1b.tk" --allow-run)" "0 "
 
 cat > "${WORK}/p2.tk" <<'EOF'
 m=t;

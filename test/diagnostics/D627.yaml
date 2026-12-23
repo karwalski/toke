@@ -5,7 +5,7 @@ input: |
   m=t;
   i=process:std.process;
   f=waith(h:$handle):i64{
-    <process.wait(h) as i64
+    <mt process.wait(h){$ok:c c as i64;$err:e 0-1}
   };
   f=main():i64{
     <waith(7)

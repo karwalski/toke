@@ -83,15 +83,18 @@ expect "7-str-into-vechandle" \
   "$(chk 'let n=vec.len("x");')" \
   "rc=1 E4031 vechandle str"
 # 8 — control: the ooke idiom (`$err:e 0` filler), wait + stdout, is clean
+#     (127.596: wait is i32!$waiterr, matched like every fallible call)
+W='mt process.wait(h) {$ok:c c;$err:e mt e{$signaled:n 0-n;$badhandle:m 0-1;$io:m 0-2}}'
 expect "8-control-ooke-idiom-check" \
-  "$(chk "let h=${SPAWN_OK}; let w=process.wait(h); let o=mt process.stdout(h) {\$ok:v v;\$err:e \"\"};")" \
+  "$(chk "let h=${SPAWN_OK}; let w=${W}; let o=mt process.stdout(h) {\$ok:v v;\$err:e \"\"};")" \
   "rc=0   "
 expect "9-control-ooke-idiom-runs" \
-  "$(run "let h=${SPAWN_OK}; let w=process.wait(h); let o=mt process.stdout(h) {\$ok:v v;\$err:e \"\"}; io.println(\"w=\\(w) o=\\(o)\");")" \
+  "$(run "let h=${SPAWN_OK}; let w=${W}; let o=mt process.stdout(h) {\$ok:v v;\$err:e \"\"}; io.println(\"w=\\(w) o=\\(o)\");")" \
   "w=0 o=hi  "
-# 10 — control: process.badhandle() as the err arm; wait answers -1
+# 10 — control: process.badhandle() as the err arm; wait answers $badhandle
+#      (127.596; it was the bare -1)
 expect "10-control-badhandle-runs" \
-  "$(run "let b=mt ${SPAWN_BAD} {\$ok:v v;\$err:e process.badhandle()}; io.println(\"wb=\\(process.wait(b))\");")" \
+  "$(run "let h=mt ${SPAWN_BAD} {\$ok:v v;\$err:e process.badhandle()}; io.println(\"wb=\\(${W})\");")" \
   "wb=-1 "
 # 11 — control: the literal 0 (the null handle) where a handle is declared
 #      stays clean (136.36; any other integer is E4031 since 138.35, C1905)

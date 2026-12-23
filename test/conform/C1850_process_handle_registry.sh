@@ -6,7 +6,7 @@
 # THE DEFECT.  process.spawn returned the ProcessHandle pointer as the i64 a
 # program holds, and every wrapper in process_glue.c cast the i64 back and
 # read through it.  So any other integer reaching wait, stdout, stderr, kill,
-# exitcode, hasexited, poll or isalive was dereferenced: process.wait(5)
+# exitcode (withdrawn by 127.596), hasexited, poll or isalive was dereferenced: process.wait(5)
 # checked clean, built and died with SIGSEGV (loke repro T-67/repro.tk), and
 # so did loke's own shape, a helper `f(h:i64)` passing any integer to
 # process.wait (T-67/laundered.tk).  138.21's checker judges a str/array in a
@@ -18,8 +18,9 @@
 # gets from process.spawn is a token, (serial << 32) | (slot + 1), and every
 # wrapper looks it up -- bounds check plus serial compare, under a mutex --
 # without reading the value as memory.  A value the runtime did not hand out
-# finds no slot and gets the NULL answer: wait/exitcode -1, stdout/stderr
-# $err ($io, the same message), kill false, isalive 0, hasexited/poll 1.  A
+# finds no slot and gets the NULL answer: wait $err $badhandle (127.596; it
+# was the bare -1), stdout/stderr $err ($io, the same message), kill false,
+# isalive 0, hasexited/poll 1.  A
 # waited handle stays live (wait caches the exit code and the drained output;
 # no toke call frees a handle), so wait twice, stdout after wait and kill after
 # wait answer as before.
@@ -31,9 +32,10 @@
 #      a raw ProcessHandle pointer from the C API, the first token's value
 #      before any spawn, a real token with either half moved (the next live
 #      slot, the same slot under another serial) -- get, from each of the
-#      eight calls, the answer 0 gets; real handles still work (true -> 0,
+#      seven calls, the answer 0 gets; real handles still work (true -> 0,
 #      echo -> stdout "hi\n", sh -> 3 and stderr "e\n", kill of a sleeping
-#      child -> true then -15); 40 spawns across two table growths keep every
+#      child -> true then $signaled 15, a child ended by SIGHUP -> $signaled 1,
+#      no longer the -1 a bad handle also got (127.596)); 40 spawns across two table growths keep every
 #      token; 8 threads spawning at once get 32 distinct working tokens.
 #   2. toke programs, the routes a program can write today: the literal
 #      (process.wait(5) ...), loke's `h:i64` helper, `as` (a str's address, a
@@ -73,7 +75,7 @@ echo "----------------------------------------------------------------------"
 cat > d.tk <<'EOF'
 m=d;
 i=process:std.process;
-f=main():i64{<process.wait(0) as i64};
+f=main():i64{<mt process.wait(0){$ok:c c as i64;$err:e 0-1}};
 EOF
 cat > h.c <<'EOF'
 #include "capabilities.h"
@@ -91,7 +93,6 @@ int64_t tk_process_wait_w(int64_t);
 int64_t tk_process_stdout_w(int64_t);
 int64_t tk_process_stderr_w(int64_t);
 int64_t tk_process_kill_w(int64_t);
-int64_t tk_process_exitcode_w(int64_t);
 int64_t tk_process_hasexited_w(int64_t);
 int64_t tk_process_poll_w(int64_t);
 int64_t tk_process_isalive_w(int64_t);
@@ -115,17 +116,30 @@ static Ans str_answer(int64_t (*fn)(int64_t), int64_t v) {
     return a;
 }
 static int same(Ans x, Ans y) { return x.rc == y.rc && x.tag == y.tag && !strcmp(x.msg, y.msg); }
+/* 127.596: wait is i32!$waiterr ($signaled:i32 tag 0, $badhandle:str 1, $io:str 2) */
+static int waits(int64_t t, int64_t code) {
+    tk_current_error = 0;
+    int64_t r = tk_process_wait_w(t);
+    return tk_current_error == 0 && r == code;
+}
+static int64_t wait_sig(int64_t t) {   /* the $signaled payload, else -1 */
+    tk_current_error = 0;
+    (void)tk_process_wait_w(t);
+    if (!tk_current_error) return -1;
+    const int64_t *box = (const int64_t *)(intptr_t)tk_current_error;
+    return box[0] == 0 ? box[1] : -1;
+}
 /* v is answered exactly as 0 (NULL) is, by every call that takes a handle */
 static void null_answer(int64_t v, const char *label) {
     char b[200];
 #define CHECK(expr, what) do { snprintf(b, sizeof b, "%s: %s", label, what); ok((expr), b); } while (0)
-    CHECK(tk_process_wait_w(v) == tk_process_wait_w(0) && tk_process_wait_w(0) == -1, "wait -1");
-    Ans n = str_answer(tk_process_stdout_w, 0), a = str_answer(tk_process_stdout_w, v);
+    Ans n = str_answer(tk_process_wait_w, 0), a = str_answer(tk_process_wait_w, v);
+    CHECK(same(a, n) && n.tag == 2, "wait $err $badhandle as for NULL");
+    n = str_answer(tk_process_stdout_w, 0); a = str_answer(tk_process_stdout_w, v);
     CHECK(same(a, n) && n.tag == 3, "stdout $err $io as for NULL");
     n = str_answer(tk_process_stderr_w, 0); a = str_answer(tk_process_stderr_w, v);
     CHECK(same(a, n) && n.tag == 3, "stderr $err $io as for NULL");
     CHECK(tk_process_kill_w(v) == 0, "kill false");
-    CHECK(tk_process_exitcode_w(v) == -1, "exitcode -1");
     CHECK(tk_process_hasexited_w(v) == 1, "hasexited 1");
     CHECK(tk_process_poll_w(v) == 1, "poll 1");
     CHECK(tk_process_isalive_w(v) == 0, "isalive 0");
@@ -184,24 +198,25 @@ int main(int argc, char **argv) {
     } else if (!strcmp(c, "real")) {
         int64_t t = spawn("/usr/bin/true", NULL, NULL);
         ok(t != 0 && tk_current_error == 0, "spawn /usr/bin/true -> a handle");
-        ok(tk_process_wait_w(t) == 0, "true: wait = 0");
-        ok(tk_process_wait_w(t) == 0, "true: wait again = 0 (a waited handle stays live)");
+        ok(waits(t, 0), "true: wait = 0");
+        ok(waits(t, 0), "true: wait again = 0 (a waited handle stays live)");
         ok(tk_process_kill_w(t) == 0, "true: kill after wait = false");
-        ok(tk_process_exitcode_w(t) == 0, "true: exitcode = 0");
         ok(tk_process_hasexited_w(t) == 1 && tk_process_poll_w(t) == 1, "true: hasexited/poll = 1");
         ok(tk_process_isalive_w(t) == 0, "true: isalive = 0");
         int64_t e = spawn("/bin/echo", "hi", NULL);
         tk_current_error = 0;
         ok(str_is(tk_process_stdout_w(e), "hi\n") && tk_current_error == 0, "echo hi: stdout = \"hi\\n\"");
-        ok(tk_process_wait_w(e) == 0, "echo: wait = 0");
+        ok(waits(e, 0), "echo: wait = 0");
         int64_t s = spawn("/bin/sh", "-c", "echo e >&2; exit 3");
-        ok(tk_process_wait_w(s) == 3, "sh: wait = 3");
+        ok(waits(s, 3), "sh: wait = 3");
         tk_current_error = 0;
         ok(str_is(tk_process_stderr_w(s), "e\n") && tk_current_error == 0, "sh: stderr after wait = \"e\\n\"");
         int64_t z = spawn("/bin/sleep", "5", NULL);
         ok(tk_process_isalive_w(z) == 1 && tk_process_poll_w(z) == 0, "sleep: isalive 1, poll 0");
         ok(tk_process_kill_w(z) == 1, "sleep: kill = true");
-        ok(tk_process_wait_w(z) == -15, "sleep: wait = -15 (SIGTERM)");
+        ok(wait_sig(z) == 15, "sleep: wait = $err $signaled 15 (SIGTERM)");
+        int64_t u = spawn("/bin/sh", "-c", "kill -HUP $$");
+        ok(wait_sig(u) == 1, "sh killed by SIGHUP: wait = $err $signaled 1, not the bad-handle answer (127.596)");
     } else if (!strcmp(c, "moved")) {
         int64_t t1 = spawn("/usr/bin/true", NULL, NULL);
         int64_t t2 = spawn("/usr/bin/true", NULL, NULL);
@@ -212,7 +227,7 @@ int main(int argc, char **argv) {
         null_answer(t1 + (1LL << 32), "t1+2^32 (same slot, other serial)");
         null_answer(t2 - (1LL << 32), "t2-2^32 (same slot, other serial)");
         null_answer(t1 ^ (1LL << 40), "t1^2^40");
-        ok(tk_process_wait_w(t1) == 0 && tk_process_wait_w(t2) == 0, "t1 and t2 still wait = 0");
+        ok(waits(t1, 0) && waits(t2, 0), "t1 and t2 still wait = 0");
     } else if (!strcmp(c, "grow")) {
         int64_t t[40];
         for (int i = 0; i < 40; i++) t[i] = spawn("/usr/bin/true", NULL, NULL);
@@ -222,7 +237,7 @@ int main(int argc, char **argv) {
             for (int j = 0; j < i; j++) if (t[i] == t[j]) distinct = 0;
         }
         ok(live && distinct, "40 spawns: 40 distinct handles");
-        for (int i = 0; i < 40; i++) if (tk_process_wait_w(t[i]) != 0) all = 0;
+        for (int i = 0; i < 40; i++) if (!waits(t[i], 0)) all = 0;
         ok(all, "all 40 wait = 0, the first ones after two table growths");
     } else if (!strcmp(c, "threads")) {
         pthread_t th[8];
@@ -230,7 +245,7 @@ int main(int argc, char **argv) {
         for (int i = 0; i < 8; i++) pthread_join(th[i], NULL);
         int distinct = 1, all = 1;
         for (int i = 0; i < 32; i++) {
-            if (!g_tok[i] || tk_process_wait_w(g_tok[i]) != 0) all = 0;
+            if (!g_tok[i] || !waits(g_tok[i], 0)) all = 0;
             for (int j = 0; j < i; j++) if (g_tok[i] == g_tok[j]) distinct = 0;
         }
         ok(distinct, "8 threads x 4 spawns at once: 32 distinct handles");
@@ -298,34 +313,40 @@ prog() {
 HDR='i=io:std.io;
 i=process:std.process;'
 SPAWN='{$ok:v v;$err:e 0}'
+# 127.596: wait is i32!$waiterr; WS names each answer on one line
+WS='f=ws(h:$handle):str{<mt process.wait(h){$ok:c "\(c)";$err:e mt e{$signaled:n "sig\(n)";$badhandle:m "bad";$io:m "io"}}};'
 
 # a — controls: real handles, wait twice, kill after wait, the NULL answers
 cat > a_real.tk <<EOF
 m=a;
 ${HDR}
+${WS}
 f=main():i64{
   let t=mt process.spawn(@("/usr/bin/true")) ${SPAWN};
   let e=mt process.spawn(@("/bin/echo";"hi")) ${SPAWN};
   let s=mt process.spawn(@("/bin/sh";"-c";"echo e >&2; exit 3")) ${SPAWN};
   let f=mt process.spawn(@("/nonexistent/c1850")) ${SPAWN};
   let o=mt process.stdout(e) {\$ok:x x;\$err:x "ERR"};
-  io.println("true=\(process.wait(t)) again=\(process.wait(t)) kill=\(process.kill(t))");
-  io.println("echo=\(process.wait(e)) out=\(o)");
+  let u=mt process.spawn(@("/bin/sh";"-c";"kill -HUP \$\$")) ${SPAWN};
+  io.println("true=\(ws(t)) again=\(ws(t)) kill=\(process.kill(t))");
+  io.println("echo=\(ws(e)) out=\(o)");
   let r=mt process.stderr(s) {\$ok:x x;\$err:x "ERR"};
-  io.println("sh=\(process.wait(s)) err=\(r)");
-  io.println("zero=\(process.wait(0)) bad=\(process.wait(process.badhandle())) failed=\(process.wait(f))");
+  io.println("sh=\(ws(s)) err=\(r) hup=\(ws(u))");
+  let b=mt process.wait(process.badhandle()) {\$ok:c "\(c)";\$err:e mt e{\$signaled:n "sig";\$badhandle:m "bad";\$io:m "io"}};
+  io.println("zero=\(ws(0)) bad=\(b) failed=\(ws(f))");
   <0
 };
 EOF
-prog a_real 0 'true=0 again=0 kill=false echo=0 out=hi sh=3 err=e zero=-1 bad=-1 failed=-1'
+prog a_real 0 'true=0 again=0 kill=false echo=0 out=hi sh=3 err=e hup=sig1 zero=bad bad=bad failed=bad'
 
 # b — the literal (loke T-67/repro.tk), into each `handle` call
 cat > b_literal.tk <<EOF
 m=b;
 ${HDR}
+${WS}
 f=main():i64{
-  let a=process.wait(5);
-  let b=process.wait(4096);
+  let a=ws(5);
+  let b=ws(4096);
   let o=mt process.stdout(7) {\$ok:x x;\$err:x "ERR"};
   let r=mt process.stderr(7) {\$ok:x x;\$err:x "ERR"};
   let k=process.kill(7);
@@ -333,14 +354,14 @@ f=main():i64{
   <0
 };
 EOF
-prog b_literal 1 'wait5=-1 wait4096=-1 stdout7=ERR stderr7=ERR kill7=false'
+prog b_literal 1 'wait5=bad wait4096=bad stdout7=ERR stderr7=ERR kill7=false'
 
 # c — loke's shape (T-67/laundered.tk): helpers declare the handle h:i64
 cat > c_helper.tk <<EOF
 m=c;
 ${HDR}
 f=waitfor(h:i64):i64{
-  <process.wait(h) as i64
+  <mt process.wait(h){\$ok:c c as i64;\$err:e 0-1}
 };
 f=outof(h:i64):str{
   let o=mt process.stdout(h) {\$ok:x x;\$err:x "ERR"};
@@ -366,6 +387,7 @@ prog c_helper 1 'real=0 out=hi forged wait=-1 out=ERR err=ERR kill=false'
 cat > d_as.tk <<EOF
 m=d;
 ${HDR}
+${WS}
 f=main():i64{
   let s="abc";
   let a=s as i64;
@@ -373,44 +395,45 @@ f=main():i64{
   let g=5.9;
   let b=g as i64;
   let o=mt process.stdout(a) {\$ok:x x;\$err:x "ERR"};
-  io.println("str=\(process.wait(a)) homedir=\(process.wait(c)) float=\(process.wait(b)) stdout=\(o) kill=\(process.kill(c))");
+  io.println("str=\(ws(a)) homedir=\(ws(c)) float=\(ws(b)) stdout=\(o) kill=\(process.kill(c))");
   <0
 };
 EOF
-prog d_as 1 'str=-1 homedir=-1 float=-1 stdout=ERR kill=false'
+prog d_as 1 'str=bad homedir=bad float=bad stdout=ERR kill=false'
 
 # e — arithmetic on a real handle, with a second live child beside it
 cat > e_arith.tk <<EOF
 m=e;
 ${HDR}
+${WS}
 f=main():i64{
   let h1=mt process.spawn(@("/usr/bin/true")) ${SPAWN};
   let h2=mt process.spawn(@("/usr/bin/true")) ${SPAWN};
   let a=h1 as i64;
   let o=mt process.stdout(a+1) {\$ok:x x;\$err:x "ERR"};
-  io.println("next=\(process.wait(a+1)) prev=\(process.wait(a-1)) serial=\(process.wait(a+4294967296)) stdout=\(o) kill=\(process.kill(a+1))");
-  io.println("h1=\(process.wait(h1)) h2=\(process.wait(h2))");
+  io.println("next=\(ws(a+1)) prev=\(ws(a-1)) serial=\(ws(a+4294967296)) stdout=\(o) kill=\(process.kill(a+1))");
+  io.println("h1=\(ws(h1)) h2=\(ws(h2))");
   <0
 };
 EOF
-prog e_arith 1 'next=-1 prev=-1 serial=-1 stdout=ERR kill=false h1=0 h2=0'
+prog e_arith 1 'next=bad prev=bad serial=bad stdout=ERR kill=false h1=0 h2=0'
 
 # f — the i64-ABI calls (never judged by the checker): forged, a pid, real
 cat > f_abi.tk <<EOF
 m=f;
 ${HDR}
+${WS}
 f=main():i64{
   let h=mt process.spawn(@("/usr/bin/true")) ${SPAWN};
-  let w=process.wait(h);
+  let w=ws(h);
   let pid=process.spawndetached("/usr/bin/true");
-  let s="abc";
-  io.println("forged exitcode=\(process.exitcode(7)) hasexited=\(process.hasexited(7)) poll=\(process.poll(7)) isalive=\(process.isalive(7))");
-  io.println("pid exitcode=\(process.exitcode(pid)) isalive=\(process.isalive(pid)) str=\(process.exitcode(s as i64))");
-  io.println("real w=\(w) exitcode=\(process.exitcode(h)) hasexited=\(process.hasexited(h)) poll=\(process.poll(h)) isalive=\(process.isalive(h))");
+  io.println("forged hasexited=\(process.hasexited(7)) poll=\(process.poll(7)) isalive=\(process.isalive(7))");
+  io.println("pid isalive=\(process.isalive(pid))");
+  io.println("real w=\(w) hasexited=\(process.hasexited(h)) poll=\(process.poll(h)) isalive=\(process.isalive(h))");
   <0
 };
 EOF
-prog f_abi 0 'forged exitcode=-1 hasexited=1 poll=1 isalive=0 pid exitcode=-1 isalive=0 str=-1 real w=0 exitcode=0 hasexited=1 poll=1 isalive=0'
+prog f_abi 0 'forged hasexited=1 poll=1 isalive=0 pid isalive=0 real w=0 hasexited=1 poll=1 isalive=0'
 
 echo "----------------------------------------------------------------------"
 echo "C1850: ${PASS} passed, ${FAIL} failed"

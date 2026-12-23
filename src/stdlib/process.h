@@ -12,7 +12,7 @@
  *   i32         = int32_t
  *   bool        = int             (0 = false, 1 = true)
  *   Handle!ProcessErr = SpawnResult
- *   i32!ProcessErr    = WaitResult
+ *   i32!WaitErr       = WaitResult (127.596)
  *   Str!ProcessErr    = StdoutResult
  *
  * ProcessHandle is arena-unmanaged (stdlib boundary, malloc permitted).
@@ -29,7 +29,10 @@ typedef enum {
     PROCESS_ERR_NONE       = 0,
     PROCESS_ERR_NOT_FOUND  = 1,  /* executable not found */
     PROCESS_ERR_PERMISSION = 2,  /* permission denied */
-    PROCESS_ERR_IO         = 3   /* pipe / read / wait I/O error */
+    PROCESS_ERR_IO         = 3,  /* pipe / read / wait I/O error */
+    /* 127.596: wait only (toke $waiterr.$signaled) -- the child was ended
+     * by a signal; WaitResult.sig is its number. */
+    PROCESS_ERR_SIGNALED   = 4
 } ProcessErrKind;
 
 /* Opaque handle wrapping pid + stdout read-end fd */
@@ -39,7 +42,12 @@ typedef struct {
     int     stderr_fd;   /* read end of stderr pipe; -1 once EOF is read */
     int     stdin_fd;    /* write end of stdin pipe; -1 if closed */
     int     exited;      /* 1 once waitpid has been called */
+    /* 127.596: how the child ended, kept apart.  exit_code is its exit
+     * status (0..255) when it exited; term_signal is the signal that ended
+     * it (0 when it exited).  Until 127.596 a signal was stored as
+     * exit_code = -signal, which collided with wait's -1 "no handle". */
     int32_t exit_code;
+    int32_t term_signal;
     /* 121.29 (REL-03): output drained while waiting or writing stdin, kept
      * until process_stdout / process_stderr return it.  *_done: that stream
      * has been returned; later calls return "". */
@@ -49,12 +57,14 @@ typedef struct {
 
 /* Result types */
 typedef struct { ProcessHandle *ok; int is_err; ProcessErrKind err_kind; const char *err_msg; } SpawnResult;
-typedef struct { int32_t        ok; int is_err; ProcessErrKind err_kind; const char *err_msg; } WaitResult;
+/* WaitResult (127.596): ok is the exit status 0..255.  is_err with
+ * err_kind PROCESS_ERR_SIGNALED: the child was ended by signal `sig`
+ * (err_msg NULL); with PROCESS_ERR_IO: the wait itself failed. */
+typedef struct { int32_t        ok; int is_err; ProcessErrKind err_kind; const char *err_msg; int32_t sig; } WaitResult;
 typedef struct { const char    *ok; int is_err; ProcessErrKind err_kind; const char *err_msg; } StdoutResult;
 
 /* Additional result types for story 28.5.2 */
 typedef struct { uint64_t ok; int is_err; ProcessErrKind err_kind; const char *err_msg; } U64ProcessResult;
-typedef struct { int32_t  ok; int is_err; ProcessErrKind err_kind; const char *err_msg; } I32ProcessResult;
 typedef struct { int      ok; int is_err; ProcessErrKind err_kind; const char *err_msg; } BoolProcessResult;
 
 /* StdoutResult is also used for stderr reads */
@@ -68,7 +78,8 @@ typedef StdoutResult StrProcessResult;
 SpawnResult   process_spawn(const char **cmd);
 
 /*
- * process_wait — block until the process exits, return its exit code.
+ * process_wait — block until the process ends.  Its exit status, or (as an
+ * error) the signal that ended it; see WaitResult.  Cached on the handle.
  */
 WaitResult    process_wait(ProcessHandle *h);
 
@@ -103,12 +114,8 @@ U64ProcessResult   process_stdin_write(ProcessHandle *h, const char *data, uint6
  */
 StrProcessResult   process_stderr(ProcessHandle *h);
 
-/*
- * process_exit_code — wait for the process and return its exit code.
- * Caches the result on the handle.
- * Story: 28.5.2
- */
-I32ProcessResult   process_exit_code(ProcessHandle *h);
+/* process_exit_code: withdrawn (127.596).  It was process_wait under a
+ * second name (toke process.exitcode, retired with it). */
 
 /*
  * process_is_running — non-blocking check; returns 1 if still running.
@@ -119,9 +126,10 @@ int                process_is_running(ProcessHandle *h);
 /*
  * process_timeout — wait up to timeout_ms for the process to exit.
  * If the timeout expires, sends SIGKILL and waits for the process.
- * Returns the exit code (may be negative if killed by signal).
+ * Answers as process_wait does (127.596: a killed child is the
+ * PROCESS_ERR_SIGNALED error, sig SIGKILL -- no longer a negative code).
  * Story: 28.5.2
  */
-I32ProcessResult   process_timeout(ProcessHandle *h, uint64_t timeout_ms);
+WaitResult         process_timeout(ProcessHandle *h, uint64_t timeout_ms);
 
 #endif /* TK_STDLIB_PROCESS_H */

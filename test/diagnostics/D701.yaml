@@ -4,7 +4,7 @@ description: "138.55: a bool passed to a user parameter declared as an opaque st
 input: |
   m=a;
   i=process:std.process;
-  f=w(h:$handle):i64{<process.wait(h)};
+  f=w(h:$handle):i64{<mt process.wait(h){$ok:c c as i64;$err:e 0-1}};
   f=main():i64{
     let a=w(false);
     <0

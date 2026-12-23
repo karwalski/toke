@@ -29,7 +29,7 @@ expect() {
 WORK="$(mktemp -d)"; trap 'rm -rf "${WORK}"' EXIT
 # chk <param type> <main body> — prints "rc=<n> <first error_code> <expected> <got>"
 chk() {
-    printf 'm=nh;\ni=process:std.process;\nf=w(h:%s):i64{<process.wait(h) as i64};\nf=main():i64{\n%s\n<0};\n' \
+    printf 'm=nh;\ni=process:std.process;\nf=w(h:%s):i64{<mt process.wait(h){$ok:c c as i64;$err:e 0-1}};\nf=main():i64{\n%s\n<0};\n' \
         "$1" "$2" > "${WORK}/nh.tk"
     local out rc
     out="$("${TKC}" --check "${WORK}/nh.tk" 2>&1)"; rc=$?

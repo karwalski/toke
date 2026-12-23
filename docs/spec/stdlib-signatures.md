@@ -505,9 +505,11 @@ Module style only (`i=fmt:std.fmt;`). Every function returns a fresh string; `fm
 ```text
 f=exec(cmd:$str):$str
 f=spawn(argv:@$str):$handle!$processerr
-f=wait(h:$handle):i32
+f=wait(h:$handle):i32!$waiterr
 f=kill(h:$handle):bool
 ```
+
+`process.wait`'s `$ok` is the child's exit status, 0..255; `$waiterr` is `$signaled:i32` (the signal that ended the child), `$badhandle:$str` or `$io:$str` (127.596). `process.exitcode` is withdrawn.
 
 ### std.crypto
 
@@ -1246,11 +1248,12 @@ f=runs(a:$pdfdoc;b:i64):@(textrun)!pdferr
 ```text
 t=$handle
 t=$processerr
+t=$waiterr
 f=stderr(a:$handle):$str!$processerr
 f=stdout(a:$handle):$str!$processerr
 ```
 
-Not listed: 12 further `"gen":"abi"` exports of `stdlib/process.tki`, whose types are ABI placeholders (only the arity is declared).
+Not listed: 11 further `"gen":"abi"` exports of `stdlib/process.tki`, whose types are ABI placeholders (only the arity is declared).
 
 ### std.queue (generated)
 
