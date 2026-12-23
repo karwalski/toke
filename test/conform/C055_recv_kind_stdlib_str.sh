@@ -16,8 +16,10 @@
 # WHAT IS ASSERTED:
 #   1. Array/map-only members on such a receiver are E4036, no fix.
 #   2. str members on it stay clean and run right.
-#   3. Not judged: a `T!E` return, a collection return (st.split), a `mut`
-#      binding, and a name re-bound to an array after the stdlib binding.
+#   3. Not judged: a collection return (st.split), a `mut` binding, and a name
+#      re-bound to an array after the stdlib binding.  A `T!E` return is not
+#      judged by member kind (no E4036): since 127.611 the union itself is
+#      E4031 as a receiver (CHANGELOG breaking row 30).
 #
 # Negative control: TKC built from 39b6cfd — case 1 is clean (red).
 #
@@ -61,7 +63,9 @@ prog split '  let p=st.split("a,b";",");
   let q=p.pop();'
 expect "3-collection-return-not-judged" "$(codes "${WORK}/split.tk")" ""
 printf 'm=t;\ni=file:std.file;\nf=main():i64{\n  let t=file.read("x");\n  let r=t.keys();\n  <0\n};\n' > "${WORK}/eu.tk"
-expect "3-error-union-return-not-judged" "$(codes "${WORK}/eu.tk")" ""
+# CHANGED 2026-12-24 (127.680): was "" (checked clean, then failed at link);
+# 127.611 decided that a union read as a receiver is E4031.
+expect "3-error-union-return-is-E4031-not-E4036" "$(codes "${WORK}/eu.tk")" "E4031 "
 prog mutb '  let t=mut.st.trim(" ab ");
   let r=t.keys();'
 expect "3-mut-binding-not-judged" "$(codes "${WORK}/mutb.tk")" ""
