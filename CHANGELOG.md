@@ -301,6 +301,15 @@ programs only, never a recommendation, a `--fix` rule or a diagnostic `fix`.
 
 ### Security fixes
 
+- **`sse.emit` refuses a CR, LF or NUL in `id` and `event`, and splits `data`
+  at CR as well as LF** (127.684). A value from a user could put fields, or a
+  whole second event, on the stream: `id:"1\ndata: forged\n\ndata: second"`
+  did both, and `data:"a\revent: forged"` forged an event field, because a
+  client ends a line at a lone CR too. The refusal is a `$sseerr` and writes
+  nothing; `sse.emitdata` shares the split. A CR LF in `data` is now one line
+  ending (`data: a` then LF, not CR LF; a client reads the same text). In C,
+  `TkSseEvent.retry` is a `uint64_t` with a `has_retry` flag, and
+  `sse_event_error` says why an event is refused. Test: C2671.
 - **`tpl.render` no longer turns 64 KB of data into hundreds of megabytes**
   (127.579). An `{{#each}}` writes its body once per item, so the output grows
   with (body + values) x items while the input grows with body + items:
@@ -966,6 +975,9 @@ Tests: `C1860`–`C1866`, `D605`–`D608` (`6055e9ca`, `c79119a7`, `e5678505`, `
 
 ### Fixed — standard library
 
+- **`sse.emit` writes `retry` in full** (127.685). The `u64` went through a C
+  int: `5000000000` was sent as `retry: 705032704`, and `4294967295` sent no
+  `retry` line. Test: C2671.
 - **`yaml.fromjson` writes every string so that YAML reads the same string
   back, and std.yaml's readers decode it** (127.640). The converter copied the
   bytes between a JSON string's quotes: a key holding `\"` lost the rest of

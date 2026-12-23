@@ -127,9 +127,14 @@ int64_t tk_sse_emit_w(int64_t ctx_h, int64_t ev_h) {
     ev.id    = sse_opt_str(e[SSEEV_ID]);
     ev.event = sse_opt_str(e[SSEEV_EVENT]);
     ev.data  = (const char *)(intptr_t)e[SSEEV_DATA];
-    /* retry is u64 in toke and "omit" is -1 in C; 0 means "not set" here,
-     * which is how the documented `retry:0` example reads. */
-    ev.retry = e[SSEEV_RETRY] > 0 ? (int)e[SSEEV_RETRY] : -1;
+    /* retry is a u64, every value of which is written in full (127.685); 0
+     * means "not set", which is how the documented `retry:0` example reads. */
+    ev.retry = (uint64_t)e[SSEEV_RETRY];
+    ev.has_retry = ev.retry != 0;
+
+    /* 127.684: nothing is written for an event that is refused. */
+    const char *why = sse_event_error(&ev);
+    if (why) return sse_raise(tk_err_msg("sse.emit: %s", why));
 
     return sse_write(c[SSECTX_ID], sse_emit(ctx, ev));
 }

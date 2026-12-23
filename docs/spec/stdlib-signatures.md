@@ -586,6 +586,11 @@ f=sse.close(ctx:$ssectx):void
 f=sse.keepalive(ctx:$ssectx;interval:u64):void
 ```
 
+`sse.emit` returns `$sseerr`, and writes nothing, when `id` or `event` holds a
+CR, LF or NUL; `data` is sent as one `data:` line per CR LF, LF or CR separated
+line; `retry` is written as the whole `u64` (127.684, 127.685;
+`docs/stdlib/sse.md`).
+
 ### std.tls
 
 Amended 2026-10-06, story 121.64 (owner decision 2026-10-01 §3.1): the
