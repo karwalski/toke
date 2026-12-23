@@ -1539,6 +1539,29 @@ have_ast:
     if (fmt_only) {
         char *formatted = tkc_format(ast, sbuf);
         if (!formatted) { rc = EINTERNAL; goto done; }
+        /* 131.157: --fmt changes layout, never tokens.  Should the formatter
+         * ever produce a different program, decline with E9037 and echo the
+         * source rather than print it (no silent wrong answer). */
+        int changed = tkc_fmt_changed_at(sbuf, (int)slen, formatted,
+                                         (int)strlen(formatted), profile);
+        if (changed >= 0) {
+            free(formatted);
+            fwrite(sbuf, 1, (size_t)slen, stdout);
+            fflush(stdout);
+            int line = 1;
+            for (int k = 0; k < changed && k < (int)slen; k++)
+                if (sbuf[k] == '\n') line++;
+            int col = 1;
+            for (int k = changed - 1; k >= 0 && k < (int)slen && sbuf[k] != '\n'; k--) col++;
+            diag_set_source(sbuf, (size_t)slen);
+            diag_emit(DIAG_ERROR, E9037, changed, line, col,
+                      "--fmt declined: the formatted text would not be the same tokens "
+                      "as the source, so it would be another program; source echoed unchanged",
+                      "got", "a token that differs from the source's here",
+                      "expected", "the same tokens in a new layout", (void *)0);
+            rc = EDECLINED;
+            goto done;
+        }
         fputs(formatted, stdout);
         if (sourcemap) {
             FmtOptions sm_opts = { 1, 0 };

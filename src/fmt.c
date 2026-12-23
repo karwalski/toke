@@ -7,7 +7,12 @@
  *   - Opening '{' on same line as declaration
  *   - Closing '}' on own line, aligned with the construct
  *   - One statement per line inside function bodies
- *   - Semicolons as statement separators (not terminators)
+ *   - Semicolons as statement separators; an OPTIONAL `;` (before `}`, after a
+ *     block statement or the last declaration, after a list's last item) is
+ *     written exactly when the source wrote it (131.157)
+ *   - Layout only: the output is the same tokens as the source, so
+ *     tkc --min(tkc --fmt(x)) == tkc --min(x); the driver declines with E9037
+ *     if it ever would not be (131.157)
  *   - No trailing whitespace, no blank lines within functions
  *   - One blank line between top-level declarations
  *   - `(* … *)` comments kept, hoisted to the next statement boundary (131.46)
@@ -19,7 +24,7 @@
  *   --pretty: spaces around binary operators, blank lines before loops/returns
  *   --expand: heuristic identifier expansion as inline comments
  *
- * Stories: 10.8.1, 10.8.2
+ * Stories: 10.8.1, 10.8.2, 131.157
  */
 
 #include <stdio.h>
@@ -27,6 +32,7 @@
 #include <string.h>
 #include <limits.h>
 #include "fmt.h"
+#include "diag.h"
 
 /* ── Dynamic string buffer ────────────────────────────────────────── */
 
@@ -81,6 +87,8 @@ typedef struct {
     int           *match;      /* open-bracket offset -> close offset, else -1 */
     int           *rmatch;     /* close-bracket offset -> open offset, else -1 */
     unsigned char *group;      /* 1 if the '(' at this offset is a grouping paren */
+    int           *encl;       /* 131.157: innermost open bracket around each offset, else -1 */
+    unsigned char *incmt;      /* 131.157: 1 for every byte of a `(* … *)` comment */
     FmtComment    *comments;   /* in source order */
     int            ncomments, ccap;
     int            next;       /* first comment not yet emitted */
@@ -105,6 +113,8 @@ static void fs_free(FmtSrc *fs)
     free(fs->match);
     free(fs->rmatch);
     free(fs->group);
+    free(fs->encl);
+    free(fs->incmt);
     free(fs->comments);
     free(fs);
 }
@@ -119,12 +129,19 @@ static FmtSrc *fs_build(const char *src, int len)
     fs->match  = malloc(sizeof(int) * (size_t)(len + 1));
     fs->rmatch = malloc(sizeof(int) * (size_t)(len + 1));
     fs->group  = calloc((size_t)len + 1, 1);
-    if (!fs->match || !fs->rmatch || !fs->group) { free(stack); fs_free(fs); return NULL; }
+    fs->encl   = malloc(sizeof(int) * (size_t)(len + 1));
+    fs->incmt  = calloc((size_t)len + 1, 1);
+    if (!fs->match || !fs->rmatch || !fs->group || !fs->encl || !fs->incmt) {
+        free(stack); fs_free(fs); return NULL;
+    }
+    for (int i = 0; i <= len; i++) fs->encl[i] = -1;
     for (int i = 0; i <= len; i++) fs->match[i] = fs->rmatch[i] = -1;
     int sp = 0;
     char prev = 0;              /* last significant (non-space, non-comment) byte */
+    int word = -1;              /* 131.157: start of the last word seen, else -1 */
     for (int i = 0; i < len; i++) {
         char c = src[i];
+        fs->encl[i] = sp > 0 ? stack[sp - 1] : -1;
         if (c == '(' && i + 1 < len && src[i + 1] == '*') {
             int j = i + 2, depth = 1;          /* nested block comment, as the lexer */
             while (j < len && depth > 0) {
@@ -142,6 +159,16 @@ static FmtSrc *fs_build(const char *src, int len)
             fs->comments[fs->ncomments].start = i;
             fs->comments[fs->ncomments].len = j - i;
             fs->ncomments++;
+            for (int k = i; k < j; k++) { fs->incmt[k] = 1; fs->encl[k] = sp > 0 ? stack[sp - 1] : -1; }
+            i = j - 1;
+            continue;
+        }
+        /* 131.157: `#` and `//` line comments (W1020): the lexer drops them
+         * to the end of the line, so they are comment bytes here too -- not
+         * code to match brackets in, not the byte before a `;` question. */
+        if (c == '#' || (c == '/' && i + 1 < len && src[i + 1] == '/')) {
+            int j = i;
+            while (j < len && src[j] != '\n') { fs->incmt[j] = 1; fs->encl[j] = sp > 0 ? stack[sp - 1] : -1; j++; }
             i = j - 1;
             continue;
         }
@@ -163,10 +190,22 @@ static FmtSrc *fs_build(const char *src, int len)
             continue;
         }
         if (fs_is_space(c)) continue;
+        if (fs_is_word(c) && (i == 0 || !fs_is_word(src[i - 1]))) word = i;
         if (c == '(' || c == '{' || c == '[') {
-            if (c == '(')
+            if (c == '(') {
                 fs->group[i] = !(fs_is_word(prev) || prev == ')' || prev == ']' ||
                                  prev == '@' || prev == '$' || prev == '"');
+                /* 131.157: after `rt`, `mt` or `sc` the `(` groups the
+                 * operand -- none of them is a callee (`rt(1)`, `mt(x){..}`). */
+                if (fs_is_word(prev) && word >= 0) {
+                    int wl = 0;
+                    while (word + wl < i && fs_is_word(src[word + wl])) wl++;
+                    if (wl == 2 && (!strncmp(src + word, "rt", 2) ||
+                                    !strncmp(src + word, "mt", 2) ||
+                                    !strncmp(src + word, "sc", 2)))
+                        fs->group[i] = 1;
+                }
+            }
             stack[sp++] = i;
         } else if (c == ')' || c == '}' || c == ']') {
             char want = c == ')' ? '(' : c == '}' ? '{' : '[';
@@ -195,6 +234,14 @@ static void node_span(const Node *n, int *lo, int *hi)
     for (int i = 0; i < n->child_count; i++) node_span(n->children[i], lo, hi);
     if (!g_fs || *hi < 0) return;
     const char *s = g_fs->src;
+    /* 131.157: an empty `@()` / `$name{}` ends at its closing bracket, not
+     * at the token, so a `;` or `)` after it is seen as after it. */
+    if (n->kind == NODE_ARRAY_LIT || n->kind == NODE_MAP_LIT || n->kind == NODE_STRUCT_LIT) {
+        int q = *hi;
+        while (q < g_fs->len && fs_is_space(s[q])) q++;
+        if (q < g_fs->len && (s[q] == '(' || s[q] == '{') && g_fs->match[q] > q)
+            *hi = g_fs->match[q] + 1;
+    }
     for (int changed = 1; changed;) {
         changed = 0;
         int q = *hi;
@@ -220,7 +267,12 @@ static int node_lo(const Node *n)
 {
     int lo = INT_MAX, hi = -1;
     node_span(n, &lo, &hi);
-    return lo < n->start ? lo : n->start;
+    lo = lo < n->start ? lo : n->start;
+    /* 131.157: a `$` / `&` sigil is glued to the token the node holds */
+    while (g_fs && lo > 0 && lo <= g_fs->len &&
+           (g_fs->src[lo - 1] == '$' || g_fs->src[lo - 1] == '&'))
+        lo--;
+    return lo;
 }
 
 /* src_paren_layers — how many grouping paren layers the source wrapped `n` in. */
@@ -299,6 +351,80 @@ static int fs_block_end(const Node *last)
         return s[q] == '}' ? q : -1;
     }
     return -1;
+}
+
+/* fs_semi_before — 131.157: is the last significant source byte before
+ * `pos` (whitespace and comments skipped) a `;`?  Where the grammar leaves a
+ * `;` optional -- the last statement of a block, after a block statement,
+ * after the last declaration, after a list's last element -- --fmt writes it
+ * exactly when the source did, so --fmt changes layout and never tokens:
+ * tkc --min(tkc --fmt(x)) == tkc --min(x).  Which spelling is THE canonical
+ * one is --min's decision (story 131.159), not the formatter's.  Asked at the
+ * start of the next item (or at the closing bracket), never at the end of the
+ * previous one: an item's first token is always on its node, its last one
+ * often is not (`@()`, `{}`, `{arena}`). */
+static int fs_semi_before(int pos)
+{
+    if (!g_fs) return 1;
+    if (pos > g_fs->len) pos = g_fs->len;
+    int q = pos - 1;
+    while (q >= 0 && (fs_is_space(g_fs->src[q]) || g_fs->incmt[q])) q--;
+    return q >= 0 && g_fs->src[q] == ';';
+}
+
+/* fs_close_of — offset of the bracket that closes the innermost bracket
+ * holding source offset `pos` (the `}` of the block a statement is in, the
+ * `)` of an `@(..)`), else -1. */
+static int fs_close_of(int pos)
+{
+    if (!g_fs || pos < 0 || pos >= g_fs->len) return -1;
+    int o = g_fs->encl[pos];
+    return o >= 0 ? g_fs->match[o] : -1;
+}
+
+/* fs_last_semi — the optional `;` after the last item of a list (block,
+ * literal, match arms) whose first item is `first`: written iff the source
+ * has one before the closing bracket. */
+static int fs_last_semi(const Node *first)
+{
+    if (!g_fs || !first) return 0;
+    int close = fs_close_of(node_lo(first));
+    return close >= 0 && fs_semi_before(close);
+}
+
+/* fs_open_semi — the same for a list whose opening bracket is at `open`. */
+static int fs_open_semi(int open)
+{
+    if (!g_fs || open < 0 || open >= g_fs->len || g_fs->match[open] < 0) return 0;
+    return fs_semi_before(g_fs->match[open]);
+}
+
+/* fs_skip_space — first offset at or after `q` that is neither whitespace
+ * nor part of a comment. */
+static int fs_skip_space(const char *src, int q)
+{
+    while (src[q] && (fs_is_space(src[q]) || (g_fs && q < g_fs->len && g_fs->incmt[q]))) q++;
+    return q;
+}
+
+/* fs_word_at — does the source hold the keyword `w` at `q` (not followed by
+ * a word character)? */
+static int fs_word_at(const char *src, int q, const char *w)
+{
+    size_t n = strlen(w);
+    return !strncmp(src + q, w, n) && !fs_is_word(src[q + n]);
+}
+
+/* fs_py_colon — 131.157: `if(a):{` / `lp(..):{` (W2021, Python colon) keeps
+ * its `:`; the formatter changes layout, not tokens.  `kw` is the keyword's
+ * offset. */
+static void fs_py_colon(Buf *b, const char *src, int kw)
+{
+    if (!g_fs) return;
+    int o = fs_skip_space(src, kw + 2);
+    if (o >= g_fs->len || src[o] != '(' || g_fs->match[o] < 0) return;
+    int q = fs_skip_space(src, g_fs->match[o] + 1);
+    if (src[q] == ':') strbuf_putc(b, ':');
 }
 
 /* emit_type_ident — a type name with its `$` sigil (recovered from the source
@@ -416,6 +542,8 @@ static void fmt_type_expr(Buf *b, const Node *n, const char *src)
         emit_type_ident(b, n, src);
         break;
     case NODE_PTR_TYPE:
+        /* 131.157: `@( *i64)` -- `(*` would open a comment */
+        if (b->len > 0 && b->buf[b->len - 1] == '(') strbuf_putc(b, ' ');
         strbuf_putc(b, '*');
         if (n->child_count > 0)
             fmt_type_expr(b, n->children[0], src);
@@ -515,6 +643,14 @@ static void fmt_expr_inner(Buf *b, const Node *n, const char *src)
         char *t = tok_text(n, src);
         strbuf_append(b, t);
         free(t);
+        /* 131.157: `&alias.fn` keeps its method (child IDENT, 114.50); it
+         * was printed as `&alias`, a reference to something else. */
+        if (n->child_count > 0) {
+            strbuf_putc(b, '.');
+            char *m = tok_text(n->children[0], src);
+            strbuf_append(b, m);
+            free(m);
+        }
         break;
     }
     case NODE_SPAWN_EXPR:
@@ -552,7 +688,11 @@ static void fmt_expr_inner(Buf *b, const Node *n, const char *src)
         }
         break;
     case NODE_CALL_EXPR:
-        /* child[0] = callee, child[1..] = args */
+        /* child[0] = callee, child[1..] = args.  131.157: the call's own `(`
+         * (the node token) is not a grouping paren even after a `}`
+         * (`fn(x:i64):i64{<x}(1)` was printed `..}((1))`). */
+        if (g_fs && n->tok_start >= 0 && n->tok_start < g_fs->len && src[n->tok_start] == '(')
+            g_fs->group[n->tok_start] = 0;
         if (n->child_count > 0)
             fmt_expr(b, n->children[0], src);
         strbuf_putc(b, '(');
@@ -585,15 +725,32 @@ static void fmt_expr_inner(Buf *b, const Node *n, const char *src)
         if (n->child_count > 1)
             fmt_type_expr(b, n->children[1], src);
         break;
-    case NODE_INDEX_EXPR:
-        /* child[0] = target, child[1] = index */
+    case NODE_INDEX_EXPR: {
+        /* child[0] = target, child[1] = index.  131.157: three spellings
+         * parse to this node -- `a.get(i)`, the constant-index sugar `a.0`
+         * (127.13) and legacy `a[i]` -- and each is kept as written (all were
+         * printed as `.get(..)`, which changes the tokens). */
         if (n->child_count > 0)
             fmt_expr(b, n->children[0], src);
-        strbuf_append(b, ".get(");   /* 131.37: default syntax; `a[i]` is E1003 */
-        if (n->child_count > 1)
+        int q = fs_skip_space(src, n->tok_start + 1);
+        if (src[n->tok_start] == '[') {
+            strbuf_putc(b, '[');
+            if (n->child_count > 1) fmt_expr(b, n->children[1], src);
+            strbuf_putc(b, ']');
+        } else if (src[q] >= '0' && src[q] <= '9' && n->child_count > 1) {
+            /* `a.0 .1`: written together `0.1` would lex as one float */
+            if (b->len > 0 && b->buf[b->len - 1] >= '0' && b->buf[b->len - 1] <= '9')
+                strbuf_putc(b, ' ');
+            strbuf_putc(b, '.');
             fmt_expr(b, n->children[1], src);
-        strbuf_putc(b, ')');
+        } else {
+            strbuf_append(b, ".get(");   /* 131.37: default syntax */
+            if (n->child_count > 1)
+                fmt_expr(b, n->children[1], src);
+            strbuf_putc(b, ')');
+        }
         break;
+    }
     case NODE_FIELD_EXPR:
         /* child[0] = target, child[1] = field ident */
         if (n->child_count > 0)
@@ -611,6 +768,8 @@ static void fmt_expr_inner(Buf *b, const Node *n, const char *src)
             if (i > 0) strbuf_append(b, "; ");
             fmt_expr(b, n->children[i], src);
         }
+        if (n->child_count > 0 && fs_open_semi(src[n->tok_start] == '@' ? fs_skip_space(src, n->tok_start + 1) : n->tok_start))
+            strbuf_putc(b, ';');   /* 131.157: `@(1;2;)` kept (127.360) */
         strbuf_putc(b, ')');
         break;
     case NODE_MAP_LIT:
@@ -625,6 +784,8 @@ static void fmt_expr_inner(Buf *b, const Node *n, const char *src)
                 fmt_expr(b, entry->children[1], src);
             }
         }
+        if (n->child_count > 0 && fs_open_semi(src[n->tok_start] == '@' ? fs_skip_space(src, n->tok_start + 1) : n->tok_start))
+            strbuf_putc(b, ';');   /* 131.157 */
         strbuf_putc(b, ')');
         break;
     case NODE_STRUCT_LIT: {
@@ -649,6 +810,8 @@ static void fmt_expr_inner(Buf *b, const Node *n, const char *src)
                     fmt_expr(b, fi->children[0], src);
             }
         }
+        if (n->child_count > 0 && fs_open_semi(fs_skip_space(src, n->tok_start + n->tok_len)))
+            strbuf_putc(b, ';');   /* 131.157 */
         strbuf_putc(b, '}');
         break;
     }
@@ -672,6 +835,12 @@ static void fmt_expr_inner(Buf *b, const Node *n, const char *src)
                     char *bt = tok_text(arm->children[1], src);
                     strbuf_append(b, bt);
                     free(bt);
+                    /* 131.157: a `(` right after the binding opens the arm
+                     * body (`$a:v(1)`): a grouping paren, not a call */
+                    const Node *bn = arm->children[1];
+                    int q = fs_skip_space(src, bn->tok_start + bn->tok_len);
+                    if (g_fs && q < g_fs->len && src[q] == '(' && arm->child_count > 2)
+                        g_fs->group[q] = 1;
                 }
                 if (arm->child_count > 2) {
                     strbuf_putc(b, ' ');
@@ -685,6 +854,8 @@ static void fmt_expr_inner(Buf *b, const Node *n, const char *src)
                 }
             }
         }
+        if (n->child_count > 1 && fs_last_semi(n->children[1]))
+            strbuf_putc(b, ';');   /* 131.157 */
         strbuf_putc(b, '}');
         break;
     }
@@ -769,10 +940,18 @@ static void fmt_stmt_list(Buf *b, const Node *n, const char *src, int depth)
 {
     if (!n || n->kind != NODE_STMT_LIST) return;
     for (int i = 0; i < n->child_count; i++) {
-        if (i > 0) strbuf_append(b, ";\n");   /* 131.37: statements are ';'-separated */
+        /* 131.37: statements are ';'-separated; 131.157: an optional `;`
+         * (after a block statement, before the closing `}`) only where the
+         * source wrote one. */
+        if (i > 0) {
+            if (fs_semi_before(node_lo(n->children[i]))) strbuf_putc(b, ';');
+            strbuf_putc(b, '\n');
+        }
         fs_emit_comments_before(b, node_lo(n->children[i]), depth);   /* 131.46 */
         fmt_stmt(b, n->children[i], src, depth);
     }
+    if (n->child_count > 0 && fs_last_semi(n->children[0]))
+        strbuf_putc(b, ';');
     if (n->child_count > 0)
         fs_emit_trailing_comments(b, fs_block_end(n->children[n->child_count - 1]), depth);
 }
@@ -782,12 +961,14 @@ static void fmt_inline_stmts(Buf *b, const Node *n, const char *src)
 {
     if (!n || n->kind != NODE_STMT_LIST) return;
     for (int i = 0; i < n->child_count; i++) {
-        if (i > 0) strbuf_putc(b, ';');
+        if (i > 0) strbuf_putc(b, fs_semi_before(node_lo(n->children[i])) ? ';' : ' ');
         if (n->children[i] && n->children[i]->kind == NODE_IF_STMT)
             fmt_expr(b, n->children[i], src);     /* nested if-expr: stay inline */
         else
             fmt_stmt(b, n->children[i], src, 0);
     }
+    if (n->child_count > 0 && fs_last_semi(n->children[0]))
+        strbuf_putc(b, ';');   /* 131.157 */
 }
 
 /*
@@ -806,6 +987,9 @@ static void fmt_stmt(Buf *b, const Node *n, const char *src, int depth)
          * (131.46: a typed binding put the type where the value goes). */
         buf_indent(b, depth);
         strbuf_append(b, "let ");
+        /* 131.157: the W2021 spelling `let mut x=..` is kept as written */
+        if (fs_word_at(src, fs_skip_space(src, n->tok_start + 3), "mut"))
+            strbuf_append(b, "mut ");
         if (n->child_count > 0) {
             char *name = tok_text(n->children[0], src);
             strbuf_append(b, name);
@@ -815,7 +999,18 @@ static void fmt_stmt(Buf *b, const Node *n, const char *src, int depth)
             strbuf_putc(b, ':');
             fmt_type_expr(b, n->children[1], src);
         }
-        strbuf_append(b, n->kind == NODE_MUT_BIND_STMT ? "=mut." : "=");
+        if (n->kind == NODE_MUT_BIND_STMT) {
+            /* 131.157: and so is W2022's `mut 0` (no dot) */
+            int dot = 1;
+            if (g_fs && n->child_count > 1) {
+                int q = node_lo(n->children[n->child_count - 1]) - 1;
+                while (q >= 0 && (fs_is_space(src[q]) || g_fs->incmt[q] || src[q] == '(')) q--;
+                dot = q >= 0 && src[q] == '.';   /* `(`: grouping parens (`mut.(x)`) */
+            }
+            strbuf_append(b, dot ? "=mut." : "=mut ");
+        } else {
+            strbuf_putc(b, '=');
+        }
         if (n->child_count > 1)
             fmt_expr(b, n->children[n->child_count - 1], src);
         break;
@@ -852,7 +1047,9 @@ static void fmt_stmt(Buf *b, const Node *n, const char *src, int depth)
             strbuf_append(b, "if (");
             if (c->child_count > 0)
                 fmt_expr(b, c->children[0], src);
-            strbuf_append(b, ") {");
+            strbuf_putc(b, ')');
+            fs_py_colon(b, src, c->tok_start);
+            strbuf_append(b, " {");
             /* child[1] = then stmt list */
             if (c->child_count > 1) {
                 strbuf_putc(b, '\n');
@@ -886,7 +1083,9 @@ static void fmt_stmt(Buf *b, const Node *n, const char *src, int depth)
             /* while-loop form: lp(expr){body} */
             strbuf_append(b, "lp (");
             fmt_expr(b, n->children[0], src);
-            strbuf_append(b, ") {");
+            strbuf_putc(b, ')');
+            fs_py_colon(b, src, n->tok_start);
+            strbuf_append(b, " {");
             if (n->child_count > 1) {
                 strbuf_putc(b, '\n');
                 fmt_stmt_list(b, n->children[1], src, depth + 1);
@@ -928,7 +1127,9 @@ static void fmt_stmt(Buf *b, const Node *n, const char *src, int depth)
                 if (step->child_count > 1)
                     fmt_expr(b, step->children[1], src);
             }
-            strbuf_append(b, ") {");
+            strbuf_putc(b, ')');
+            fs_py_colon(b, src, n->tok_start);
+            strbuf_append(b, " {");
             /* Body */
             if (n->child_count > 3) {
                 strbuf_putc(b, '\n');
@@ -1087,6 +1288,11 @@ static void fmt_decl(Buf *b, const Node *n, const char *src)
             fmt_type_expr(b, n->children[2], src);
         break;
     }
+    case NODE_BIND_STMT:
+    case NODE_MUT_BIND_STMT:
+        /* 131.157: a top-level `let` was dropped, leaving a bare `;` */
+        fmt_stmt(b, n, src, 0);
+        break;
     case NODE_FUNC_DECL: {
         strbuf_append(b, "f=");
         /* child layout: [0]=name, then params, then return_spec, then optional body */
@@ -1158,14 +1364,18 @@ char *tkc_format(const Node *root, const char *src)
 
     int first_decl = 1;
     int prev_was_module = 0;
+    const Node *prev_decl = NULL;
 
     for (int i = 0; i < root->child_count; i++) {
         const Node *child = root->children[i];
         if (!child) continue;
 
         if (!first_decl) {
-            /* Semicolon separator after previous declaration */
-            strbuf_append(&b, ";\n");
+            /* Semicolon after the previous declaration -- 131.157: where the
+             * source left it out (it may be elided before EOF / a `}`), so do
+             * we. */
+            if (fs_semi_before(node_lo(child))) strbuf_putc(&b, ';');
+            strbuf_putc(&b, '\n');
             /* Blank line between top-level declarations, except after module */
             if (!prev_was_module)
                 strbuf_putc(&b, '\n');
@@ -1175,8 +1385,12 @@ char *tkc_format(const Node *root, const char *src)
         fmt_decl(&b, child, src);
         first_decl = 0;
         prev_was_module = (child->kind == NODE_MODULE);
+        prev_decl = child;
     }
 
+    /* 131.157: the last declaration's `;`, when the source wrote one */
+    if (prev_decl && fs_semi_before(g_fs ? g_fs->len : 0))
+        strbuf_putc(&b, ';');
     /* Final newline */
     if (b.len > 0)
         strbuf_putc(&b, '\n');
@@ -1234,13 +1448,50 @@ static void min_put_str(Buf *b, const char *t, int len)
 }
 
 /*
+ * min_needs_space — 131.157: must a space separate token `a` from the token
+ * `c` that follows it (`n` is the token after `c`, or NULL) for the output to
+ * re-lex as the same tokens?  Only where writing them together would fuse:
+ *
+ *   - two word-like tokens (`let x`, `mt e`, `el if`, `as i64`, `0 x1`);
+ *   - a pair the lexer reads as ONE token or as a comment opener: `(` `*`
+ *     (`@( *i64)` minified to `@(*i64)` opened a `(*` comment and swallowed
+ *     the rest of the program), `= =`, `/ /`, `< =`, `< <`, `> =`, `> >`,
+ *     `! =`, `| |`, `& &` (src/lexer.c's two-character tokens and the `//`
+ *     line comment).  `*` `)` is not on the list: outside a comment the
+ *     lexer reads `*)` as `*` then `)`, and --min emits no comment;
+ *   - an integer, `.`, then a number: `a.0 .1` written `a.0.1` lexes as
+ *     `a` `.` `0.1` (maximal munch), so the space goes between the integer
+ *     and the `.` (`a.0 .1`).
+ *
+ * Everywhere else no space is written, so programs that never had such a
+ * pair minify byte for byte as before.
+ */
+static int min_needs_space(const char *src, const Token *a, const Token *c, const Token *n)
+{
+    char x = src[a->start + a->len - 1], y = src[c->start];
+    if (fmt_is_word(x) && fmt_is_word(y)) return 1;
+    if (a->len == 1 && c->len >= 1) {
+        static const char *const pairs[] = {
+            "(*", "==", "//", "<=", "<<", ">=", ">>", "!=", "||", "&&", NULL
+        };
+        for (int k = 0; pairs[k]; k++)
+            if (x == pairs[k][0] && y == pairs[k][1]) return 1;
+    }
+    if (a->kind == TK_INT_LIT && c->kind == TK_DOT && n &&
+        (n->kind == TK_INT_LIT || n->kind == TK_FLOAT_LIT))
+        return 1;
+    return 0;
+}
+
+/*
  * tkc_minify — 116.7/B2: the deterministic single-line canonical form.
  *
  * Re-lexes the source and re-emits every token with the *minimum* whitespace
  * needed to preserve the token stream: a single space is inserted only where two
- * word-like tokens (`let x`, `rt x`, `mt e`, `el if`, `as i64`) would otherwise
- * merge. The lexer already coalesces multi-character operators (`==`, `<=`, `&&`,
- * …), so operator boundaries never need a space. Newlines, indentation, and
+ * tokens would otherwise merge (min_needs_space, 131.157): two word-like
+ * tokens (`let x`, `mt e`, `el if`), a pair the lexer would read as one token
+ * or a comment opener (`( *` -> `(*`, `= =`, `& &`, …), or an integer before
+ * `.` and a number. Newlines, indentation, and
  * `(* … *)` comments are dropped; a raw newline/tab/CR *inside a string literal*
  * is re-emitted as its `\n`/`\t`/`\r` escape (131.34) so the output is always
  * exactly one line. Working from tokens (not the AST) means it preserves every
@@ -1259,23 +1510,57 @@ char *tkc_minify(const char *src, int src_len)
 
     Buf b = TK_STRBUF_INIT;
 
-    char prev_last = 0;
+    int prev = -1;                       /* index of the last emitted token */
     for (int i = 0; i < nt; i++) {
         if (toks[i].kind == TK_EOF) break;
         if (toks[i].len <= 0) continue;
         const char *t = src + toks[i].start;
-        if (prev_last && fmt_is_word(prev_last) && fmt_is_word(t[0]))
+        int next = i + 1;
+        while (next < nt && toks[next].kind != TK_EOF && toks[next].len <= 0) next++;
+        if (prev >= 0 && min_needs_space(src, &toks[prev], &toks[i],
+                                         next < nt && toks[next].kind != TK_EOF ? &toks[next] : NULL))
             strbuf_putc(&b, ' ');
+        prev = i;
         if (toks[i].kind == TK_STR_LIT)
             min_put_str(&b, t, toks[i].len);
         else
             for (int k = 0; k < toks[i].len; k++)
                 strbuf_putc(&b, t[k]);
-        prev_last = t[toks[i].len - 1];
     }
 
     free(toks);
     return strbuf_take(&b);
+}
+
+int tkc_fmt_changed_at(const char *src, int src_len, const char *out, int out_len,
+                       Profile profile)
+{
+    if (!src || !out) return 0;
+    Token *a = malloc(sizeof(Token) * (size_t)(src_len + 16));
+    Token *b = malloc(sizeof(Token) * (size_t)(out_len + 16));
+    if (!a || !b) { free(a); free(b); return 0; }
+    int was = diag_suppressed();
+    diag_suppress(1);
+    int na = lex(src, src_len, a, src_len + 16, profile);
+    int nb = lex(out, out_len, b, out_len + 16, profile);
+    diag_suppress(was);
+    int at = -1;
+    if (na < 0 || nb < 0) {
+        at = 0;
+    } else {
+        int i = 0;
+        for (; i < na && i < nb; i++) {
+            if (a[i].kind != b[i].kind || a[i].len != b[i].len ||
+                memcmp(src + a[i].start, out + b[i].start, (size_t)a[i].len) != 0) {
+                at = a[i].start;
+                break;
+            }
+        }
+        if (at < 0 && na != nb) at = i < na ? a[i].start : src_len;
+    }
+    free(a);
+    free(b);
+    return at;
 }
 
 /* ══════════════════════════════════════════════════════════════════════
