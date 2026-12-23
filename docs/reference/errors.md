@@ -1900,27 +1900,24 @@ rebuild `tkc`. No `fix`: the right path is not knowable from the diagnostic
 | Severity | error |
 | Stage    | codegen |
 
-The program uses a construct that the specification defines and the
-checker accepts, but that this compiler cannot yet compile. The program is
-not wrong; the compiler is behind the specification. `--check` judges the
-program as usual (since 127.570 the ADR-0017 forms have their own rules,
-E4082-E4085 and E5003); a build, `--emit-llvm` or `--emit-tkir` stops before
-lowering, so such a program is never compiled into wrong code. Today it is
-emitted for the ADR-0017 structured-concurrency forms, once per occurrence:
-the task expression `sc E` (`got` = `sc E`) and the task handle type
-`sc():T` (`got` = `sc():T`). The message names the story that lowers them,
-127.571; until it lands a concurrent program that must run uses `std.task`
-(semantics.md §7.1, status note). No `fix`: there is nothing to repair in
-the program. The code was added at the end of the E9xxx series rather than
+The program uses a construct that the specification defines but that this
+compiler cannot compile in the form it was given. The program is not wrong;
+the compiler is behind the specification.
+
+Today it is emitted for one case of the ADR-0017 task expression `sc E`: the
+result type of the call `E` is not known to the checker. The read `h()` is
+compiled from that type, so compiling it anyway would read the result as
+something it is not. It happens for a call of a stdlib function whose
+interface (`stdlib/*.tki`) states no result type. `got` is the handle type as
+far as it is known (`sc():?`). Put the call in a function of the module that
+declares its return type, and start that function as the task (127.571). `--check`
+reports it as a build does.
+
+Until 127.571 lowered the `sc` forms, every task expression and handle type
+stopped a build with this code. No `fix`: the type to declare is not known.
+The code was added at the end of the E9xxx series (127.569) rather than
 borrowing a type-checker code, because a type-checker code would report a
 valid program as ill-typed.
-
-<!-- skip-check -->
-```text
-m=test;
-f=w():i64{<1};
-f=main():i64{sc{let h=sc w();};<0};
-```
 
 ## Package Resolution (E9011--E9014, E9025, E9028--E9035, W9010, W9011)
 

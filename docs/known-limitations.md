@@ -102,12 +102,19 @@ The side effects of concurrent tasks interleave in an unspecified order; each
 single output write is atomic (semantics.md §7.1.8). For HTTP servers, ooke
 uses pre-fork for scaling.
 
-**Status (2026-12-23):** the construct above is specified and checked, not
-yet compiled. The parser (127.569) and the checker (127.570) have landed:
-`--check` types `sc E` and `sc():T` and enforces their rules. Lowering and
-runtime land with 127.571, and 127.572 withdraws `std.task` and the `spawn`
-form (E2038). Until 127.571 a build of a program using the new forms stops
-with E9036, so a program that must run uses the earlier form.
+**Module-level `mut` bindings are not protected.** Every thread sees the same
+module-level binding. A task whose call writes one, or reads one another
+thread writes, is a data race that the compiler does not yet reject: two tasks
+that each add to a module-level counter lose updates. Pass values as arguments
+and combine the results that `h()` returns.
+
+**A task's call needs a result type the checker knows.** A task of a stdlib
+function whose interface states no result type stops the build with E9036;
+wrap the call in a function of your own that declares its return type.
+
+**Status (2026-12-24):** the construct compiles and runs (127.569 parser,
+127.570 checker, 127.571 lowering and runtime). `std.task` and the `spawn`
+form still compile; 127.572 withdraws them (E2038).
 
 ### 7. ~~Bitwise operators deferred~~ — IMPLEMENTED
 
