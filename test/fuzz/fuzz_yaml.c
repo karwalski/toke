@@ -32,8 +32,11 @@
  * made 15.5 MB of YAML is corpus-adversarial/
  * yaml_fromjson_indent_amplification_127577.json.
  *
+ * 127.600: an input that is not JSON is YAML_ERR_PARSE, also with no
+ * document, and the offset yaml_from_json_at reports lies inside the input.
+ *
  * Build:  make fuzz-yaml   (requires clang with -fsanitize=fuzzer)
- * Story:  120.22, 127.555, 127.577
+ * Story:  120.22, 127.555, 127.577, 127.600
  */
 
 #include <stdint.h>
@@ -62,13 +65,15 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
     input[size] = '\0';
 
     (void)yaml_dec(input);
-    StrYamlResult fj = yaml_from_json_r(input);
+    size_t at = 0;
+    StrYamlResult fj = yaml_from_json_at(input, &at);
     if (!fj.is_err) {
         /* 127.577: never longer than the documented bound */
         if (strlen(fj.ok) > ((size_t)1 << 20) + 64 * size) abort();
         free_result(fj.ok);
-    } else if (fj.err.kind != YAML_ERR_TOOLARGE || fj.ok) {
-        abort();   /* the only error, and no document with it */
+    } else if ((fj.err.kind != YAML_ERR_TOOLARGE && fj.err.kind != YAML_ERR_PARSE)
+               || fj.ok || !fj.err.msg || at > size) {
+        abort();   /* the two errors (127.577, 127.600), no document with them */
     }
     free_result(yaml_to_json(input));
 

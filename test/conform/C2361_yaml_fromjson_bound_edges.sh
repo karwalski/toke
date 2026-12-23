@@ -15,20 +15,26 @@
 #      length is the bound; the same document with one element `"x" ` changed
 #      to `"x "` (one more YAML byte, same input length) is refused;
 #   2. the depth limit: 256 nested arrays convert, 257 are refused with the
-#      depth message (and so is 257 levels of objects);
+#      depth message (and so is 257 levels of objects); 127.600: an empty
+#      innermost level counts, so 256 nested arrays around nothing convert
+#      and 257 are refused (they converted before), with the offset of the
+#      257th '[';
 #   3. the ceiling: a 4.5 MB array of one-byte elements 60 deep, whose YAML
 #      (~275 MB, ratio ~61) is under the 64x ratio but over 256 MiB, is
 #      refused, and refused before the output is allocated (max RSS growth
 #      < 32 MiB);
 #   4. the 60,511-byte amplification input: refused in well under a second of
 #      CPU, max RSS growth < 32 MiB (15.5 MB of YAML before 127.577);
-#   5. unchanged: a NULL input gives "", a malformed element still ends the
-#      conversion with the text before it (`[1@]` -> "- 1\n- "), not an error.
+#   5. a NULL input gives "" (unchanged); 127.600: input that is not JSON is
+#      YAML_ERR_PARSE with no document and the offset of the first byte that
+#      is not JSON (`[1@]` -> byte 2; it returned "- 1\n- " before), also for
+#      trailing bytes, a trailing comma, a raw control character in a string
+#      and a bad escape; RFC 8259 forms that are JSON still convert.
 #
 # Negative control: C2361_STDLIB=<dir> with main's pre-127.577 yaml.c/yaml.h
 # does not build (no yaml_from_json_r / YAML_ERR_TOOLARGE).
 #
-# Story: 127.577
+# Story: 127.577, 127.600
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
@@ -43,7 +49,7 @@ pass() { echo "  PASS: $1"; PASS=$((PASS + 1)); }
 fail() { echo "  FAIL: $1"; FAIL=$((FAIL + 1)); }
 if [ ! -f "${ART}" ]; then echo "FAIL: adversarial input missing: ${ART}"; exit 1; fi
 
-echo "C2361: yaml_from_json output bound edges (127.577)"
+echo "C2361: yaml_from_json output bound edges and strictness (127.577, 127.600)"
 echo "---------------------------------------------------"
 
 cat > "${WORK}/t.c" <<'C'
@@ -152,13 +158,76 @@ static void depth(void) {
     ok(r.is_err && r.err.kind == YAML_ERR_TOOLARGE && !strcmp(r.err.msg, DMSG),
        "257 nested objects: YAML_ERR_TOOLARGE with the depth message");
     free(a);
+    /* 127.600: the empty innermost level counts */
+    a = nest(256, '[', "", ']');
+    r = yaml_from_json_r(a);
+    ok(!r.is_err && r.ok && strlen(r.ok) == (size_t)(3 * 255 + 255 * 254 + 2 - 1),
+       "256 nested arrays around nothing convert (innermost `[]`)");
+    free(a);
+    a = nest(257, '[', "", ']');
+    size_t at = 0;
+    r = yaml_from_json_at(a, &at);
+    ok(r.is_err && r.err.kind == YAML_ERR_TOOLARGE && !r.ok && !strcmp(r.err.msg, DMSG)
+       && at == 256,
+       "257 nested arrays around nothing: refused at byte 256 (converted before 127.600)");
+    free(a);
+}
+
+/* 127.600: not JSON -> YAML_ERR_PARSE, no document, the offset and why. */
+static void notjson(const char *in, size_t want_at, const char *why) {
+    char what[160];
+    size_t at = 99999;
+    StrYamlResult r = yaml_from_json_at(in, &at);
+    char want[160];
+    snprintf(want, sizeof want, "yaml.fromjson: not valid JSON: %s", why);
+    snprintf(what, sizeof what, "not JSON %s: YAML_ERR_PARSE at byte %zu, '%s'", in, want_at, why);
+    for (char *q = what; *q; q++) if ((unsigned char)*q < 0x20) *q = '?';
+    ok(r.is_err && r.err.kind == YAML_ERR_PARSE && !r.ok && r.err.msg
+       && !strcmp(r.err.msg, want) && at == want_at, what);
+    if (!(r.is_err && at == want_at))
+        printf("NOTE   got is_err=%d at=%zu msg=%s\n", r.is_err, at, r.err.msg ? r.err.msg : "-");
+    ok(yaml_from_json(in) == NULL, "  ... and yaml_from_json returns NULL");
+}
+
+static void good(const char *in, const char *want) {
+    char what[160];
+    StrYamlResult r = yaml_from_json_r(in);
+    snprintf(what, sizeof what, "JSON %s converts", in);
+    for (char *q = what; *q; q++) if ((unsigned char)*q < 0x20) *q = '?';
+    ok(!r.is_err && r.ok && !strcmp(r.ok, want), what);
+}
+
+static void strict(void) {
+    notjson("[1@]", 2, "expected ',' or ']'");
+    notjson("", 0, "empty input");
+    notjson("  ", 2, "empty input");
+    notjson("[1,2,]", 5, "expected a value");
+    notjson("{\"a\":1,}", 7, "expected a string key");
+    notjson("{\"a\" 1}", 5, "expected ':' after a key");
+    notjson("{\"a\":1} x", 8, "unexpected bytes after the value");
+    notjson("[1] [2]", 4, "unexpected bytes after the value");
+    notjson("01", 1, "unexpected bytes after the value");
+    notjson("1.", 2, "expected a digit after '.' in a number");
+    notjson("1e", 2, "expected a digit in a number's exponent");
+    notjson("-", 1, "expected a digit in a number");
+    notjson("[tru]", 1, "expected true, false or null");
+    notjson("\"a\nb\"", 2, "control character in a string");
+    notjson("\"a\\qb\"", 2, "invalid escape in a string");
+    notjson("\"\\u12\"", 1, "\\u needs four hex digits");
+    notjson("\"abc", 4, "unterminated string");
+    notjson("[1", 2, "expected ',' or ']'");
+    notjson("{'a':1}", 1, "expected a string key");
+    good("  42 \n", "42");
+    good("\"x\\u00e9\\n\"", "x\\u00e9\\n");
+    good("[-0.5e+3,0,1E9,true,false,null]", "- -0.5e+3\n- 0\n- 1E9\n- true\n- false\n- null");
 }
 
 static void misc(void) {
     StrYamlResult r = yaml_from_json_r(NULL);
     ok(!r.is_err && r.ok && !strcmp(r.ok, ""), "NULL input: \"\", not an error (unchanged)");
-    r = yaml_from_json_r("[1@]");   /* C2285: fj=6 */
-    ok(!r.is_err && r.ok && !strcmp(r.ok, "- 1\n- "), "malformed element: the text before it, not an error (unchanged)");
+    r = yaml_from_json_r("[1@]");   /* C2285: fj=-1 since 127.600 */
+    ok(r.is_err && r.err.kind == YAML_ERR_PARSE && !r.ok,
+       "malformed element: YAML_ERR_PARSE, no document (\"- 1\\n- \" before 127.600)");
     r = yaml_from_json_r("{\"name\":\"Alice\",\"age\":30}");
     ok(!r.is_err && r.ok && !strcmp(r.ok, "name: Alice\nage: 30"), "documented example converts");
 }
@@ -206,7 +275,7 @@ static void attack(const char *path, int mem) {
 
 int main(int argc, char **argv) {
     int mem = argc > 2 && !strcmp(argv[2], "mem");
-    if (!mem) { edges(); depth(); misc(); }
+    if (!mem) { edges(); depth(); misc(); strict(); }
     attack(argv[1], mem);
     ceiling(mem);
     return bad ? 1 : 0;
