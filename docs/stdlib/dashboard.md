@@ -29,7 +29,7 @@ Opaque handle to a dashboard instance. Its one field, `id` (u64), is a number un
 |-------|------|---------|
 | msg | $str | Error description |
 
-`dashboard.serve` return `void!E`: the `$ok`/`$err` arm is chosen on the call's status, and the `$err` arm binds the record, so `e.msg` says why (127.588; until then it died `RT005: nil dereference`). A port above 65535 is `dashboard.serve: port out of range`.
+`dashboard.serve` return `void!E`: the `$ok`/`$err` arm is chosen on the call's status, and the `$err` arm binds the record, so `e.msg` says why (127.588; until then it died `RT005: nil dereference`). A port above 65535 is `dashboard.serve: port out of range`. Inside a function declared `!$dasherr`, the postfix `!` propagates a failure with the same record and lets a success through (127.637; until then a failure was dropped and a success was propagated as an error).
 
 ## Functions
 

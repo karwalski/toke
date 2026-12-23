@@ -7897,7 +7897,8 @@ static int emit_expr(Ctx *c, const Node *n)
          * treat them as always-Ok (no check emitted). */
         int sv = emit_expr(c, n->children[0]);
         const char *sty = expr_llvm_type(c, n->children[0]);
-        if (!strcmp(sty, "void")) return sv; /* void fn → always Ok, no check */
+        /* A void call with no error channel has nothing to test; it is
+         * decided below, once the callee is classified (127.664). */
         /* 114.53/54/55: a string→number parse wrapper or a user `T!$err` call
          * signals failure via tk_current_error, so propagate on that rather than
          * the value-vs-0 sentinel (which a 0/0.0 ok value collides with). */
@@ -7908,6 +7909,13 @@ static int emit_expr(Ctx *c, const Node *n)
         /* 127.225: a user error re-raised into a different user error type
          * the checker could not see -- trap RT010 (user_err_reraise_traps). */
         int prop_trap = 0;
+        /* 127.637: a `void!E` stdlib callee (127.95) returns a status word,
+         * 0 for success and -1 for failure -- the inverse of the value
+         * sentinel.  Tested as a value, every failure read as an ok and every
+         * success propagated a payload-less error.  Its glue stores a box of
+         * E's layout on every failure (C375 check 6), so the box passes
+         * through like a slot wrapper's. */
+        int prop_zok = 0;
         char trap_from[NAME_BUF] = {0}, trap_to[NAME_BUF] = {0};
         /* 127.249 (3): `args.get(n)!$e` is the qualified call `args.get`
          * written in its index spelling. */
@@ -7944,10 +7952,11 @@ static int emit_expr(Ctx *c, const Node *n)
                 }
                 char subb[256];
                 const char *prv = resolve_call_symbol(c, pal, pme, subb, sizeof subb);
-                if (is_num_parse_wrapper(prv)) prop_cur_err = 1;
+                if (is_void_err_union_wrapper(prv)) prop_zok = 1;        /* 127.637 */
+                else if (is_num_parse_wrapper(prv)) prop_cur_err = 1;
                 else if (is_file_errbox_wrapper(prv)) prop_cur_err = 1;  /* 135.12 */
                 else if (is_stdlib_slot_wrapper(prv)) prop_cur_err = 1;  /* 127.193 */
-                if (prv && is_stdlib_slot_wrapper(prv) && c->cur_fn_err[0]) {
+                if (prv && (is_stdlib_slot_wrapper(prv) || prop_zok) && c->cur_fn_err[0]) {
                     char wb[128], eb[128];
                     snprintf(wb, sizeof wb, "%s", prv);
                     const char *from = stdlib_err_payload_type(c, wb, eb, sizeof eb);
@@ -7990,6 +7999,11 @@ static int emit_expr(Ctx *c, const Node *n)
                 }
             }
         }
+        /* 127.664: a user `void!$E` callee keeps the error slot like any
+         * `T!$E` one (114.55, 127.112), so `chk(n)!$e` tests the slot.  This
+         * test used to come first and returned for every void call, so the
+         * error of a user `void!$E` function was dropped by `!`. */
+        if (!strcmp(sty, "void") && !prop_cur_err) return sv;
         int prop_lbl = next_lbl(c);
         int prop_cond = next_tmp(c);
         if (prop_cur_err) {
@@ -7997,6 +8011,9 @@ static int emit_expr(Ctx *c, const Node *n)
             fprintf(c->out, "  %%t%d = load i64, i64* @tk_current_error\n", ev);
             fprintf(c->out, "  %%t%d = icmp eq i64 %%t%d, 0 ; 114.55 ok = no error\n", prop_cond, ev);
         }
+        else if (prop_zok && !strcmp(sty, "i64"))
+            fprintf(c->out, "  %%t%d = icmp eq i64 %%t%d, 0 ; 127.637 void!E status 0 = ok\n",
+                    prop_cond, sv);
         else if (!strcmp(sty, "i8*"))
             fprintf(c->out, "  %%t%d = icmp ne i8* %%t%d, null\n", prop_cond, sv);
         else if (!strcmp(sty, "double") || !strcmp(sty, "float"))
@@ -8038,7 +8055,18 @@ static int emit_expr(Ctx *c, const Node *n)
          * declared error type (payload 0, tag -1 = "no named variant", so a
          * nested `mt e {$variants}` reads a real box and falls to its
          * catch-all arm rather than dereferencing a sentinel). */
-        if (c->cur_fn_err[0] && (!prop_cur_err || prop_reraise)) {
+        if (prop_zok && !(c->cur_fn_err[0] && prop_reraise)) {
+            /* 127.637: the status word decided; the box the glue raised is
+             * passed through.  Stored back explicitly (127.185: an error exit
+             * writes the slot), and never as 0: a failure whose slot were
+             * somehow clear still reaches the caller as a failure. */
+            int ze = next_tmp(c), zn = next_tmp(c), zv = next_tmp(c);
+            fprintf(c->out, "  %%t%d = load i64, i64* @tk_current_error\n", ze);
+            fprintf(c->out, "  %%t%d = icmp ne i64 %%t%d, 0\n", zn, ze);
+            fprintf(c->out, "  %%t%d = select i1 %%t%d, i64 %%t%d, i64 1\n", zv, zn, ze);
+            fprintf(c->out, "  store i64 %%t%d, i64* @tk_current_error ; 127.637 void!E box passed through\n", zv);
+        }
+        else if (c->cur_fn_err[0] && (!(prop_cur_err || prop_zok) || prop_reraise)) {
             const StructInfo *pesi = lookup_struct(c, c->cur_fn_err);
             if (pesi && pesi->is_sum) {
                 int box = next_tmp(c);
