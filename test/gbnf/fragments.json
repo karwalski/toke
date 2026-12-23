@@ -1,7 +1,7 @@
 {
  "story": "131.52",
  "generator": "scripts/gbnf_gate.py --write-fragments",
- "count": 2697,
+ "count": 2721,
  "fragments": [
   {
    "id": "19d7a1a4de0e",
@@ -8359,6 +8359,126 @@
    "text": "m=p;\ni=str:std.str;\nf=a(s:$str):$str{<str.slice(s;0;3).upper()};\nf=b(s:$str):$str{letu=str.slice(s;0;3); <u.upper()};\n"
   },
   {
+   "id": "7b978324d0d2",
+   "src": "diagnostics/D840#0",
+   "text": "m=t;\ni=io:std.io;\nf=main():i64{\n  let k=3;\n  io.println(\"v \\(k+(x:i64))\");\n  <0\n};\n"
+  },
+  {
+   "id": "08871ef2b7c1",
+   "src": "diagnostics/D840#0~del",
+   "text": "m=t;\ni=io:std.io;\nf=main():i64{\n  let k=3;\n  io.println(\"v \\(k+(x:64))\");\n  <0\n};\n"
+  },
+  {
+   "id": "a03b5ee5b1cc",
+   "src": "diagnostics/D840#0~ins",
+   "text": "m=t;\ni=io:std.io;\nf=main():i64{\n  let k=3;\n  io.prinxtln(\"v \\(k+(x:i64))\");\n  <0\n};\n"
+  },
+  {
+   "id": "776810ed559a",
+   "src": "diagnostics/D840#0~ws",
+   "text": "m=t;\ni=io:std.io;\nf=main():i64{\n  let k=3;\n  io.println(\"v\\(k+(x:i64))\");\n  <0\n};\n"
+  },
+  {
+   "id": "1dcc2eb10cc1",
+   "src": "diagnostics/D841#0",
+   "text": "m=t;\ni=io:std.io;\nf=main():i64{\n  let k=3;\n  io.println(\"v \\(k+x)\");\n  <0\n};\n"
+  },
+  {
+   "id": "9164503c8fa0",
+   "src": "diagnostics/D841#0~del",
+   "text": "m=t;\ni=io:std.io;\nf=main(:i64{\n  let k=3;\n  io.println(\"v \\(k+x)\");\n  <0\n};\n"
+  },
+  {
+   "id": "7665feeaf32f",
+   "src": "diagnostics/D841#0~ins",
+   "text": "m=t;\ni=io:std.io;\nf=main():i64{\n  let k=3;\n  i)o.println(\"v \\(k+x)\");\n  <0\n};\n"
+  },
+  {
+   "id": "b3f07c9c9eb4",
+   "src": "diagnostics/D841#0~ws",
+   "text": "m=t;\ni=io:std.io;\nf=main():i64{\n  let k=3;\n  io.println(\"v \\(k+x)\");\n  <0\n};"
+  },
+  {
+   "id": "cbb298a301b7",
+   "src": "diagnostics/D842#0",
+   "text": "m=t;\nf=main():i64{\n  let x=1;\n  let y=spawn;\n  <x\n};\n"
+  },
+  {
+   "id": "9c48c6d2322e",
+   "src": "diagnostics/D842#0~del",
+   "text": "m=t;\nf=main():i64{\n  let x=1;\n  le y=spawn;\n  <x\n};\n"
+  },
+  {
+   "id": "1a0514e788f9",
+   "src": "diagnostics/D842#0~ins",
+   "text": "m=t;\nf=main():i64{\n  let x=1;\n  let y=spawn;\n  <x\nel};\n"
+  },
+  {
+   "id": "def90178c7b5",
+   "src": "diagnostics/D842#0~ws",
+   "text": "m=t;\nf=main():i64{let x=1;\n  let y=spawn;\n  <x\n};\n"
+  },
+  {
+   "id": "8e1ecd46dd2d",
+   "src": "diagnostics/D843#0",
+   "text": "m=t;\nf=main():i64{\n  let counter=1;\n  <countr\n};\n"
+  },
+  {
+   "id": "460bc1925c86",
+   "src": "diagnostics/D843#0~del",
+   "text": "m=t;\nf=main():i64{\n let counter=1;\n  <countr\n};\n"
+  },
+  {
+   "id": "96567b586d1e",
+   "src": "diagnostics/D843#0~ins",
+   "text": "m=t;\nf=main():i64{\n  let counlet ter=1;\n  <countr\n};\n"
+  },
+  {
+   "id": "c3280f7a9b30",
+   "src": "diagnostics/D843#0~ws",
+   "text": "m=t;\nf=main():i64{\n  let counter=1;\n  <countr};\n"
+  },
+  {
+   "id": "e039ded6658d",
+   "src": "diagnostics/D844#0",
+   "text": "m=t;\ni=ty:d844.ty;\ni=mk:d844.mk;\nf=main():i64{<mk.mk(3).x};\n"
+  },
+  {
+   "id": "665e74c6bac3",
+   "src": "diagnostics/D844#0~del",
+   "text": "m=t;\ni=ty:d844.ty;\ni=mk:d844mk;\nf=main():i64{<mk.mk(3).x};\n"
+  },
+  {
+   "id": "20019a9da566",
+   "src": "diagnostics/D844#0~ins",
+   "text": "m=t;\ni=ty:d844.ty;\ni=mk:d844.mk;\nf=main():i64{<mk.\nmk(3).x};\n"
+  },
+  {
+   "id": "20709218828f",
+   "src": "diagnostics/D844#0~ws",
+   "text": "m=t;\ni=ty:d844.ty;\ni=mk:d844.mk;\nf=main():i64{<mk.mk(3).x};"
+  },
+  {
+   "id": "777d5c236963",
+   "src": "diagnostics/D845#0",
+   "text": "m=t;\ni=ty:d845.ty;\ni=mk:d845.mk;\nf=main():i64{<mk.num(3)};\n"
+  },
+  {
+   "id": "1ed587001fd4",
+   "src": "diagnostics/D845#0~del",
+   "text": "m=t;\ni=ty:d845.ty;\ni=mk:d84.mk;\nf=main():i64{<mk.num(3)};\n"
+  },
+  {
+   "id": "a09fb682b024",
+   "src": "diagnostics/D845#0~ins",
+   "text": "m=t;\ni=ty:d845.ty;\ni=mk:d845.mk;\nf=main():i6mt 4{<mk.num(3)};\n"
+  },
+  {
+   "id": "6c57ce5d894e",
+   "src": "diagnostics/D845#0~ws",
+   "text": "m=t;i=ty:d845.ty;\ni=mk:d845.mk;\nf=main():i64{<mk.num(3)};\n"
+  },
+  {
    "id": "6b6a46956827",
    "src": "standalone/test_127_10.tk",
    "text": "(* test_127_10.tk -- Epic 127.10: interpolated reads of an append-built\n * string array printed addresses. Nothing dangled: the mut.@() array was\n * never proven to hold strings when the element came through .append or\n * .push so .get(j) was typed i64. Covers interpolation-built concat-built\n * literal-built and push-built elements plus a seeded array and the array\n * concat form that already worked. *)\nm=test.m12710;\ni=io:std.io;\ni=s:std.str;\n\nf=cks(name:str;got:str;want:str):i64{\n  if(got==want){ io.println(s.concat(\"PASS \";name)) }\n  el{ io.println(s.concat(s.concat(s.concat(\"FAIL \";name);\" got=\");got)) };\n  <0\n};\n\nf=main():$i64{\n  let a=mut.@();\n  lp(let i=0;i<3;i=i+1){ let line=\"\\(i): item\"; a=a.append(line) };\n  cks(\"interp-let-append\";\"\\(a.get(0))|\\(a.get(2))\";\"0: item|2: item\");\n  let b=mut.@();\n  lp(let i=0;i<3;i=i+1){ b=b.append(\"\\(i)!\") };\n  cks(\"interp-direct-append\";\"\\(b.get(1))\";\"1!\");\n  let c=mut.@();\n  lp(let i=0;i<3;i=i+1){ let t=s.concat(s.fromint(i);\": c\"); c=c.append(t) };\n  cks(\"concat-let-append\";\"\\(c.get(2))\";\"2: c\");\n  let d=mut.@();\n  lp(let i=0;i<2;i=i+1){ d=d.append(s.concat(\"d\";s.fromint(i))) };\n  cks(\"concat-direct-append\";\"\\(d.get(1))\";\"d1\");\n  let e=mut.@();\n  lp(let i=0;i<2;i=i+1){ e=e.append(\"lit\") };\n  cks(\"literal-append\";\"\\(e.get(0))\\(e.get(1))\";\"litlit\");\n  let f=mut.@();\n  f=f.push(\"p0\"); f=f.push(\"p1\");\n  cks(\"push\";\"\\(f.get(1))\";\"p1\");\n  let g=mut.@(\"seed\");\n  g=g.append(\"\\(g.len)\");\n  cks(\"seeded\";\"\\(g.get(0)) \\(g.get(1))\";\"seed 1\");\n  let h=mut.@();\n  lp(let i=0;i<2;i=i+1){ h=h+@(\"\\(i): h\") };\n  cks(\"plus-at\";\"\\(h.get(1))\";\"1: h\");\n  let src=\"x y z\";\n  let w=mut.@();\n  lp(let i=0;i<3;i=i+1){ let piece=s.fields(src).get(i); w=w.append(\"[\\(piece)]\") };\n  cks(\"loop-join\";s.join(\"\";w);\"[x][y][z]\");\n  let joined=mut.@();\n  lp(let i=0;i<a.len;i=i+1){ joined=joined.append(\"\\(i)=\\(a.get(i))\") };\n  cks(\"read-then-append\";\"\\(joined.get(2))\";\"2=2: item\");\n  io.println(\"RESULT done\");\n  <0\n};\n"
@@ -13149,24 +13269,24 @@
    "text": "m=a;(*a((b*c**((d(((*a((b*c**((d(((*a((b*c**((d(((*a((b*c**((d(((*a((b*c**((d(((*a((b*c**((d(((*a((b*c**((d(((*a((b*c**((d***)a((b*c**((d**)a((b*c**((d**)a((b*c**((d**)a((b*c**((d**)a((b*c**((d**)a((b*c**((d**)a((b*c**((d**)f=g():i64{<1};"
   },
   {
-   "id": "694f78244959",
+   "id": "90f21bb8372d",
    "src": "extra/x80.tk",
-   "text": "m=a;f=g():str{<\"\\\"\\\\\\n\\t\\r\\0\\x41 \\(a(a(a(a(a(a(a(x)b)b)b)b)b)b)b)\"};\n"
+   "text": "m=a;f=g():str{<\"\\\"\\\\\\n\\t\\r\\0\\x41 \\(a(a(a(a(a(a(a(x)+b)+b)+b)+b)+b)+b)+b)\"};\n"
   },
   {
-   "id": "5cd006d449b5",
+   "id": "30257e768895",
    "src": "extra/x80.tk~del",
-   "text": "m=a;f=g():str{<\"\\\"\\\\\\n\\t\\r\\0\\x41 \\(a(a(a(a(a(a(a(x)b)bb)b)b)b)b)\"};\n"
+   "text": "m=a;f=g():str{<\"\\\"\\\\\\n\\t\\r\\0\\x41 (a(a(a(a(a(a(a(x)+b)+b)+b)+b)+b)+b)+b)\"};\n"
   },
   {
-   "id": "0006b4ec65f9",
+   "id": "9631a567b72d",
    "src": "extra/x80.tk~ins",
-   "text": "m=a;f=g():str{<\"\\\"\\\\\\n\\t\\r\\0>\\x41 \\(a(a(a(a(a(a(a(x)b)b)b)b)b)b)b)\"};\n"
+   "text": "m=a;f=(*g():str{<\"\\\"\\\\\\n\\t\\r\\0\\x41 \\(a(a(a(a(a(a(a(x)+b)+b)+b)+b)+b)+b)+b)\"};\n"
   },
   {
-   "id": "4c0186676cf3",
+   "id": "a132a113fcf3",
    "src": "extra/x80.tk~ws",
-   "text": "m=a;f=g():str{<\"\\\"\\\\\\n\\t\\r\\0\\x41 \\(a(a(a(a(a(a(a(x)b)b)b)b)b)b)b)\"};"
+   "text": "m=a;f=g():str{<\"\\\"\\\\\\n\\t\\r\\0\\x41\\(a(a(a(a(a(a(a(x)+b)+b)+b)+b)+b)+b)+b)\"};\n"
   },
   {
    "id": "0b37301e4a1c",

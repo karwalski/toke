@@ -658,9 +658,12 @@ static void attach_interp(Parser *p, Node *sn)
         int wlen = snprintf(wrap, (size_t)wrap_cap, "%s%.*s;};",
                             INTERP_WRAP, elen, raw + i + 2);
 
-        /* A malformed segment must not double-report: the existing codegen
-         * path already diagnoses it, and this parse is speculative. */
-        diag_suppress(1);
+        /* 127.690: this parse reports.  A segment that does not parse is a
+         * parse error of the program, at its place inside the literal, and
+         * stops it before name resolution walks a partial expression.  It
+         * used to be silent (the type checker's replay reported it), so an
+         * undeclared name in the segment hid the parse error behind E3011. */
+        diag_rebase_push(INTERP_WRAP_LEN, sn->tok_start + i + 2, elen);
         int tc = lex(wrap, wlen, toks, elen + 32, PROFILE_DEFAULT);
         Node *expr = NULL;
         if (tc > 0) {
@@ -668,7 +671,7 @@ static void attach_interp(Parser *p, Node *sn)
             expr = interp_unwrap(parse(toks, tc, wrap, p->a, PROFILE_DEFAULT));
             s_interp_depth--;
         }
-        diag_suppress(0);
+        diag_rebase_pop();
 
         if (expr) {
             interp_reloc(expr, (sn->tok_start + i + 2) - INTERP_WRAP_LEN,

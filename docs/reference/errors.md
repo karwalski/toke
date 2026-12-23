@@ -524,6 +524,10 @@ A bare `lp` init assigns a binding that must already be in force, so
 name, so a near-miss name in scope (`ix`, or even `main`) is not a certain
 one.
 
+A `\(..)` segment of a string that does not parse is reported as a parse error
+(E2002, E2003, E2004, ...) at its place inside the string, before names are
+resolved (127.690), so E3011 is reported only in a segment that parses.
+
 **Fix:** Declare the identifier before using it, or check for typos.
 
 ---
