@@ -1,6 +1,6 @@
 id: D845
 series: D
-description: "139.15 control: the same file with no member read and no sum label cannot need a layout, so its unused import is still reported and fixed though the file does not type-check"
+description: "139.15: the same file with no member read -- its text does not show whether `mk.num` needs the layout, so with no interfaces to check against nothing is reported or removed; C2687 case 6 has the typed control, where the import is reported"
 input: |
   m=t;
   i=ty:d845.ty;
@@ -8,8 +8,9 @@ input: |
   f=main():i64{<mk.num(3)};
 flags: --lint
 expected_exit_code: 0
-expected_error_codes: ["unused-import"]
+expected_absent_codes: ["unused-import"]
 expected_fixed_output: |
   m=t;
+  i=ty:d845.ty;
   i=mk:d845.mk;
   f=main():i64{<mk.num(3)};
