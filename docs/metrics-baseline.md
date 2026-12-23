@@ -508,3 +508,24 @@ against Python with type hints removed, on 1,123 larger model-written pairs, in 
 fields. The review's note that the 3,565 denominator is a constant copied into the 133.4
 measuring script stands for that script; the same figure is also the sum of the 60
 committed per-task rows of the 133.1 reproduction, which tokenized the programs itself.
+
+## 2026-12-23 — edit-format survival and patch size (story 131.57)
+
+Deterministic: no model was run. Source: `bench/edit/results/20261223.json`, produced by
+`bench/edit/run_edit_bench.py` (sha256 recorded in the file) on toke main `11b12292`,
+tkc 3.2.0. N = 2,636 edit pairs from 689 git-tracked `.tk` files of this repository
+(625 literal, 592 insertion, 566 deletion, 507 rename, 257 `--lint --fix`, 74 pattern
+rewrites, 15 `--migrate`); 2,621 of them have a `--min` layout and 225 an `--fmt` layout
+(story 131.157). Tokenizers informational; no verdict depends on them.
+
+| Metric | Tokenizer | Baseline | N | Result |
+|---|---|---|---|---|
+| Patch applied to another layout gives the intended program (`tkc --min` equal), `srw` | none | — | 6,142 crossings | 6,138 ok, 4 refused, 0 wrong |
+| Same, byte spans (`span`, the lint fix shape), readable to `--min` | none | — | 2,621 | 395 ok, 528 refused, 1,698 wrong |
+| Same, unified diff 3 context (`udiff3`), readable to `--min` | none | — | 2,621 | 80 ok, 2,541 refused, 0 wrong |
+| Median patch size, `srw`, as written / `--min` | cl100k_base | — | 2,636 / 2,621 | 26 / 25 tokens |
+| Median patch size, `srw`, as written / `--min` | o200k_base | — | 2,636 / 2,621 | 27 / 26 tokens |
+| Median patch size, whole file, as written / `--min` | cl100k_base | — | 2,636 / 2,621 | 156 / 143 tokens |
+
+Caveat: these measure what a dialect does once written. Whether a model writes it correctly
+is not measured (story 131.156); no claim about model edit accuracy may cite this section.
