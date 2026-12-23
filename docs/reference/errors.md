@@ -1288,7 +1288,9 @@ The error passes through `!` into the same type, or into a record whose
 fields have the same types in the same order. Any other pair of named sum
 or record types is E4076. A `std.*` callee (stories 127.587, 127.631), or a
 value bound from one (`let r=toml.load(s); r!$serr`), is judged by the same
-rule: a std record, a `str` error, or a variant of another sum cannot become
+rule, whether or not the program imports the module that declares the error
+type (`std.llmtool` raises `std.llm`'s `$llmerr`; the message names the module
+to import): a std record, a `str` error, or a variant of another sum cannot become
 one of a sum's variants, and a std record of another layout or a `str` error
 cannot become a record. Such an error used to be re-raised with no payload: a
 match on the sum trapped `RT012`, and a read of the record's field trapped

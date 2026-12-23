@@ -1662,10 +1662,14 @@ static Type *std_record_array_type(Ctx *cx, const char *sp, int depth) {
     return el;
 }
 
+static Type *imported_struct_from(Ctx *cx, const ImportedType *it, int depth);
 static Type *imported_struct_type(Ctx *cx, const char *tname, int depth) {
-    Arena *A = cx->env->arena;
     if (!tname || !*tname || !cx->env->names) return NULL;
-    const ImportedType *it = imported_type_lookup(cx->env->names, tname);
+    return imported_struct_from(cx, imported_type_lookup(cx->env->names, tname),
+                                depth);
+}
+static Type *imported_struct_from(Ctx *cx, const ImportedType *it, int depth) {
+    Arena *A = cx->env->arena;
     if (!it || it->is_sum) return NULL;
     Type *st = mk_type(A, TY_STRUCT);
     if (!st) return NULL;
@@ -7812,7 +7816,9 @@ static int reraise_err_shape(Ctx *cx, const char *nm) {
         }
         return any ? 1 : 0;
     }
-    const ImportedType *it = imported_type_lookup(cx->env->names, nm);
+    /* 127.631: a std error type may belong to a module only the callee's
+     * interface imports (std.llmtool's llm.llmerr). */
+    const ImportedType *it = interface_type_lookup(cx->env->names, nm);
     if (!it) return 0;
     return it->is_sum ? 2 : 1;
 }
@@ -7870,20 +7876,28 @@ static void reraise_named_check(Ctx *cx, const Node *node, const char *from,
     if (fs == 2 && ts == 1) return;                        /* not yet: 127.696 */
     if (fs == 1 && ts == 1) {
         if (!from_rec || from_rec->field_count < 1)
-            from_rec = imported_struct_type(cx, fn, 0);
+            from_rec = imported_struct_from(cx,
+                interface_type_lookup(cx->env->names, fn), 0);
         if (reraise_records_agree(from_rec, cx->fn_ret) != 0) return;
     }
     if (!tc_first_report(cx, node) || !tc_can_emit(cx)) return;
-    char msg[512], exp[160], got[160], why[200];
+    char msg[768], exp[160], got[160], why[200];
     snprintf(got, sizeof got, "%s%s", is_str ? "" : "$", fn);
     snprintf(why, sizeof why, ts == 2 ? "%s cannot become a variant of the sum '$%s'"
                                       : "%s cannot become the record '$%s'",
              is_str ? "a str" : fs == 2 ? "a variant of another sum"
              : ts == 2 ? "a record" : "a record of another layout", to);
+    /* the callee's error type is in scope only once its module is imported */
+    const ImportedType *ft = is_str ? NULL
+                           : interface_type_lookup(cx->env->names, fn);
+    char imp[128] = "";
+    if (ft && ft->via_module)
+        snprintf(imp, sizeof imp, " (import %s for it)", ft->via_module);
     snprintf(msg, sizeof msg,
              "'!' re-raises the error of %s, of type '%s', into this "
-             "function's error type '$%s'; %s. Declare the function '!%s', or "
-             "match the error and return a '$%s' value", what, got, to, why, got, to);
+             "function's error type '$%s'; %s. Declare the function '!%s'%s, or "
+             "match the error and return a '$%s' value", what, got, to, why, got,
+             imp, to);
     snprintf(exp, sizeof exp, "$%s", to);
     diag_emit(DIAG_ERROR, E4076, node->start, node->line, node->col, msg,
               "expected", exp, "got", got, (const char *)NULL);

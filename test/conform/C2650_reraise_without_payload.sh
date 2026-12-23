@@ -14,8 +14,12 @@
 # semantics.md 10.1's payload-less propagation (C881), and a std sum into a
 # record, which ooke's sources use.
 #
+# Cases 13-17: the error type may belong to a std module only the callee's
+# interface imports (std.llmtool's `llm.llmerr`, std.analytics' `$dferr`).  The
+# checker did not know it, judged nothing, and the program trapped as above.
+#
 # Negative control: TKC=<integrate/wave-ii-1224 a48914e2's toke> -- cases 1-6
-# red (rc=0); 8-12 green on both.
+# and 13-15 red (rc=0); 8-12, 16 and 17 green on both.
 #
 # Story: 127.631
 
@@ -130,6 +134,46 @@ expect "11 control: \$none and str targets are not judged" \
 f=g(m:@(\$str:i64)):i64!\$none{let v=m.get(\"k\")!\$none;<v};
 f=h(m:@(\$str:i64)):i64!\$str{let v=m.get(\"k\")!\$str;<v};
 f=main():i64{<0};")" "rc=0 fix=0"
+
+L='m=a;
+i=io:std.io;
+i=llmtool:std.llmtool;
+i=an:std.analytics;
+t=$s{$bad:i64;$worse:$str};
+t=$r{code:i64;why:$str};
+t=$same{msg:$str;code:u64};'
+
+expect "13 std.llmtool without std.llm: \$llmerr into another record and a sum" \
+  "$(chk "${L}
+f=g(s:\$str):i64!\$r{let v=llmtool.parsetoolcalls(s)!\$r;<1};
+f=h(s:\$str):i64!\$s{let v=llmtool.parsetoolcalls(s)!\$s;<1};
+f=main():i64{<0};")" "rc=1 8:E4076:\$r:\$llmerr 9:E4076:\$s:\$llmerr fix=0"
+
+expect "13b the message says what to import" \
+  "$(msg | sed 's/.*Declare/Declare/')" \
+  "Declare the function '!\$llmerr' (import std.llm for it), or match the error and return a '\$r' value"
+
+expect "14 ... the same with std.llm imported" \
+  "$(chk "${L/i=an/i=llm:std.llm;i=an}
+f=g(s:\$str):i64!\$r{let v=llmtool.parsetoolcalls(s)!\$r;<1};
+f=h(s:\$str):i64!\$s{let v=llmtool.parsetoolcalls(s)!\$s;<1};
+f=main():i64{<0};")" "rc=1 8:E4076:\$r:\$llmerr 9:E4076:\$s:\$llmerr fix=0"
+
+expect "15 std.analytics without std.dataframe: \$dferr" \
+  "$(chk "${L}
+f=g():f64!\$r{<an.corr(0;\"a\";\"b\")!\$r};
+f=main():i64{<0};")" "rc=1 8:E4076:\$r:\$dferr fix=0"
+
+expect "17 control: a type only an interface imports is not nameable" \
+  "$(chk "${L}
+f=g(e:\$llmerr):i64{<1};
+f=main():i64{<0};")" "rc=1 8:E3011:: fix=0"
+
+for o in -O0 -O2; do
+expect "16 control: a same-layout record carries \$llmerr's payload ${o}" "$(run "${o}" "${L}
+f=g(s:\$str):i64!\$same{let v=llmtool.parsetoolcalls(s)!\$same;<1};
+f=main():i64{io.println(mt g(\"not json\"){\$ok:v \"ok\";\$err:e if(e.msg.len>0){\"text\"}el{\"none\"}});<0};")" "text|"
+done
 
 echo "C2650: ${PASS} passed, ${FAIL} failed"
 [ "${FAIL}" -eq 0 ]
