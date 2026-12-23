@@ -1110,11 +1110,10 @@ int stdlib_glue_ignores_only_arg(const char *sym) {
  */
 static const char *const g_err_slot_bare[] = {
     /* BEGIN 127.238 bare-glue exceptions */
-    /* db (121.49: one/many/oneon/manyon fill the slot now) */
-    "tk_db_open_w",
+    /* db (121.49: one/many/oneon/manyon fill the slot now; open left
+     * 2026-12-23, 127.588 -- it raises $connection) */
     /* http: stream/streamnext left 2026-09-30 (121.53 (2)) -- they raise httperr */
-    /* vecstore */
-    "tk_vecstore_collection_w", "tk_vecstore_open_w",
+    /* vecstore: open/collection left 2026-12-23 (127.588) -- they raise vecerr */
     /* END 127.238 bare-glue exceptions */
     NULL
 };

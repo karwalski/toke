@@ -7,7 +7,7 @@ order: 1
 
 **Status: Implemented** -- C runtime backing.
 
-The `std.analytics` module provides higher-level analytical functions over `$dataframe` values. Compute per-column summary statistics, group aggregations, time series with rolling averages, z-score anomaly detection, pivot tables, and Pearson correlation. All functions that can fail return `!$dferr`.
+The `std.analytics` module provides higher-level analytical functions over `$dataframe` values. Compute per-column summary statistics, group aggregations, time series with rolling averages, z-score anomaly detection, pivot tables, and Pearson correlation. All functions that can fail return `!$dferr`. The `$err` arm binds the `$dferr`, whose `msg` names the call and the reason, for example `analytics.corr: no such column: zz`, `analytics.groupstats: column is not a string column: v` or `analytics.timeseries: window must be > 0` (127.588; until then `e.msg` died `RT005: nil dereference`). `analytics.describe` of a frame with no numeric column, and `analytics.anomalies` with no row past the threshold, are `$dferr` today (`no numeric column`, `no row reaches the threshold in column: c`).
 
 ## Types
 

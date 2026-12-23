@@ -81,6 +81,8 @@ A sum type for errors returned by `vecstore.open` and `vecstore.collection`.
 | `$dimmismatch` | `str`      | Upsert dimension differs from collection's first |
 | `$notfound`    | `str`      | Requested entry or resource does not exist       |
 
+`vecstore.open` and `vecstore.collection` bind the variant in the `$err` arm (127.588): an empty path, an invalid collection name (empty, or holding `/` or `\`), a closed store, an unreadable collection file or an allocation failure is `$ioerr`, with a message naming the call and the value (`vecstore.collection: invalid collection name: a/b`).
+
 ---
 
 ## Store Lifecycle

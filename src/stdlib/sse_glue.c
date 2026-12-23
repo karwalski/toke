@@ -72,11 +72,24 @@ static TkSseCtx *ctx_for(int64_t id) {
     return c;
 }
 
+/* 127.588: a `void!E` failure raises a real {msg} box (E is a one-field
+ * record), so `$err:e` binds and `e.msg` says why.  The arm is still chosen
+ * on the status word (-1 = $err, 0 = $ok; 127.95), but the payload is read
+ * from the error slot, so every failure path must store the box.  Until
+ * 2026-12-23 these stored the payload-less flag 1 or nothing at all, and the
+ * compiler bound no payload for a `void!E` call, so `e.msg` died RT005. */
+static int64_t sse_raise(const char *msg) {
+    int64_t *box = (int64_t *)tk_err_box(1 * (int64_t)sizeof(int64_t));
+    box[0] = (int64_t)(intptr_t)(msg && *msg ? msg : "sse: failed");
+    tk_current_error = (int64_t)(intptr_t)box;
+    return -1;
+}
+
 /* Write a formatted block to the connection fd, then release it. Returns 0 on
  * success and -1 on failure, which is the void!$sseerr convention used by
  * tk_ws_send_w. */
 static int64_t sse_write(int64_t id, const char *block) {
-    if (!block) { tk_current_error = 1; return -1; }
+    if (!block) return sse_raise("sse: out of memory");
     int fd = (int)id;
     if (fd <= 0) fd = 1;              /* 0 = stdout for standalone programs */
     size_t len = tk_strlen(block);   /* a malloc'd event: strlen fallback */
@@ -87,17 +100,18 @@ static int64_t sse_write(int64_t id, const char *block) {
      * MSG_NOSIGNAL on a socket, so one sse.emit is one block on the stream. */
     int ok = (tk_send_all(fd, block, len) == 0);
     free((void *)block);
-    tk_current_error = ok ? 0 : 1;
-    return ok ? 0 : -1;
+    if (!ok) return sse_raise(tk_err_msg("sse: write to connection %lld failed", (long long)fd));
+    tk_current_error = 0;
+    return 0;
 }
 
 int64_t tk_sse_emit_w(int64_t ctx_h, int64_t ev_h) {
-    if (!ctx_h || !ev_h) { tk_current_error = 1; return -1; }
+    if (!ctx_h || !ev_h) return sse_raise("sse.emit: null context or event");
     int64_t *c = (int64_t *)(intptr_t)ctx_h;
     int64_t *e = (int64_t *)(intptr_t)ev_h;
-    if (!c[SSECTX_OPEN]) { tk_current_error = 1; return -1; }
+    if (!c[SSECTX_OPEN]) return sse_raise("sse.emit: context is closed");
     TkSseCtx *ctx = ctx_for(c[SSECTX_ID]);
-    if (!ctx) { tk_current_error = 1; return -1; }
+    if (!ctx) return sse_raise("sse.emit: too many connections");
 
     TkSseEvent ev;
     ev.id    = (const char *)(intptr_t)e[SSEEV_ID];
@@ -111,11 +125,11 @@ int64_t tk_sse_emit_w(int64_t ctx_h, int64_t ev_h) {
 }
 
 int64_t tk_sse_emitdata_w(int64_t ctx_h, int64_t data) {
-    if (!ctx_h || !data) { tk_current_error = 1; return -1; }
+    if (!ctx_h || !data) return sse_raise("sse.emitdata: null context or data");
     int64_t *c = (int64_t *)(intptr_t)ctx_h;
-    if (!c[SSECTX_OPEN]) { tk_current_error = 1; return -1; }
+    if (!c[SSECTX_OPEN]) return sse_raise("sse.emitdata: context is closed");
     TkSseCtx *ctx = ctx_for(c[SSECTX_ID]);
-    if (!ctx) { tk_current_error = 1; return -1; }
+    if (!ctx) return sse_raise("sse.emitdata: too many connections");
     return sse_write(c[SSECTX_ID], sse_emitdata(ctx, (const char *)(intptr_t)data));
 }
 

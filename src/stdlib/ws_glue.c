@@ -88,12 +88,25 @@ static WsConn *ws_handle(int64_t h) {
     return NULL;
 }
 
+/* 127.588: a `void!E` failure raises a real {msg} box (E is a one-field
+ * record), so `$err:e` binds and `e.msg` says why.  The arm is still chosen
+ * on the status word (-1 = $err, 0 = $ok; 127.95), but the payload is read
+ * from the error slot, so every failure path must store the box.  Until
+ * 2026-12-23 these stored the payload-less flag 1 or nothing at all, and the
+ * compiler bound no payload for a `void!E` call, so `e.msg` died RT005. */
+static int64_t ws_void_raise(const char *op, const char *why) {
+    ws_slot(0, tk_err_msg("%s: %s", op, why && *why ? why : "send failed"));
+    return -1;
+}
+
 int64_t tk_ws_send_w(int64_t conn, int64_t msg) {
-    if (!msg) return -1;
+    if (!msg) return ws_void_raise("ws.send", "null message");
     WsConn *c = ws_handle(conn);
-    if (!c) return -1;
+    if (!c) return ws_void_raise("ws.send", "not an open connection");
     WsSendResult r = ws_send(c, (const char *)(intptr_t)msg);
-    return r.is_err ? -1 : 0;
+    if (r.is_err) return ws_void_raise("ws.send", r.err_msg);
+    tk_current_error = 0;
+    return 0;
 }
 
 /*
@@ -109,13 +122,15 @@ int64_t tk_ws_send_w(int64_t conn, int64_t msg) {
  */
 int64_t tk_ws_sendbytes_w(int64_t conn, int64_t data) {
     WsConn *c = ws_handle(conn);
-    if (!c) return -1;
+    if (!c) return ws_void_raise("ws.sendbytes", "not an open connection");
     uint8_t *buf = NULL;
     uint64_t n = tk_bytes_unpack(data, &buf);
-    if (!buf) return -1;
+    if (!buf) return ws_void_raise("ws.sendbytes", "out of memory");
     WsSendResult r = ws_sendbytes(c, buf, n);
     free(buf);
-    return r.is_err ? -1 : 0;
+    if (r.is_err) return ws_void_raise("ws.sendbytes", r.err_msg);
+    tk_current_error = 0;
+    return 0;
 }
 
 /*

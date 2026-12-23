@@ -838,6 +838,26 @@ Tests: `C1860`–`C1866`, `D605`–`D608` (`6055e9ca`, `c79119a7`, `e5678505`, `
 
 ### Fixed — standard library
 
+- **Every std function whose interface declares `T!E` now binds a real
+  payload in the `$err` arm** (127.588, the class behind 127.601). The audit
+  (C375 over every `.tki` export and its glue) found 23 more that took the
+  `$err` arm with nothing to bind, so any read of `e` -- `e.msg`, or a match
+  on its variant -- compiled clean and died `RT005: nil dereference`:
+  `analytics.describe`/`corr`/`anomalies`/`groupstats`/`pivot`/`timeseries`
+  (`$dferr`), `i18n.load` (`$i18nerr`), `llm.chat`/`chatstream`/`streamnext`/
+  `complete` and `llmtool.chatwithtools`/`submitresult`/`parsetoolcalls`
+  (`$llmerr`) stored a payload-less flag; `db.open` (`$dberr`) and
+  `vecstore.open`/`collection` (`$vecerr`) stored nothing (the bare-glue
+  list, now empty); and `sse.emit`/`emitdata`, `ws.send`/`sendbytes`,
+  `router.serve` and `dashboard.serve` (`void!E`) bound no payload at all,
+  because the compiler bound one only for a slot wrapper. Each now raises
+  the declared shape with a message naming the call and the reason
+  (`analytics.corr: no such column: zz`, `db.open: unable to open database
+  file: x.db`, `llm.complete: TCP connect failed`); `$llmerr.code` carries
+  the provider's HTTP status. Compiler half: std.llmtool's `llm.llmerr` is
+  now looked up without its module qualifier, and a `void!E` std call binds
+  its payload from the error slot. An `$err` arm that does not read `e` is
+  unchanged. Tests: C2588-C2592, C375 check 6.
 - **`yaml.dec`, `yaml.str`, `yaml.i64`, `yaml.f64`, `yaml.bool` and
   `yaml.arr` bind their `$yamlerr` variant in the `$err` arm** (127.601).
   They stored the payload-less error flag, so `$err:e` bound nil and a match

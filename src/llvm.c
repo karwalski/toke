@@ -1686,7 +1686,13 @@ static int is_stdlib_slot_wrapper(const char *name) {
 static const char *stdlib_err_payload_type(Ctx *c, const char *prv,
                                            char *buf, size_t bufsz)
 {
-    if (!is_stdlib_slot_wrapper(prv) && !is_file_errbox_wrapper(prv)) return NULL;
+    /* 127.588: a `void!E` wrapper binds too.  Its arm is decided on the
+     * status word (127.95), not the slot, but every failure path of its glue
+     * stores a box of E's layout (test/conform/C375 check 6 keeps that
+     * true), so the payload is there to read.  It bound nil until
+     * 2026-12-23: `mt sse.emitdata(c;d){$ok:_ ..;$err:e e.msg}` was RT005. */
+    if (!is_stdlib_slot_wrapper(prv) && !is_file_errbox_wrapper(prv) &&
+        !is_void_err_union_wrapper(prv)) return NULL;
     /* 127.238: by the entry the symbol implements, under either spelling
      * (tk_df_… / tk_dataframe_…), not by the cache's own wrapper name. */
     const TkiCacheEntry *te = tki_entry_for_symbol(prv);
@@ -1695,6 +1701,13 @@ static const char *stdlib_err_payload_type(Ctx *c, const char *prv,
     if (!bang) return NULL;
     bang++;
     if (*bang == '$') bang++;
+    /* 127.588: a payload type another module declares is spelled through
+     * the .tki's own import alias (std.llmtool: `toolcall!llm.llmerr`); the
+     * layout is registered under its bare name (register_tki_struct_types),
+     * so the qualifier is dropped -- with it, the lookup always missed and
+     * the $err arm bound nil whatever the glue stored. */
+    const char *dot = strrchr(bang, '.');
+    if (dot && dot[1]) bang = dot[1] == '$' ? dot + 2 : dot + 1;
     snprintf(buf, bufsz, "%s", bang);
     if (!strcmp(buf, "str")) return "str";
     const StructInfo *si = lookup_struct(c, buf);

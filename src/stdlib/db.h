@@ -20,6 +20,7 @@
  * Story: 1.3.3  Branch: feature/stdlib-db
  */
 
+#include <stddef.h>   /* 127.588: size_t (db_connect_why) */
 #include <stdint.h>
 
 /* ── basic aggregates ─────────────────────────────────────────────────────── */
@@ -85,6 +86,10 @@ typedef struct DbConn DbConn;
  * lowest-numbered one still open.  db_open/db_close are the handle-less
  * forms (db_open: 0 on success). */
 int64_t db_connect(const char *dsn);
+/* 127.588: db_connect, and on failure (-1) the reason in why[0..whysz), so
+ * db.open's $err can say why the open failed (sqlite's own message when
+ * sqlite3_open refused the file). */
+int64_t db_connect_why(const char *dsn, char *why, size_t whysz);
 int     db_open(const char *dsn);
 int     db_close_conn(int64_t conn_id);   /* 1 if a connection was closed */
 void    db_close(void);

@@ -65,11 +65,26 @@ int64_t tk_dashboard_addchart_w(int64_t dash, int64_t id, int64_t chart) {
     return (int64_t)(intptr_t)w;
 }
 
+/* 127.588: a `void!E` failure raises a real {msg} box (E is a one-field
+ * record), so `$err:e` binds and `e.msg` says why.  The arm is still chosen
+ * on the status word (-1 = $err, 0 = $ok; 127.95), but the payload is read
+ * from the error slot, so every failure path must store the box.  Until
+ * 2026-12-23 these stored the payload-less flag 1 or nothing at all, and the
+ * compiler bound no payload for a `void!E` call, so `e.msg` died RT005. */
+static int64_t dash_raise(const char *why) {
+    int64_t *box = (int64_t *)tk_err_box(1 * (int64_t)sizeof(int64_t));
+    box[0] = (int64_t)(intptr_t)tk_err_msg("dashboard.serve: %s", why && *why ? why : "failed");
+    tk_current_error = (int64_t)(intptr_t)box;
+    return -1;
+}
+
 int64_t tk_dashboard_serve_w(int64_t dash, int64_t port) {
-    if (!dash_in(dash)) return -1;
+    if (!dash_in(dash)) return dash_raise("not a dashboard made by dashboard.new");
     TkRouterErr err = dashboard_serve((TkDashboard *)(intptr_t)dash,
                                        (uint64_t)port);
-    return err.failed ? -1 : 0;
+    if (err.failed) return dash_raise(err.msg);
+    tk_current_error = 0;
+    return 0;
 }
 
 /* ── chart.addchart / chart.serve (136.33) ────────────────────────────

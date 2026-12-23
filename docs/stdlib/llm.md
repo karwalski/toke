@@ -61,6 +61,8 @@ Returned when a request fails, including network errors, authentication failures
 | msg | $str | Human-readable error description |
 | code | u64 | Provider HTTP or application error code |
 
+Every `!$llmerr` function of `std.llm` and `std.llmtool` binds the record in the `$err` arm (127.588). `msg` names the call and the reason (`llm.complete: TCP connect failed`, `llm.chat: not a client made by llm.client`); `code` is the provider's HTTP status when it rejected the request (`401`), and `0` for a failure with no status (a network error, a bad reply, a client `llm.client` did not make).
+
 ## Functions
 
 ### llm.client(baseurl: $str; apikey: $str; model: $str): $llmclient

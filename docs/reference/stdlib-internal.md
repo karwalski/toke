@@ -206,7 +206,7 @@ A `c-api` symbol is kept for C callers -- an embedder, a C unit test, the confor
 | `tk_clos_base` | `tk_runtime.c` | tk_runtime.c |
 | `tk_delegate_class` | `webview.c` | webview.c |
 | `tk_delete_handler_dispatch` | `tk_web_glue.c` | tk_web_glue.c |
-| `tk_err_msg` | `tk_runtime.c` | args_glue.c, csv_glue.c, file_glue.c, md_glue.c, net_glue.c, ocr_glue.c, os_glue.c, pdf_glue.c, str_glue.c, toml_glue.c, toon_glue.c, yaml_glue.c |
+| `tk_err_msg` | `tk_runtime.c` | analytics_glue.c, args_glue.c, csv_glue.c, dashboard_glue.c, db_glue.c, file_glue.c, i18n_glue.c, llm_glue.c, llm_tool_glue.c, md_glue.c, net_glue.c, ocr_glue.c, os_glue.c, pdf_glue.c, router_glue.c, sse_glue.c, str_glue.c, toml_glue.c, toon_glue.c, vecstore_glue.c, ws_glue.c, yaml_glue.c |
 | `tk_err_release` | `tk_runtime.c` | tk_runtime.c |
 | `tk_error_log_close` | `log.c` | log.c |
 | `tk_error_log_close_global` | `log.c` | log_glue.c |

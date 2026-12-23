@@ -78,6 +78,20 @@ static void i18n_require_locale_dir(const char *base, const char *loc) {
         TK_REQUIRE_PATH(TK_CAP_FS_READ, i18n_scope_dir(base, loc, b, sizeof b));
 }
 
+/* 127.588: a failure raises a {tag, msg} box of $i18nerr's sum layout -- the
+ * tag is I18nErrKind itself ($notfound 0, $parse 1; i18n.h) -- so `$err:e`
+ * binds the variant.  Until 2026-12-23 i18n.load stored the payload-less
+ * flag 1 (runtime-abi.md 7.2): the $err arm was taken with `e` nil, and
+ * `mt e {$notfound:m ..}` died RT005.  The message quotes the caller's path,
+ * so it is copied through tk_err_msg's per-thread ring (tk_runtime.c). */
+static int64_t i18n_raise(I18nErrKind kind, const char *msg) {
+    int64_t *box = (int64_t *)tk_err_box(2 * (int64_t)sizeof(int64_t));
+    box[0] = (int64_t)kind;
+    box[1] = (int64_t)(intptr_t)(msg && *msg ? msg : "i18n.load: failed");
+    tk_current_error = (int64_t)(intptr_t)box;
+    return 0;
+}
+
 /* 121.42: reads the files named by the program -- fs.read, like file.read. */
 int64_t tk_i18n_load_w(int64_t path, int64_t locale) {
     const char *p = (const char *)(intptr_t)path;
@@ -90,11 +104,14 @@ int64_t tk_i18n_load_w(int64_t path, int64_t locale) {
         TK_REQUIRE_PATH(TK_CAP_FS_READ, i18n_scope_dir(p, NULL, a, sizeof a));
         i18n_require_locale_dir(p, loc);
     }
-    if (!path) { tk_current_error = 1; return 0; }
+    if (!path) return i18n_raise(I18N_ERR_NOT_FOUND, "i18n.load: null path");
     I18nBundleResult r = i18n_load(p, loc ? loc : "en");
-    if (r.is_err) { tk_current_error = 1; return 0; }
+    if (r.is_err)
+        return i18n_raise(r.err.kind, r.err.kind == I18N_ERR_NOT_FOUND
+            ? tk_err_msg("i18n.load: no bundle found: %s", p)
+            : tk_err_msg("i18n.load: %s: %s", r.err.msg && *r.err.msg ? r.err.msg : "parse error", p));
     I18nBundle *b = (I18nBundle *)malloc(sizeof *b);
-    if (!b) { tk_current_error = 1; return 0; }
+    if (!b) { free((void *)r.ok.data); return i18n_raise(I18N_ERR_PARSE, "i18n.load: out of memory"); }
     *b = r.ok;
     tk_current_error = 0;
     return (int64_t)(intptr_t)b;
