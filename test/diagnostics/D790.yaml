@@ -1,0 +1,10 @@
+id: D790
+series: D
+description: "E4010: a match on a bool scrutinee with no arm for 'true'/'false' carries no fix -- 'add a match arm' was advice, not a repair, and errors.md gives E4010 none (127.586)"
+input: |
+  m=test;
+  f=g(c:bool):i64{<mt c {$yes:v 1}};
+  f=main():i64{<0};
+expected_exit_code: 1
+expected_error_codes: ["E4010", "E4010"]
+expected_fix_absent: true

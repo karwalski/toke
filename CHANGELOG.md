@@ -1154,6 +1154,10 @@ Tests: D730–D734, C2101 (a differential of each fix over every sign combinatio
 
 ### Changed — diagnostics
 
+- **E4010 on a match over a `bool` has no `fix` field** (127.586, AGENTS.md §6).
+  "add a match arm for 'true'" / "... 'false'" was advice, not a repair, and
+  errors.md gives E4010 none; 127.581 dropped the same prose fix from the sum
+  path. The diagnostics are otherwise unchanged. Test: D790.
 - **`{arena ...};` parses** (127.527). An arena block now takes one optional
   trailing `;`, as an `if` or `lp` block does; it was E2002 ("unexpected token in
   expression, got ';'"), so every documented example written with the `;` failed
