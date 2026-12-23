@@ -1,6 +1,6 @@
 id: D540
 series: D
-description: "127.436: array + scalar (`@(1;2)+3`) is E4031 with no fix -- the fix field carried prose, not a repair (AGENTS 6, errors.md E4031)"
+description: "127.436: array + scalar (`@(1;2)+3`) is E4031 with no fix -- the fix field carried prose, not a repair (AGENTS 6, errors.md E4031); got names the array (127.671)"
 input: |
   m=t;
   f=main():i64{
@@ -12,4 +12,4 @@ expected_error_codes: ["E4031"]
 expected_fix_absent: true
 expected_diag_field:
   field: got
-  value: "i64"
+  value: "@(i64)"

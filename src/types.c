@@ -2307,6 +2307,46 @@ static void emit_mm(Ctx *cx, const Node *n, const Type *exp,
                   "fix",(const char*)NULL);
 }
 
+/*
+ * operand_kind_mm (127.224 item 5, 127.671) -- E4031 for an operand of an
+ * arithmetic or bitwise operator that is of no numeric type: what the
+ * operator requires (`need`: "numeric" or "integer") and which side is not
+ * that.  emit_mm would format the two OPERAND types instead -- "expected
+ * '@(i64)', got 'i64'" for `a+1`, which blames the integer.  No `fix`.
+ *
+ * 127.474: "both sides are" only when they are the same type.
+ * `str.slice(t;0;1)+"z"` said both were 'str!$sliceerr' (and the mirror, both
+ * 'str'), so a repair of one side met an E4031 it was never told of.  Each
+ * side is named.
+ */
+static void operand_kind_mm(Ctx *cx, const Node *n, const Type *l,
+                            const Type *r, const char *need) {
+    if (!tc_can_emit(cx)) return;
+    char op[8]; int ol = n->tok_len < 7 ? n->tok_len : 7;
+    memcpy(op, cx->src + n->tok_start, (size_t)ol); op[ol] = '\0';
+    int ints = need[0] == 'i';
+    int lbad = ints ? !is_integer(l) : !is_numeric(l);
+    int rbad = ints ? !is_integer(r) : !is_numeric(r);
+    char ln[128], rn[128], msg[512], want[32];
+    snprintf(ln, sizeof ln, "%s", type_name(l));
+    snprintf(rn, sizeof rn, "%s", type_name(r));
+    if (lbad && rbad && types_equal(l, r))
+        snprintf(msg, sizeof msg, "'%s' requires %s operands: both sides are '%s'",
+                 op, need, ln);
+    else if (lbad && rbad)
+        snprintf(msg, sizeof msg,
+                 "'%s' requires %s operands: the left side is '%s' and the "
+                 "right side is '%s'", op, need, ln, rn);
+    else
+        snprintf(msg, sizeof msg, "'%s' requires %s operands: the %s side is '%s'%s",
+                 op, need, lbad ? "left" : "right", lbad ? ln : rn,
+                 n->op == TK_PLUS && (lbad ? l : r)->kind == TY_ARRAY
+                     ? " ('+' joins an array only to another array)" : "");
+    snprintf(want, sizeof want, "%s %s type", ints ? "an" : "a", need);
+    diag_emit(DIAG_ERROR, E4031, n->start, n->line, n->col, msg,
+              "expected", want, "got", lbad ? ln : rn, (const char *)NULL);
+}
+
 /* ── E4071: a function body's tail must return, not evaluate-and-discard ──
  *
  * Story 127.113.  `f=arith():i64{ 1+2+3 }` compiled clean and returned 0:
@@ -8489,18 +8529,6 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
             return mk_type(A,TY_BOOL);
         }
         if (l->kind==TY_UNKNOWN||r->kind==TY_UNKNOWN) return mk_type(A,TY_UNKNOWN);
-        /* Story 114.19c: array + non-array (e.g. `@(a)+(b)`, appending an unwrapped
-         * scalar) is a type error, not a runtime segfault. Both operands are concrete
-         * here (TY_UNKNOWN early-out above). Array concat needs BOTH sides arrays. */
-        if (node->op==TK_PLUS &&
-            ((l->kind==TY_ARRAY)!=(r->kind==TY_ARRAY))) {
-            /* 127.436: no `fix`.  It carried prose ("array concatenation
-             * requires both operands to be arrays -- wrap a scalar element
-             * as @(x)"), which is not a repair; wrapping is right only when
-             * the scalar is the intended element (AGENTS §6, errors.md). */
-            emit_mm(cx,node,l,r,NULL);
-            return mk_type(A,TY_UNKNOWN);
-        }
         int arith=(node->op==TK_PLUS||node->op==TK_MINUS||node->op==TK_STAR||node->op==TK_SLASH);
         int cmp  =(node->op==TK_LT  ||node->op==TK_GT  ||node->op==TK_EQ
                   ||node->op==TK_LE ||node->op==TK_GE ||node->op==TK_NE);
@@ -8508,6 +8536,13 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
         int bitwise=(node->op==TK_AMP||node->op==TK_PIPE||node->op==TK_CARET
                    ||node->op==TK_SHL||node->op==TK_SHR);
         int modulo=(node->op==TK_PERCENT);
+        /* 127.671: `%` on an operand of no numeric type, and a bitwise
+         * operator on one that is no integer (`a%2` on an array, `"x"&1`) said "expected '@(i64)', got
+         * 'i64'", naming the good side as the wrong one. */
+        if (bitwise?(!is_integer(l)||!is_integer(r)):(modulo&&(!is_numeric(l)||!is_numeric(r)))) {
+            operand_kind_mm(cx,node,l,r,modulo?"numeric":"integer");
+            return mk_type(A,TY_UNKNOWN);
+        }
         if (logic) {
             if (l->kind!=TY_BOOL) {
                 /* 127.436: no `fix` -- the prose restated the error. */
@@ -8538,7 +8573,7 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
                 if (int_operand_widens(l,r)) return r;
                 if (int_operand_widens(r,l)) return l;
             }
-            if (!is_integer(l)||!is_integer(r)||!types_equal(l,r)) {
+            if (!types_equal(l,r)) {      /* both integers here (127.671) */
                 /* 127.436: no `fix` -- the prose restated the error. */
                 emit_mm(cx,node,l,r,NULL);
                 return mk_type(A,TY_UNKNOWN);
@@ -8675,36 +8710,12 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
              * `fix`: whether the author meant a count, a logical operator or
              * a numeric field is not decidable here. */
             if (arith && (!is_numeric(l) || !is_numeric(r))) {
-                Type *bad = !is_numeric(l) ? l : r;
-                const char *opn = node->op==TK_PLUS ? "+" : node->op==TK_MINUS ? "-"
-                                : node->op==TK_STAR ? "*" : "/";
-                if (tc_can_emit(cx)) {
-                    char msg[256];
-                    /* 127.474: "both sides are" only when they are the
-                     * same type.  `str.slice(t;0;1)+"z"` said both were
-                     * 'str!$sliceerr' (and the mirror, both 'str'), so a
-                     * repair of one side met an E4031 it was never told
-                     * of.  Each side is named. */
-                    if (!is_numeric(l) && !is_numeric(r) && types_equal(l, r))
-                        snprintf(msg, sizeof msg,
-                                 "'%s' requires numeric operands: both sides are "
-                                 "'%s'", opn, type_name(bad));
-                    else if (!is_numeric(l) && !is_numeric(r)) {
-                        char ln[128];
-                        snprintf(ln, sizeof ln, "%s", type_name(l));
-                        snprintf(msg, sizeof msg,
-                                 "'%s' requires numeric operands: the left side is "
-                                 "'%s' and the right side is '%s'", opn, ln,
-                                 type_name(r));
-                    } else
-                        snprintf(msg, sizeof msg,
-                                 "'%s' requires numeric operands: the %s side is "
-                                 "'%s'", opn, !is_numeric(l) ? "left" : "right",
-                                 type_name(bad));
-                    diag_emit(DIAG_ERROR, E4031, node->start, node->line, node->col,
-                              msg, "expected", "a numeric type",
-                              "got", type_name(bad), (const char *)NULL);
-                }
+                /* Story 114.19c: `@(1)+x`, an array beside a scalar, lands
+                 * here too (array + array is concatenation, above).  It went
+                 * through emit_mm as "expected '@(i64)', got 'i64'" (127.671).
+                 * No `fix` (127.436): `@(x)` is right only when the scalar is
+                 * the intended element. */
+                operand_kind_mm(cx,node,l,r,"numeric");
                 return mk_type(A,TY_UNKNOWN);
             }
             if ((arith&&(!is_numeric(l)||!types_equal(l,r)))||(cmp&&!types_equal(l,r))) {

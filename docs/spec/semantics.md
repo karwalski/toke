@@ -225,7 +225,8 @@ For a binary expression `lhs op rhs`:
   - element types that differ, e.g. `@(1;2) + @("x")` (`expected '@(i64)'`,
     `got '@(str)'`);
   - exactly one operand an array, e.g. `@(1;2) + 3` or `3 + @(1;2)` (wrap a
-    single element as `@(x)`);
+    single element as `@(x)`); the message names the array side (`'+'
+    requires numeric operands: the left side is '@(i64)'`; 127.671);
   - `-`, `*` or `/` on arrays, and `+` on maps (`'+' requires numeric
     operands`). Maps have no concatenation operator.
 - There is no compound assignment: `a += @(x)` is a parse error
