@@ -297,6 +297,23 @@ const char *tkc_format_source(const char *source)
         if (r.arena) arena_free(r.arena);
         return json;
     }
+    /* 131.157: as the CLI, never hand back a different program (E9037) */
+    int changed = tkc_fmt_changed_at(source, (int)strlen(source), formatted,
+                                     (int)strlen(formatted), PROFILE_DEFAULT);
+    if (changed >= 0) {
+        int line = 1, col = 1;
+        for (int k = 0; k < changed && source[k]; k++) {
+            if (source[k] == '\n') { line++; col = 1; } else col++;
+        }
+        diag_emit(DIAG_ERROR, E9037, changed, line, col,
+                  "--fmt declined: the formatted text would not be the same tokens "
+                  "as the source, so it would be another program; nothing formatted",
+                  (void *)0);
+        free(formatted);
+        char *json = build_diagnostics_json(0, "format");
+        if (r.arena) arena_free(r.arena);
+        return json;
+    }
 
     /* Build JSON result with the formatted source embedded. */
     int fmtlen = (int)strlen(formatted);

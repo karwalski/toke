@@ -304,7 +304,7 @@
 /* 127.197: `--migrate` declined (E9026). The source was echoed to stdout
  * unchanged, so nothing failed and nothing was migrated; a migration driver
  * tells this apart from a failed run (1) by the code alone. */
-#define TKC_EXIT_DECLINED 4   /* --migrate declined, source echoed unchanged */
+#define TKC_EXIT_DECLINED 4   /* --migrate / --fmt (131.157) declined, source echoed unchanged */
 
 /* ── Diagnostic Error Codes ───────────────────────────────────────────── */
 
@@ -322,6 +322,14 @@
  * comments cannot be kept (127.161).
  */
 #define E9026 9026  /* --migrate declined; source echoed unchanged */
+
+/*
+ * E9037 — `--fmt` declined (131.157).  The formatted text would lex to other
+ * tokens than the source, i.e. be a different program: a formatter defect.
+ * The driver echoes the source byte for byte, emits this record at the first
+ * differing token and exits TKC_EXIT_DECLINED (4).  No `fix`.
+ */
+#define E9037 9037  /* --fmt declined; formatted text would change the tokens */
 
 /* ── Runtime Limits Struct ─────────────────────────────────────────── */
 

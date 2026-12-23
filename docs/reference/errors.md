@@ -1922,6 +1922,28 @@ f=w():i64{<1};
 f=main():i64{sc{let h=sc w();};<0};
 ```
 
+### E9037
+
+**`--fmt` declined; source echoed unchanged**
+
+| Field    | Value |
+|----------|-------|
+| Severity | error |
+| Stage    | codegen |
+
+`tkc --fmt` changes a program's layout, never its tokens, so `tkc --min` of
+the formatted text equals `tkc --min` of the source (story 131.157). It
+checks this on every run: when the formatted text would lex to other tokens
+than the source -- that is, be a different program -- it writes the source
+to stdout byte for byte, emits this record at the first token that would
+differ, and exits **4** (`TKC_EXIT_DECLINED`), as `--migrate` declines with
+E9026. The playground's `tkc_format_source` returns the same record and no
+text. A decline on default-syntax source is a formatter defect; please report
+it with the source. Under `--legacy` --fmt declines on every program that
+uses legacy spellings: the formatter writes the default syntax, and that
+conversion is `--migrate`'s job. No `fix`: there is nothing to repair in the
+program.
+
 ## Package Resolution (E9011--E9014, E9025, E9028--E9035, W9010, W9011)
 
 Emitted by `tkc pkg` (story 76.1.3b) and by a build whose source has a

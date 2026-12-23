@@ -156,7 +156,8 @@ expect "parse error: stage"   "$(field stage "${r}")"   "parse"
 
 r="$(json format 'm=main;f=main():i64{let x=1;<x};')"
 expect "format: success"   "$(field success "${r}")"   "true"
-expect "format: formatted" "$(field formatted "${r}")" 'm=main;\nf=main():i64 {\n  let x=1;\n  <x\n}\n'
+# 131.157: the source's final `;` is kept (--fmt changes layout, not tokens)
+expect "format: formatted" "$(field formatted "${r}")" 'm=main;\nf=main():i64 {\n  let x=1;\n  <x\n};\n'
 
 # 135.3j (7): the diagnostics themselves.
 want_v="tkc $(tr -d '[:space:]' < VERSION)-wasm"

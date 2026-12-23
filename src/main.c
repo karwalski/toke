@@ -320,7 +320,9 @@ static const char *const HELP_SECTIONS[] = {
     "  -I <dir>            Add .tki interface search directory (repeatable)\n"
     "  -g / --debug        Emit DWARF debug metadata for lldb/gdb\n"
     "  -O0/-O1/-O2/-O3    Optimization level (default: -O2)\n"
-    "  --fmt               Format source to canonical form and print to stdout\n"
+    "  --fmt               Format source to canonical form and print to stdout;\n"
+    "                      layout only. Declines (echoes input, E9037, exit 4)\n"
+    "                      if the result would not be the source's tokens\n"
     "  --min               Emit the single-line canonical (minified) form and exit\n"
     "  --pretty            Pretty-print with whitespace for human readability\n"
     "  --expand            Expand abbreviated identifiers as inline comments\n"
@@ -1539,6 +1541,29 @@ have_ast:
     if (fmt_only) {
         char *formatted = tkc_format(ast, sbuf);
         if (!formatted) { rc = EINTERNAL; goto done; }
+        /* 131.157: --fmt changes layout, never tokens.  Should the formatter
+         * ever produce a different program, decline with E9037 and echo the
+         * source rather than print it (no silent wrong answer). */
+        int changed = tkc_fmt_changed_at(sbuf, (int)slen, formatted,
+                                         (int)strlen(formatted), profile);
+        if (changed >= 0) {
+            free(formatted);
+            fwrite(sbuf, 1, (size_t)slen, stdout);
+            fflush(stdout);
+            int line = 1;
+            for (int k = 0; k < changed && k < (int)slen; k++)
+                if (sbuf[k] == '\n') line++;
+            int col = 1;
+            for (int k = changed - 1; k >= 0 && k < (int)slen && sbuf[k] != '\n'; k--) col++;
+            diag_set_source(sbuf, (size_t)slen);
+            diag_emit(DIAG_ERROR, E9037, changed, line, col,
+                      "--fmt declined: the formatted text would not be the same tokens "
+                      "as the source, so it would be another program; source echoed unchanged",
+                      "got", "a token that differs from the source's here",
+                      "expected", "the same tokens in a new layout", (void *)0);
+            rc = EDECLINED;
+            goto done;
+        }
         fputs(formatted, stdout);
         if (sourcemap) {
             FmtOptions sm_opts = { 1, 0 };
