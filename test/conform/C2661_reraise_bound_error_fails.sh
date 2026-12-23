@@ -11,6 +11,9 @@
 #            `!`): the arm binds nil, `<e` stored that 0 in the error slot, and
 #            0 is success.  The re-raise now keeps the payload-less flag.
 #
+# `$err:e <e` of a scalar or str error type (ret.tk) had the same defect as
+# 127.700: the payload carries no struct tag, so it was returned as the ok value.
+#
 # Where the ok type and the error type are the same scalar or str
 # (`$str!$str`, `i64!i64`), a bound name is an ok value, in a returned match as
 # through a `let`: its type does not say which side it is, and only `$err(x)`
@@ -18,7 +21,8 @@
 # errors; same.tk holds that they are ok.
 #
 # Negative control: the parent (a48914e2) fails the cases marked [neg], and
-# 94f32b85 fails the cases marked [same].
+# 94f32b85 fails the cases marked [same].  ret.tk segfaults at its last line on
+# both, which loses all of its output.
 #
 # Stories: 127.700, 127.701
 set -uo pipefail
@@ -136,6 +140,59 @@ err x3
 [same]ok 73
 [neg]err b3
 EOF2
+cat > ret.tk <<'EOF2'
+m=ret;
+i=io:std.io;
+f=bs(n:i64):i64!$str{ if(n>0){<$err("x\(n)")}; <n };
+f=bi(n:i64):i32!i64{ if(n>0){<$err(n)}; <1 as i32 };
+f=ba(n:i64):@(i64)!i64{ if(n>0){<$err(n-4)}; <@(1;2) };
+f=bb(n:i64):i64!bool{ if(n>0){<$err(true)}; <n };
+f=bd(n:i64):$str!f64{ if(n>0){<$err(1.5)}; <"s" };
+f=a(n:i64):i64!$str{ let v=mt bs(n){$ok:v v;$err:e <e};<v };
+f=al(n:i64):i64!$str{ let r=bs(n); let e="shadow"; let v=mt r{$ok:v v;$err:e <e};<v+e.len };
+f=az(n:i64):i64!$str{ let w=mt bs(n){$ok:v "none";$err:e e}; let u=bs(n); if(n>90){<$err(w)}; let v=mt bs(n){$ok:v v;$err:z <z};<v };
+f=b(n:i64):i32!i64{ let v=mt bi(n){$ok:v v;$err:e <e};<v };
+f=c(n:i64):@(i64)!i64{ let v=mt ba(n){$ok:v v;$err:e <e};<v };
+f=d(n:i64):i64!bool{ let v=mt bb(n){$ok:v v;$err:e <e};<v };
+f=g(n:i64):$str!f64{ let v=mt bd(n){$ok:v v;$err:e <e};<v };
+f=ms(m:@($str:i64);k:$str):i64!$str{ let v=m.get(k)!$str; <v };
+f=mr(m:@($str:i64);k:$str):i64!$str{ let v=mt ms(m;k){$ok:v v;$err:e <e}; <v };
+f=main():i64{
+ io.println(mt a(3){$ok:v "ok \(v)";$err:e "err \(e)"});
+ io.println(mt a(0){$ok:v "ok \(v)";$err:e "err \(e)"});
+ io.println(mt al(3){$ok:v "ok \(v)";$err:e "err \(e)"});
+ io.println(mt al(0){$ok:v "ok \(v)";$err:e "err \(e)"});
+ io.println(mt az(3){$ok:v "ok \(v)";$err:e "err \(e)"});
+ io.println(mt b(3){$ok:v "ok \(v)";$err:e "err \(e)"});
+ io.println(mt b(0){$ok:v "ok \(v)";$err:e "err \(e)"});
+ io.println(mt d(3){$ok:v "ok \(v)";$err:e "err \(e)"});
+ io.println(mt g(3){$ok:v "ok \(v)";$err:e "err \(e)"});
+ io.println(mt g(0){$ok:v "ok \(v)";$err:e "err \(e)"});
+ let m=@("a":0);
+ io.println(mt mr(m;"zz"){$ok:v "ok \(v)";$err:e "miss"});
+ io.println(mt mr(m;"a"){$ok:v "ok \(v)";$err:e "miss"});
+ io.println(mt c(4){$ok:v "ok \(v.len)";$err:e "err \(e)"});
+ io.println(mt c(5){$ok:v "ok \(v.len)";$err:e "err \(e)"});
+ io.println(mt c(0){$ok:v "ok \(v.len)";$err:e "err \(e)"});
+ <0};
+EOF2
+cat > want_ret.txt <<'EOF2'
+[neg]err x3
+ok 0
+[neg]err x3
+ok 6
+[neg]err x3
+[neg]err 3
+ok 1
+[neg]err true
+[neg]err 1.5
+ok s
+[neg]miss
+ok 0
+[neg]err 0
+[neg]err 1
+ok 2
+EOF2
 check() {   # check <program> <want file> <flags>
     local n=0 want neg rc
     rm -f bin
@@ -153,6 +210,7 @@ check() {   # check <program> <want file> <flags>
 for opt in "" -O2; do
     check p want.txt "${opt}"
     check same want_same.txt "${opt}"
+    check ret want_ret.txt "${opt}"
 done
 echo "C2661: ${PASS} passed, ${FAIL} failed"
 [ "${FAIL}" -eq 0 ]

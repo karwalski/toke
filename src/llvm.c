@@ -116,8 +116,10 @@ typedef struct { char alias[ALIAS_BUF]; char module[ALIAS_BUF]; int is_std; } Im
  * LocalType — Records the LLVM type associated with a local variable name.
  *   Needed so that load/store instructions use the correct type (i64, i1,
  *   double, ptr) rather than assuming i64 for everything.
+ *   errpay: 127.701 -- an `$err` arm's binding of the enclosing function's own
+ *   scalar or str error type, so `<e` is a failure (bound_scalar_err).
  */
-typedef struct { char name[NAME_BUF]; const char *ty; } LocalType;
+typedef struct { char name[NAME_BUF]; const char *ty; int errpay; } LocalType;
 
 /*
  * GlobalVar — 114.44: a module-level mutable global declared with a top-level
@@ -3245,6 +3247,7 @@ static int la_same_ident(Ctx *c, const Node *a, const Node *b) {
  * The type of a value then does not say whether it is a result or a failure:
  * it is a result, and only `$err(x)` fails, as for `<x`. */
 static const char *scalar_err_type(const char *t);
+static void mark_scalar_err(Ctx *c, const char *lname);
 static int fn_err_is_ok(Ctx *c, const Node *rs) {
     const Node *ok = rs->children[0], *er = rs->children[1];
     if (!ok || !er || ok->kind != er->kind || !la_same_ident(c, ok, er)) return 0;
@@ -9555,6 +9558,9 @@ static int emit_expr(Ctx *c, const Node *n)
                 if (ok_abi_bool) bind_ty = "i1";
                 snprintf(arm_bn, sizeof arm_bn, "%s", vname);   /* 127.246 (4) */
                 set_local_type(c, vname, bind_ty);
+                if (!is_ok && eu_err_type && (err_is_str || sc_ty) &&
+                    !c->cur_fn_err_is_ok && !strcmp(eu_err_type, c->cur_fn_err))
+                    mark_scalar_err(c, vname);   /* 127.701 */
                 /* 127.71: the $ok arm binds the scrutinee's value, so it earns
                  * the scrutinee's tag ("$str", "@str", a struct name).  It was
                  * never entered in the registry at all, so `v.len` on a str
@@ -10654,7 +10660,7 @@ static const char *make_unique_name(Ctx *c, const char *toke_name) {
 static void set_local_type(Ctx *c, const char *name, const char *ty) {
     /* Update existing entry if present */
     for (int i = 0; i < c->local_count; i++) {
-        if (!strcmp(c->locals[i].name, name)) { c->locals[i].ty = ty; return; }
+        if (!strcmp(c->locals[i].name, name)) { c->locals[i].ty = ty; c->locals[i].errpay = 0; return; }
     }
     if (c->local_count >= c->local_cap) {
         /* 127.252 (1): count each overflowing name once; reported, located,
@@ -10669,7 +10675,22 @@ static void set_local_type(Ctx *c, const char *name, const char *ty) {
     }
     LocalType *lt = &c->locals[c->local_count++];
     strncpy(lt->name, name, 127); lt->name[127] = '\0';
-    lt->ty = ty;
+    lt->ty = ty; lt->errpay = 0;
+}
+/* 127.701: does identifier `n` name an `$err` arm's binding of this function's
+ * scalar or str error type?  Such a value carries no struct tag, so `<e` was
+ * lowered as an ok return of the payload. */
+static int bound_scalar_err(Ctx *c, const Node *n) {
+    if (!n || n->kind != NODE_IDENT) return 0;
+    char nb[NAME_BUF]; tok_cp(c->src, n, nb, sizeof nb);
+    const char *ln = get_llvm_name(c, nb);
+    for (int i = 0; i < c->local_count; i++)
+        if (!strcmp(c->locals[i].name, ln)) return c->locals[i].errpay;
+    return 0;
+}
+static void mark_scalar_err(Ctx *c, const char *lname) {
+    for (int i = 0; i < c->local_count; i++)
+        if (!strcmp(c->locals[i].name, lname)) c->locals[i].errpay = 1;
 }
 /*
  * locals_cap_flush — 127.252 (1): report the max_locals caps once per function.
@@ -12978,6 +12999,8 @@ static void emit_stmt_ir(Ctx *c, const Node *n)
                         if (!lookup_fn(c, mb)) { rex = rex->children[1]; err_wrap = 1; }
                     }
                 }
+                /* 127.701: `$err:e <e` of a scalar or str error is `<$err(e)`. */
+                if (bound_scalar_err(c, rex)) err_wrap = 1;
                 /* 127.245: `<mt f() {$ok:v v+100; $err:e $e{..}}` — a match
                  * whose arms yield the ok value on one path and the ERROR
                  * value on another.  The whole match was judged by its struct
