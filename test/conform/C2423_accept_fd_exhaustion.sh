@@ -40,7 +40,14 @@
 #      404 from the real handler, router: 200 "hi") or, for tls, accepted,
 #      and one accept_resumed line whose refused= equals the 503s received;
 #   d. the child's CPU time over the whole run, from the kernel's rusage at
-#      wait4(), is under 2 s (a spin burns the guard's whole wait).
+#      wait4(), is under 2 s (a spin burns the guard's whole wait);
+#   e. (127.693) neither probe process outlives the one that started it: with
+#      the probe SIGKILLed its server exits, and with the test shell gone both
+#      do, even while the server has not been found (the state that leaked:
+#      three servers, two on all interfaces, were still listening 12 hours
+#      after a run was killed).  A watcher thread in each process polls for
+#      its starter, needing no descriptor; an alarm() bounds it anyway.
+#      Section e uses the probe's "hold" argument, which never finds the port.
 #
 # Negative control: C2423_STDLIB=<a src/stdlib tree, with its stdlib/ .tki
 # tree at ../../stdlib> and TK_CONFORM_RUN_SECS=10.  At fddf326b
@@ -49,7 +56,9 @@
 # c); on every platform tls fails a-c, as tls_listen has returned and its
 # port refuses connections.
 #
-# Story: 127.597
+# For e: remove the two `watch_starter` calls: 3 failures, "still running".
+#
+# Story: 127.597, 127.693
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
@@ -62,7 +71,11 @@ pass() { echo "  PASS: $1"; PASS=$((PASS + 1)); }
 fail() { echo "  FAIL: $1"; FAIL=$((FAIL + 1)); }
 if [ ! -x "${TKC}" ]; then echo "FAIL: tkc binary not found at ${TKC} (run 'make' first)"; exit 1; fi
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/tkc_c2423_XXXXXX")"
+# The probes run in the background and are waited for, so a signal's trap runs
+# at once instead of after the probe; they see this shell go and exit by
+# themselves (127.693), whichever way it went.
 trap 'rm -rf "${WORK}"' EXIT
+trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM
 cd "${WORK}" || exit 1
 echo "C2423: accept() under descriptor exhaustion refuses, reports, resumes (127.597)"
 echo "------------------------------------------------------------"
@@ -93,6 +106,25 @@ cat > probe.c <<'EOF'
 static int g_ctl = -1, g_rep = -1;
 static int g_guard_ms = 120000;
 
+/* 127.693: exit when the process that started this one is gone.  The server
+ * is stopped by its parent's SIGKILL, which never comes if the parent is
+ * killed first, so each process watches its starter itself: the server its
+ * parent (a changed getppid()), the parent the test shell, by pid, since a
+ * subshell stands between them.  No descriptor: the server has none to spare. */
+static pid_t g_starter; static int g_by_ppid; static pid_t g_server;
+static void *watcher(void *arg) {
+    (void)arg;
+    while (g_by_ppid ? getppid() == g_starter
+                     : (kill(g_starter, 0) == 0 || errno != ESRCH)) poll(NULL, 0, 100);
+    if (g_server > 0) kill(g_server, SIGKILL);
+    _exit(97);
+}
+static void watch_starter(pid_t starter, int by_ppid) {
+    pthread_t th;
+    g_starter = starter; g_by_ppid = by_ppid;
+    if (starter > 0 && pthread_create(&th, NULL, watcher, NULL) != 0) _exit(96);
+}
+
 /* ── child ──────────────────────────────────────────────────────────── */
 /* Is fd a bound, unconnected TCP socket (a listener, or about to be)?
  * SO_ACCEPTCONN would say "listening" outright, but Darwin does not have it. */
@@ -120,9 +152,11 @@ static int listening_idle(int port) {
     close(s);
     return 1;
 }
+static int g_hold;                          /* section e: never find the port */
 static void *helper(void *arg) {
     (void)arg;
     int port = 0;
+    while (g_hold) poll(NULL, 0, 10);
     while (!port) {                         /* the listener appearing is the event */
         for (int fd = 3; fd < LIMIT && !port; fd++) {
             int p = candidate(fd);
@@ -225,21 +259,28 @@ static int count(const char *hay, const char *needle) {
 
 int main(int argc, char **argv) {
     if (argc < 2) return 2;
-    const char *mode = argv[1];
+    const char *mode = argv[1];             /* MODE [GUARD-SECS [SHELL-PID [hold]]] */
     if (argc > 2) g_guard_ms = atoi(argv[2]) * 1000;
+    g_hold = argc > 4;
     int is_tls = !strcmp(mode, "tls");
     signal(SIGPIPE, SIG_IGN);
     int ctl[2], rep[2], ep[2];
     if (pipe(ctl) || pipe(rep) || pipe(ep)) return 3;
+    pid_t self = getpid();
     pid_t pid = fork();
     if (pid == 0) {
+        watch_starter(self, 1);
+        alarm((unsigned)(g_guard_ms / 1000 * 20));   /* fork() clears run_test.sh's */
         close(ctl[1]); close(rep[0]); close(ep[0]);
         dup2(ep[1], 2); close(ep[1]);
         g_ctl = ctl[0]; g_rep = rep[1];
         child(mode);
     }
+    g_server = pid;
+    if (argc > 3) watch_starter((pid_t)atoi(argv[3]), 0);
     close(ctl[0]); close(rep[1]); close(ep[1]);
     g_ctl = ctl[1]; g_rep = rep[0]; g_errfd = ep[0];
+    if (g_hold) { printf("%d %d\n", (int)self, (int)pid); fflush(stdout); }
 
     char line[32] = {0}; size_t ln = 0; int port = 0;
     while (ln < sizeof line - 1) {
@@ -339,8 +380,9 @@ if ! tk_build "${CC}" "${PCF[@]}" -o probe probe.c "${PLS[@]}" ${LF[@]+"${LF[@]}
     echo "C2423: ${PASS} passed, ${FAIL} failed"; exit 1
 fi
 
+GUARD="$(( TK_RUN_SECS / 5 > 5 ? TK_RUN_SECS / 5 : 5 ))"
 for m in http router tls; do
-    tk_run ./probe "${m}" "$(( TK_RUN_SECS / 5 > 5 ? TK_RUN_SECS / 5 : 5 ))" > "out_${m}.txt" 2> "err_${m}.txt"; rc=$?
+    tk_run ./probe "${m}" "${GUARD}" "$$" > "out_${m}.txt" 2> "err_${m}.txt" & wait "$!"; rc=$?
     out="$(cat "out_${m}.txt")"
     show() { sed 's/^/      | /' "out_${m}.txt"; grep DIAGNOSTIC "err_${m}.txt" | sed 's/^/      ! /' | head -6; }
     if [ "${rc}" -ne 0 ]; then fail "${m}: probe rc $(tk_rc "${rc}")"; show; continue; fi
@@ -366,6 +408,33 @@ for m in http router tls; do
         && pass "${m} d: no spin (child CPU under 2 s)" \
         || { fail "${m} d: cpu"; show; }
 done
+
+# e. (127.693) kill the starter; the servers and probes must go by themselves.
+# held NAME SHELL-PID: start a probe that never finds its port; sets HP HS to
+# the probe's and its server's pid.
+held() {
+    # its own guard outlasts gone's wait, so only the watcher can end it in time
+    ./probe http "$(( TK_RUN_SECS * 2 ))" "$2" hold > "$1" 2>/dev/null &
+    disown "$!"                                    # no "Killed" job report
+    tk_wait_until "$!" tk_nonempty "$1" || return 1
+    read -r HP HS < "$1"
+}
+# gone NAME PID: PID exits; if it does not, say so and stop it (it is ours).
+gone() {
+    if tk_wait_exit "$2"; then pass "$1"
+    else fail "$1: pid $2 still running"; kill -9 "$2" 2>/dev/null; fi
+}
+if held e1 "$$"; then
+    kill -9 "${HP}"
+    gone "e: the probe SIGKILLed: its server exits" "${HS}"
+else fail "e: probe did not start"; fi
+sleep 1000 & shell=$!                              # stands for the test shell
+disown "${shell}"
+if held e2 "${shell}"; then
+    kill -9 "${shell}"
+    gone "e: the test shell gone: the probe exits" "${HP}"
+    gone "e: the test shell gone: its server exits" "${HS}"
+else fail "e: probe did not start"; kill -9 "${shell}" 2>/dev/null; fi
 
 echo "------------------------------------------------------------"
 echo "C2423: ${PASS} passed, ${FAIL} failed"
