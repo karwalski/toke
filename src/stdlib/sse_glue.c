@@ -105,6 +105,12 @@ static int64_t sse_write(int64_t id, const char *block) {
     return 0;
 }
 
+/* An optional $str field of $sseevent: NULL ("omitted" to sse_emit) for "". */
+static const char *sse_opt_str(int64_t v) {
+    const char *s = (const char *)(intptr_t)v;
+    return (s && tk_strlen(s) > 0) ? s : NULL;
+}
+
 int64_t tk_sse_emit_w(int64_t ctx_h, int64_t ev_h) {
     if (!ctx_h || !ev_h) return sse_raise("sse.emit: null context or event");
     int64_t *c = (int64_t *)(intptr_t)ctx_h;
@@ -114,8 +120,12 @@ int64_t tk_sse_emit_w(int64_t ctx_h, int64_t ev_h) {
     if (!ctx) return sse_raise("sse.emit: too many connections");
 
     TkSseEvent ev;
-    ev.id    = (const char *)(intptr_t)e[SSEEV_ID];
-    ev.event = (const char *)(intptr_t)e[SSEEV_EVENT];
+    /* 127.666: toke has no null $str, so "" is how a program says "no id" or
+     * "no event name", as `retry:0` says "no retry".  Passed through, an empty
+     * `id:` line resets the client's last event ID (WHATWG event stream), and
+     * it reconnects without its resume position. */
+    ev.id    = sse_opt_str(e[SSEEV_ID]);
+    ev.event = sse_opt_str(e[SSEEV_EVENT]);
     ev.data  = (const char *)(intptr_t)e[SSEEV_DATA];
     /* retry is u64 in toke and "omit" is -1 in C; 0 means "not set" here,
      * which is how the documented `retry:0` example reads. */

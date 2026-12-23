@@ -22,10 +22,16 @@ The `std.sse` module provides Server-Sent Events (SSE) support. Emit structured 
 
 | Field | Type | Meaning |
 |-------|------|---------|
-| id | $str | Event ID for client-side tracking |
-| event | $str | Event type name |
+| id | $str | Event ID for client-side tracking; `""` means not set |
+| event | $str | Event type name; `""` means not set |
 | data | $str | Event payload |
-| retry | u64 | Reconnection interval in milliseconds |
+| retry | u64 | Reconnection interval in milliseconds; `0` means not set |
+
+A field that is not set writes no line (127.666; until then `id:""` and
+`event:""` wrote empty `id: ` and `event: ` lines). For `id` this matters: a
+client that receives an empty `id` line forgets its last event ID, and sends no
+`Last-Event-ID` when it reconnects. `data` is always written: `data:""` is one
+empty `data: ` line, which is an event with an empty payload.
 
 ### $sseerr
 
