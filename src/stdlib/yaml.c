@@ -948,7 +948,7 @@ static void ys_string(YSink *o, const char **pp, int key) {
             snprintf(u, sizeof u, "\\u%04x", (unsigned)(cp & 0xFFFFu));
             esc = u;
         }
-        if (esc) { ys_put(o, esc, strlen(esc)); continue; }
+        if (esc) { ys_put(o, esc, tk_strlen(esc)); continue; }
         if (*at != '\\') { ys_put(o, at, (size_t)(p - at)); continue; }
         /* an escape whose character stands for itself in YAML */
         char enc[8];
