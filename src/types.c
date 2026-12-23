@@ -7315,6 +7315,21 @@ static Type *recv_method_result_type(Ctx *cx, const Node *call) {
     if ((strcmp(member, "append") == 0 || strcmp(member, "push") == 0)
         && rt->kind == TY_ARRAY && call->child_count == 2)
         return (Type *)rt;
+    /* 127.650: so are `a.set(i;v)` and `a.pop()` on an ESTABLISHED array,
+     * and `m.set(k;v)` on an ESTABLISHED map.  tk_array_set_w returns a new
+     * array with element i replaced (check_array_store_elem has refused a v
+     * that is not a T), tk_array_pop_w a new array without the last element
+     * -- the array, not the element -- and tk_map_set_w the map handle
+     * itself.  Unmodelled, `{arena g=g.set(0;2)}` and `{arena g=g.pop()}` on
+     * a module-level array were not E5001 while `{arena g=@(3)}` was.  Only
+     * the receiver forms with their own arity are typed, and, as for
+     * .append, here rather than in recv_result_on, so the `mut`
+     * self-reassignment `x=x.set(..)` stays untyped (127.371). */
+    if (strcmp(member, "set") == 0 && call->child_count == 3
+        && (rt->kind == TY_ARRAY || rt->kind == TY_MAP))
+        return (Type *)rt;
+    if (strcmp(member, "pop") == 0 && rt->kind == TY_ARRAY && call->child_count == 1)
+        return (Type *)rt;
     return recv_result_on(cx, rt, member);
 }
 

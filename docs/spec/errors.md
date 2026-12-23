@@ -1168,7 +1168,7 @@ expects `*u8`).
 | **Severity** | error |
 | **Message** | `value escapes arena scope: a <type> assigned inside an {arena} block to module-level '<name>' outlives the block` |
 | **Fix field** | absent |
-| **Conformance test** | D770, D771, C2250 (D772, D773: shapes that must not report it) |
+| **Conformance test** | D770, D771, C2250, D800, D801, D802 (D772, D773, D803: shapes that must not report it) |
 
 **Notes:** A value that escapes an `{arena ...}` block (`memory-model.md`
 §2.4). The checker's rule: inside the block, at any depth, a value of a heap
@@ -1178,7 +1178,9 @@ value's type. Not E5001: a scalar assigned to a module-level `mut`, a store to
 a binding of the enclosing function, a value whose type the checker leaves
 unresolved, and anything outside an `{arena}` block. The result of a receiver
 `.append(e)` / `.push(e)` on an array of known type is that array type
-(127.530), so `{arena g=g.append(3)}` on a module-level `@i64` is E5001. A module constant or
+(127.530), so `{arena g=g.append(3)}` on a module-level `@i64` is E5001; so
+is the result of `.set(i;v)` and `.pop()` on such an array and of `.set(k;v)`
+on a map of known type (127.650: `{arena g=g.pop()}`). A module constant or
 immutable `let` cannot be assigned at all (E4070). `{arena}` releases nothing
 today (`memory-model.md` §1.2), so no escape leaves a dangling reference; the
 full rule, and whether an escape is rejected or copied out, belongs to the
