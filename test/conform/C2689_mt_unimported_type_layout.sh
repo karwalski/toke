@@ -11,7 +11,8 @@
 # Lint's re-check relies on --check, so it advised deleting the import that
 # makes each of them right (C2687).
 #
-# Negative control: TKC=<a48914e2's toke> -- the seven "without" cases fail.
+# Negative control: TKC=<a48914e2's toke> -- the seven "without" cases and
+# the nested-match control fail.
 #
 # Story: 139.15
 
