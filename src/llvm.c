@@ -205,7 +205,7 @@ typedef struct { char toke_name[NAME_BUF]; char llvm_name[NAME_BUF]; } NameAlias
  *            failure (C375 check 6), so the box passes through like a slot
  *            wrapper's. */
 typedef struct { int cur_err, reraise, trap, zok; char from[NAME_BUF], to[NAME_BUF]; } PropClass;
-typedef struct { FILE *out; const char *src; Arena *arena; int tmp, str_idx, lbl; int term; int break_lbl; FnSig *fns; int fn_count; int fn_cap; PtrLocal *ptrs; int ptr_count; int ptr_cap; StructInfo *structs; int struct_count; int struct_cap; const char *cur_fn_ret; ImportAlias *imports; int import_count; int import_cap; LocalType *locals; int local_count; int local_cap; GlobalVar *globals; int global_count; int global_cap; NameAlias *aliases; int alias_count; int alias_cap; int name_scope; char *str_globals; int str_globals_len; int str_globals_cap; /* 138.14: grown on demand — a fixed 64 KB buffer cut the IR inside a constant and toke exited 0 */ int str_globals_oom; char cur_fn_name[NAME_BUF]; char cur_fn_err[NAME_BUF]; /* 114.41: current fn's T!$E error type name, or "" */ int err_box_pending; /* 127.109: the next struct/sum box emitted is THIS fn's error box -> allocate it from the per-thread error buffer, not malloc */ char fwd_decls[TKC_FWD_DECL_SIZE]; int fwd_decls_len; int max_iters; int loop_guard_idx; /* Debug metadata (Story 76.1.5) */ int debug; int dbg_next; int dbg_file; int dbg_cu; int cur_fn_dbg; char dbg_source_file[256]; char dbg_source_dir[512]; /* Closure support (Story 76.1.9c) */ NameEnv *names; int closure_idx; char lifted_buf[TKC_LIFTED_BUF_SIZE]; int lifted_len; /* FFI diagnostic (Story 76.1.2d) */ const char *source_file; /* Structured concurrency (Story 76.1.1b) */ int sc_scope; /* Symbol mangling: module path prefix for function names */ char module_prefix[256]; /* -I search paths for .tki lookup (Story 81b.8) */ const char **search_paths; int search_path_count; /* 114.18/ADR-0006: per-function set of linearly-owned array locals eligible for in-place mutation */ char linear_arr[64][NAME_BUF]; int linear_arr_count; /* 127.108: the module's AST root and the function under analysis, so la_bad_use can consult a user callee's body */ const Node *la_prog; const Node *la_fn; /* 126.8: mut array locals proven to hold strings (mut.@() + string append/assign) → tag @str */ char str_arr[64][NAME_BUF]; int str_arr_count; /* 127.10: let-bound locals proven (by RHS shape) to hold a str; feeds rhs_proves_str_array */ char str_loc[64][NAME_BUF]; int str_loc_count; /* 124.0a: closure lowering — deferred lifted-fn defs + closure-bound-local signatures */ const Node *pend_clos[512]; int pend_clos_count; char (*clos_lname)[NAME_BUF]; const Node **clos_lnode; int *clos_lser; int clos_lcount; int clos_lcap; /* 127.224 item 8: grown on demand — a fixed 64 dropped the 65th closure-bound local in a module, whose call then lowered as its argument (silent wrong value) */ /* 135.16: let-bound fallible values.  The gates that decide whether an ok/err match discriminates on the error channel (114.53/54/55), on the void status word (127.95), or on the value sentinel only ever inspected the `mt` scrutinee WHEN IT WAS A CALL, so `let r=f(); mt r` silently fell back to the sentinel and reported an ok value of 0 as a failure.  A fallible initialiser now records its convention here AND snapshots @tk_current_error into `fall_slot` at the binding, because the global is live state: any later fallible call would overwrite it before the `mt` ran. */ char fall_name[TKC_MAX_FALLIBLE_LOCALS][NAME_BUF]; char fall_slot[TKC_MAX_FALLIBLE_LOCALS][NAME_BUF]; char fall_errty[TKC_MAX_FALLIBLE_LOCALS][NAME_BUF]; unsigned char fall_uce[TKC_MAX_FALLIBLE_LOCALS]; unsigned char fall_zok[TKC_MAX_FALLIBLE_LOCALS]; /* 135.16a: 1 = the slot was minted at a non-fallible `let` because a later assignment is fallible; only an error-channel (uce) assignment may activate it */ unsigned char fall_pre[TKC_MAX_FALLIBLE_LOCALS]; /* 127.665: the binding's `!` classification (classify_propagate on the RHS, at the binding), so `let r=f(); r!$e` decides as `f()!$e` does */ PropClass fall_prop[TKC_MAX_FALLIBLE_LOCALS]; int fall_count; /* 124.0c: locals bound to a function reference (`let g=&add`), per function, so `g(args)` lowers as an indirect call through the stored pointer rather than a call of a global named @g */ char (*fref_lname)[NAME_BUF]; const Node **fref_lnode; int fref_lcount; int fref_lcap; /* closure-bound locals are keyed by the f= they were bound in: clos_lser[i] is that function's serial, fn_serial the current one, in_lifted set while a lifted closure body is emitted */ int fn_serial; int in_lifted; /* 124.0c item 3: closure-bound lets of the current f= whose env is released at its exits (see compute_closure_releases) */ const Node *crel_init[TKC_CREL_MAX]; int crel_count; /* 124.0c item 3: the LLVM name each slot's binding got, so an assignment finds its slot */ char crel_lname[TKC_CREL_MAX][NAME_BUF]; /* 124.0c item 3: locals of the current function that hold a function value (LLVM names), and the one name read in a borrowing position (emit_borrowed) */ char (*fnv_name)[NAME_BUF]; int fnv_count; int fnv_cap; const Node *fnv_borrow; /* 127.245: `<mt ..` in a T!$E fn whose arms yield the error value: that match, and the i64 slot its error-valued arms set to 1 */ const Node *mt_ret_match; int mt_ret_slot; /* 127.252 (1): demand past the max_locals caps (pointer locals, local types, name aliases) in the current function, reported ONCE at its end by locals_cap_flush -- previously one unlocated E9010 per overflowing local. lov_name dedupes overflowing local-type names so a re-set name is not counted twice; past TKC_LOV_NAMES distinct names the count stops growing, so the reported need stays a lower bound. */ int ptr_over, local_over, alias_over; char lov_name[TKC_LOV_NAMES][NAME_BUF]; int lov_count; /* 127.310: the module's own source, which a constant's literal lives in (c->src is swapped while a string interpolation is lowered) */ const char *mod_src; /* 127.548: the C-ABI adapters (__tk_fvc_<key>) the array combinators (and, 127.549, std.task) were handed in this module, emitted once each at the module tail */ char (*fvc_key)[32]; int fvc_count; int fvc_cap; /* 127.236: the return slot (runtime-abi.md §5.1).  rs_on: the function being emitted is the body of a @<name>.rs entry point, whose %__rs.arg is the caller's slot (or null); rs_si: its return type; rs_lit: the `<$T{..}` literal about to be built into the slot; rs_nodes/rs_fwd: the call sites of this function proven to own a slot (rs_fwd 1 = forward %__rs.arg); rs_used: emit @__tk_rs_box at the module tail */ int rs_on; const StructInfo *rs_si; const Node *rs_lit; const Node **rs_nodes; unsigned char *rs_fwd; int rs_n; int rs_cap; int rs_used; } Ctx;
+typedef struct { FILE *out; const char *src; Arena *arena; int tmp, str_idx, lbl; int term; int break_lbl; FnSig *fns; int fn_count; int fn_cap; PtrLocal *ptrs; int ptr_count; int ptr_cap; StructInfo *structs; int struct_count; int struct_cap; const char *cur_fn_ret; ImportAlias *imports; int import_count; int import_cap; LocalType *locals; int local_count; int local_cap; GlobalVar *globals; int global_count; int global_cap; NameAlias *aliases; int alias_count; int alias_cap; int name_scope; char *str_globals; int str_globals_len; int str_globals_cap; /* 138.14: grown on demand — a fixed 64 KB buffer cut the IR inside a constant and toke exited 0 */ int str_globals_oom; char cur_fn_name[NAME_BUF]; char cur_fn_err[NAME_BUF]; /* 114.41: current fn's T!$E error type name, or "" */ int err_box_pending; /* 127.109: the next struct/sum box emitted is THIS fn's error box -> allocate it from the per-thread error buffer, not malloc */ char fwd_decls[TKC_FWD_DECL_SIZE]; int fwd_decls_len; int max_iters; int loop_guard_idx; /* Debug metadata (Story 76.1.5) */ int debug; int dbg_next; int dbg_file; int dbg_cu; int cur_fn_dbg; int dbg_line, dbg_col; /* 127.667: the location the last marker set */ char dbg_source_file[256]; char dbg_source_dir[512]; /* Closure support (Story 76.1.9c) */ NameEnv *names; int closure_idx; char lifted_buf[TKC_LIFTED_BUF_SIZE]; int lifted_len; /* FFI diagnostic (Story 76.1.2d) */ const char *source_file; /* Structured concurrency (Story 76.1.1b) */ int sc_scope; /* Symbol mangling: module path prefix for function names */ char module_prefix[256]; /* -I search paths for .tki lookup (Story 81b.8) */ const char **search_paths; int search_path_count; /* 114.18/ADR-0006: per-function set of linearly-owned array locals eligible for in-place mutation */ char linear_arr[64][NAME_BUF]; int linear_arr_count; /* 127.108: the module's AST root and the function under analysis, so la_bad_use can consult a user callee's body */ const Node *la_prog; const Node *la_fn; /* 126.8: mut array locals proven to hold strings (mut.@() + string append/assign) → tag @str */ char str_arr[64][NAME_BUF]; int str_arr_count; /* 127.10: let-bound locals proven (by RHS shape) to hold a str; feeds rhs_proves_str_array */ char str_loc[64][NAME_BUF]; int str_loc_count; /* 124.0a: closure lowering — deferred lifted-fn defs + closure-bound-local signatures */ const Node *pend_clos[512]; int pend_clos_count; char (*clos_lname)[NAME_BUF]; const Node **clos_lnode; int *clos_lser; int clos_lcount; int clos_lcap; /* 127.224 item 8: grown on demand — a fixed 64 dropped the 65th closure-bound local in a module, whose call then lowered as its argument (silent wrong value) */ /* 135.16: let-bound fallible values.  The gates that decide whether an ok/err match discriminates on the error channel (114.53/54/55), on the void status word (127.95), or on the value sentinel only ever inspected the `mt` scrutinee WHEN IT WAS A CALL, so `let r=f(); mt r` silently fell back to the sentinel and reported an ok value of 0 as a failure.  A fallible initialiser now records its convention here AND snapshots @tk_current_error into `fall_slot` at the binding, because the global is live state: any later fallible call would overwrite it before the `mt` ran. */ char fall_name[TKC_MAX_FALLIBLE_LOCALS][NAME_BUF]; char fall_slot[TKC_MAX_FALLIBLE_LOCALS][NAME_BUF]; char fall_errty[TKC_MAX_FALLIBLE_LOCALS][NAME_BUF]; unsigned char fall_uce[TKC_MAX_FALLIBLE_LOCALS]; unsigned char fall_zok[TKC_MAX_FALLIBLE_LOCALS]; /* 135.16a: 1 = the slot was minted at a non-fallible `let` because a later assignment is fallible; only an error-channel (uce) assignment may activate it */ unsigned char fall_pre[TKC_MAX_FALLIBLE_LOCALS]; /* 127.665: the binding's `!` classification (classify_propagate on the RHS, at the binding), so `let r=f(); r!$e` decides as `f()!$e` does */ PropClass fall_prop[TKC_MAX_FALLIBLE_LOCALS]; int fall_count; /* 124.0c: locals bound to a function reference (`let g=&add`), per function, so `g(args)` lowers as an indirect call through the stored pointer rather than a call of a global named @g */ char (*fref_lname)[NAME_BUF]; const Node **fref_lnode; int fref_lcount; int fref_lcap; /* closure-bound locals are keyed by the f= they were bound in: clos_lser[i] is that function's serial, fn_serial the current one, in_lifted set while a lifted closure body is emitted */ int fn_serial; int in_lifted; /* 124.0c item 3: closure-bound lets of the current f= whose env is released at its exits (see compute_closure_releases) */ const Node *crel_init[TKC_CREL_MAX]; int crel_count; /* 124.0c item 3: the LLVM name each slot's binding got, so an assignment finds its slot */ char crel_lname[TKC_CREL_MAX][NAME_BUF]; /* 124.0c item 3: locals of the current function that hold a function value (LLVM names), and the one name read in a borrowing position (emit_borrowed) */ char (*fnv_name)[NAME_BUF]; int fnv_count; int fnv_cap; const Node *fnv_borrow; /* 127.245: `<mt ..` in a T!$E fn whose arms yield the error value: that match, and the i64 slot its error-valued arms set to 1 */ const Node *mt_ret_match; int mt_ret_slot; /* 127.252 (1): demand past the max_locals caps (pointer locals, local types, name aliases) in the current function, reported ONCE at its end by locals_cap_flush -- previously one unlocated E9010 per overflowing local. lov_name dedupes overflowing local-type names so a re-set name is not counted twice; past TKC_LOV_NAMES distinct names the count stops growing, so the reported need stays a lower bound. */ int ptr_over, local_over, alias_over; char lov_name[TKC_LOV_NAMES][NAME_BUF]; int lov_count; /* 127.310: the module's own source, which a constant's literal lives in (c->src is swapped while a string interpolation is lowered) */ const char *mod_src; /* 127.548: the C-ABI adapters (__tk_fvc_<key>) the array combinators (and, 127.549, std.task) were handed in this module, emitted once each at the module tail */ char (*fvc_key)[32]; int fvc_count; int fvc_cap; /* 127.236: the return slot (runtime-abi.md §5.1).  rs_on: the function being emitted is the body of a @<name>.rs entry point, whose %__rs.arg is the caller's slot (or null); rs_si: its return type; rs_lit: the `<$T{..}` literal about to be built into the slot; rs_nodes/rs_fwd: the call sites of this function proven to own a slot (rs_fwd 1 = forward %__rs.arg); rs_used: emit @__tk_rs_box at the module tail */ int rs_on; const StructInfo *rs_si; const Node *rs_lit; const Node **rs_nodes; unsigned char *rs_fwd; int rs_n; int rs_cap; int rs_used; } Ctx;
 
 /*
  * box_alloc (127.109) — which allocator the box about to be emitted comes
@@ -12183,7 +12183,35 @@ static int is_linear_arr(Ctx *c, const char *name) {
     return 0;
 }
 
+static void emit_stmt_ir(Ctx *c, const Node *n);
+
+/* 127.667: write a location marker for the instructions that follow.
+ * attach_debug_locs consumes it; it never reaches the .ll file. */
+static void dbg_mark(Ctx *c, int line, int col)
+{
+    /* DILocation's column is 16 bits; 0 means "no column", and a one-line
+     * program longer than that must still build. */
+    if (col < 0 || col > 65535) col = 0;
+    c->dbg_line = line; c->dbg_col = col;
+    fprintf(c->out, "  ; tk.dbg %d %d\n", line, col);
+}
+
+/* Under -g a statement's instructions carry its own line, and the code the
+ * enclosing statement emits after it (a loop's back edge, a merge block)
+ * goes back to the enclosing statement's. */
 static void emit_stmt(Ctx *c, const Node *n)
+{
+    if (!c->debug || n->kind == NODE_STMT_LIST || n->line <= 0) {
+        emit_stmt_ir(c, n);
+        return;
+    }
+    int line = c->dbg_line, col = c->dbg_col;
+    dbg_mark(c, n->line, n->col);
+    emit_stmt_ir(c, n);
+    if (line > 0) dbg_mark(c, line, col);
+}
+
+static void emit_stmt_ir(Ctx *c, const Node *n)
 {
     char tb[256];
     switch (n->kind) {
@@ -13518,6 +13546,8 @@ static void emit_toplevel(Ctx *c, const Node *n)
             int subprog_id = next_dbg(c);
             c->cur_fn_dbg = subprog_id;
             fprintf(c->out, ") nounwind #0 !dbg !%d {\nbb.entry:\n", subprog_id);
+            /* 127.667: the prologue (parameter spills) is at the f= line */
+            dbg_mark(c, fn_line, n->col);
             /* Buffer the metadata — emitted after all functions.
              * We append to str_globals since it is flushed at module scope. */
             str_buf_append(c,   /* 138.14 */
@@ -13697,6 +13727,107 @@ static const char *ll_next_line(const char *p, const char *end)
 {
     const char *nl = (const char *)memchr(p, '\n', (size_t)(end - p));
     return nl ? nl + 1 : end;
+}
+
+/*
+ * attach_debug_locs — 127.667.  Under -g each f= define carries
+ * `!dbg !S` (its DISubprogram), but no instruction carried a location, and
+ * LLVM's verifier rejects a call between two functions with debug info
+ * that has none ("inlinable function call in a function with debug info
+ * must have a !dbg location"); clang then dropped ALL of the module's
+ * debug info with a warning, so `tkc -g` binaries had no DWARF.
+ *
+ * Inside every function whose define line has `!dbg !S`, the `; tk.dbg L C`
+ * markers emit_stmt writes set the current location, and each instruction
+ * line (two-space indent, then `%` or an opcode) gets `, !dbg !N` with
+ * !N = !DILocation(line: L, column: C, scope: !S), ahead of any trailing
+ * comment.  The marker lines themselves are dropped.  A function without a
+ * subprogram (a lifted closure, an adapter) gets no locations: a !dbg there
+ * would name the wrong scope.  Allocas hoisted above the first marker have
+ * none either, which LLVM accepts.  The new DILocation nodes are appended
+ * after the body, numbered from *next_id.
+ * Returns a new malloc'd buffer, or NULL when there is nothing to do or on
+ * allocation failure (then the module keeps no locations, as before).
+ */
+static char *attach_debug_locs(const char *buf, long len, long *out_len, int *next_id)
+{
+    if (!strstr(buf, "; tk.dbg ")) return NULL;
+    long cap = len * 2 + 4096, w = 0;
+    char *out = (char *)malloc((size_t)cap + 1);
+    long mcap = 4096, mw = 0;
+    char *md = (char *)malloc((size_t)mcap + 1);
+    if (!out || !md) { free(out); free(md); return NULL; }
+    int scope = -1, line = 0, col = 0, cur = -1;
+    const char *p = buf, *end = buf + len;
+    while (p < end) {
+        const char *eol = ll_next_line(p, end);
+        long ll = (long)(eol - p);
+        long body = (ll > 0 && p[ll - 1] == '\n') ? ll - 1 : ll;   /* without '\n' */
+        int add = 0;
+        if (body >= 7 && !memcmp(p, "define ", 7)) {
+            scope = -1; cur = -1; line = 0; col = 0;
+            const char *br = (const char *)memchr(p, '{', (size_t)body);
+            for (const char *q = p; br && q + 6 < br; q++)
+                if (!memcmp(q, " !dbg !", 7)) { scope = atoi(q + 7); break; }
+        } else if (body >= 1 && p[0] == '}') {
+            scope = -1;
+        } else if (body > 11 && !memcmp(p, "  ; tk.dbg ", 11)) {
+            /* strtol, not sscanf: sscanf measures the rest of the module on
+             * every call, which made the pass quadratic */
+            char *e1;
+            int l2 = (int)strtol(p + 11, &e1, 10), c2 = (int)strtol(e1, NULL, 10);
+            if (l2 != line || c2 != col) { line = l2; col = c2; cur = -1; }
+            p = eol;
+            continue;
+        } else if (scope >= 0 && line > 0 && body > 2 && p[0] == ' ' && p[1] == ' ' &&
+                   (p[2] == '%' || (p[2] >= 'a' && p[2] <= 'z'))) {
+            add = 1;
+        }
+        if (add && cur < 0) {
+            cur = (*next_id)++;
+            if (mw + 128 >= mcap) {
+                mcap *= 2;
+                char *nm = (char *)realloc(md, (size_t)mcap + 1);
+                if (!nm) { free(out); free(md); return NULL; }
+                md = nm;
+            }
+            mw += snprintf(md + mw, (size_t)(mcap - mw),
+                           "!%d = !DILocation(line: %d, column: %d, scope: !%d)\n",
+                           cur, line, col, scope);
+        }
+        if (w + ll + 32 >= cap) {
+            cap = (w + ll + 32) * 2;
+            char *nb = (char *)realloc(out, (size_t)cap + 1);
+            if (!nb) { free(out); free(md); return NULL; }
+            out = nb;
+        }
+        if (add) {
+            /* the instruction ends at its trailing comment, if any; IR text
+             * inside a body has no quoted strings that could hold a ';' */
+            long cut = body;
+            const char *sc = (const char *)memchr(p, ';', (size_t)body);
+            if (sc) cut = (long)(sc - p);
+            while (cut > 0 && p[cut - 1] == ' ') cut--;
+            memcpy(out + w, p, (size_t)cut); w += cut;
+            w += snprintf(out + w, (size_t)(cap - w), ", !dbg !%d", cur);
+            memcpy(out + w, p + cut, (size_t)(ll - cut)); w += ll - cut;
+        } else {
+            memcpy(out + w, p, (size_t)ll); w += ll;
+        }
+        p = eol;
+    }
+    if (w + mw + 2 >= cap) {
+        cap = w + mw + 2;
+        char *nb = (char *)realloc(out, (size_t)cap + 1);
+        if (!nb) { free(out); free(md); return NULL; }
+        out = nb;
+    }
+    if (w > 0 && out[w - 1] != '\n') out[w++] = '\n';
+    memcpy(out + w, md, (size_t)mw); w += mw;
+    out[w] = '\0';
+    free(md);
+    *out_len = w;
+    return out;
 }
 
 /*
@@ -14458,6 +14589,10 @@ timeparts_done:
     { long nl = 0; char *nb = release_closure_envs(body_buf, body_len, &nl);
       if (nb) { free(body_buf); body_buf = nb; body_len = nl; } }
     hoist_allocas(body_buf, body_len);
+    if (ctx.debug) {   /* 127.667: a !dbg location on every instruction */
+        long nl = 0; char *nb = attach_debug_locs(body_buf, body_len, &nl, &ctx.dbg_next);
+        if (nb) { free(body_buf); body_buf = nb; body_len = nl; }
+    }
 
     /* Emit only the declarations whose symbols are referenced in the body
      * AND not already declared (e.g. via fwd_decls from resolve_stdlib_call) */

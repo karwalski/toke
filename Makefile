@@ -1158,7 +1158,7 @@ TEST_CI_GREEN = \
 	test-stdlib-http-leak test-stdlib-http-route-param-leak \
 	test-stdlib-http-tls \
 	test-companion test-companion-diff test-migrate \
-	test-compress test-compress-stream \
+	test-compress test-compress-stream test-compress-schema \
 	test-standalone-check \
 	test-stdlib-http-cookies test-stdlib-http-multipart \
 	test-stdlib-http-form test-stdlib-log test-stdlib-coverage \
@@ -1212,7 +1212,6 @@ TEST_CI_UNMEASURED = test-stdlib-mdns test-standalone
 #   test-stdlib-viz-integration links now; "FAIL: test3: rendered contains
 #                              Chart.js" then SIGTRAP.
 #   test-stdlib-crypto         runtime failures
-#   test-compress-schema       22/23; CSV compression ratio over threshold
 #   test-e2e / test-e2e-check  11 of 48 fixtures still use `=` for equality
 #                              and are rejected with E2002. Stale fixtures.
 #   test-stdlib-auth           FLAKY, ~19% of runs, and the flake is the
@@ -1257,6 +1256,12 @@ TEST_CI_UNMEASURED = test-stdlib-mdns test-standalone
 #   base/sub/sub/, which did not exist, unchecked, so file_listall rightly
 #   found one file where the test expected three. 127.260 fixed the TEST
 #   (paths, and the writes are now asserted); promoted.
+#   test-compress-schema was listed here as "22/23; CSV compression ratio
+#   over threshold". The CSV parser re-read each line end as empty fields,
+#   padding the header and every row to 32 columns (a heap overflow past
+#   main.c's ilen*4+128 buffer on short rows), and the 85 % bound was one
+#   the size-neutral TK:CSV form cannot meet. 127.675 fixed the parser and
+#   checks no-expansion instead; promoted.
 #   test-stdlib-http was listed here as "exits 1 with no diagnostic inside
 #   http_get()". The diagnostic was CAP001 (net not granted; the harness
 #   never called tk_cap_init), and behind it sat two stale assertions of
@@ -1264,7 +1269,7 @@ TEST_CI_UNMEASURED = test-stdlib-mdns test-standalone
 #   timeout, 59.4.12). 127.147 fixed all three in the TEST; promoted.
 TEST_CI_KNOWN_RED = test-stdlib-auth \
 	test-stdlib-viz-integration test-stdlib-crypto \
-	test-compress-schema test-e2e test-e2e-check
+	test-e2e test-e2e-check
 
 # Run a list of targets, one log each, never stopping at the first failure --
 # "3 of 61 failed, here they are" is actionable; "make: *** Error 1" after the

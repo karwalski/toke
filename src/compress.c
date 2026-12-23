@@ -760,7 +760,11 @@ int compress_csv(const char *input, size_t len, char *out_buf)
         memcpy(headers[ncols], input + field_start, copy_len);
         headers[ncols][copy_len] = '\0';
         ncols++;
-        if (hp < header_end) hp++; /* skip , */
+        /* 127.675: the field that reaches the line end is the last one.
+         * Looping on `hp <= header_end` without stopping here re-read the
+         * line end as empty fields until ncols hit 32. */
+        if (hp >= header_end) break;
+        hp++; /* skip , */
     }
 
     if (ncols == 0) return compress_text(input, len, out_buf);
@@ -801,10 +805,15 @@ int compress_csv(const char *input, size_t len, char *out_buf)
             }
             memcpy(out_buf + out, input + field_start, field_len);
             out += (int)field_len;
-            out_buf[out++] = (col < ncols - 1) ? '\t' : '\n';
             col++;
-            if (rp < row_end) rp++;
+            /* 127.675: stop at the row's last field.  A short row is not
+             * padded to ncols: padding made a one-byte row cost ncols
+             * bytes, past the caller's len-bounded buffer. */
+            if (rp >= row_end || col >= ncols) break;
+            out_buf[out++] = '\t';
+            rp++; /* skip , */
         }
+        out_buf[out++] = '\n';
     }
 
     out_buf[out] = '\0';
