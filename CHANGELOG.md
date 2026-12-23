@@ -842,6 +842,47 @@ One spec amendment, decided by the owner on 2026-11-15 (register 2.1 (a), 2.2, 2
 
 Tests: `C1860`–`C1866`, `D605`–`D608` (`6055e9ca`, `c79119a7`, `e5678505`, `e25bbd7d`, `c44d48a4`). Open: the response header block is not capped (138.49).
 
+### Fixed — `tkc --min` and `tkc --fmt` keep the program (131.157)
+
+- **`--min` never writes two tokens together that the lexer reads as one.** It
+  put a space only between two word-like tokens, so `@( *i64)` minified to
+  `@(*i64)`, where `(*` opens a comment that swallows the rest of the program
+  (test/gbnf/extra/x16, x83, x91), and `a.0 .1` minified to `a.0.1`, which
+  lexes `a` `.` `0.1` (x02, x03, x89, x90). It now keeps one space wherever
+  the pair would fuse: `( *`, `= =`, `/ /`, `< =`, `< <`, `> =`, `> >`,
+  `! =`, `| |`, `& &`, and an integer before `.` and a number. Nothing else
+  changes: of the 708 tracked `.tk` files outside test/fuzz, only those seven
+  minify differently, no pattern fixture among them (the must-merge inputs'
+  `--min` text is unchanged), and none of the 105 toke-corpus sources whose
+  text holds such a pair minifies differently.
+- **`--fmt` changes layout, never tokens.** `tkc --min(tkc --fmt(x))` is now
+  `tkc --min(x)` byte for byte for every tracked program. Before, --fmt
+  dropped a top-level `let` (examples/bookmarks-api/api.tk lost its store),
+  printed `&idx.handler` as `&idx` (examples/mortgage-web/pages/app.tk: a
+  reference to something else), rewrote `a.0` as `a.get(0)`, dropped `mut`
+  from `let mut x` (W2021) and the `:` of `if(a):{`, wrote `mut 0` as
+  `mut.0`, lost the parentheses of `rt(1)`, `mt(x){..}` and an arm body
+  `$a:v(1)`, doubled a closure call's `(7)` to `((7))`, wrote `@( *i64)` as
+  `@(*i64)`, and dropped or added every optional `;`. **Output change:** an
+  optional `;` -- before `}`, after a block statement, after the last
+  declaration, after a list's last item -- is now written exactly when the
+  source wrote it, so formatted files usually end `};` where they ended `}`.
+  Which spelling of the optional `;` is canonical is a separate, open
+  decision (131.159); --fmt no longer takes it.
+- **`--fmt` declines rather than print another program (new E9037).** It
+  checks its output: if the formatted text would lex to other tokens than
+  the source, it prints the source unchanged, emits one E9037 record at the
+  first differing token (no `fix`) and exits 4, as `--migrate` declines with
+  E9026. The playground's `tkc_format_source` returns the same record. Today
+  this happens for `--legacy --fmt`, which wrote the default syntax (a
+  conversion that is `--migrate`'s job); it exited 0 before.
+- **A gate over the tree:** `make check-min-fmt` (in `make ci`) runs
+  scripts/check_min_fmt.py, which checks min(min(x)) == min(x),
+  min(fmt(x)) == min(x), fmt(fmt(x)) == fmt(x), no E9037, and that --min and
+  --fmt parse to the same AST as the source, for every tracked `.tk`.
+  Conformance: C2630 (--min), C2631 (--fmt), C2632 (E9037); F003 now compares
+  `--min(fmt)` exactly; C2350 and C135 expect the kept `;`.
+
 ### Fixed — parser
 
 - **`spawn&x`, the bitwise and of a binding named `spawn`, is the bitwise and

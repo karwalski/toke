@@ -60,8 +60,8 @@ tkc [flags] <source-file> [source-file ...]
 | `-I <dir>` | Add .tki interface search directory (repeatable) |
 | `-g / --debug` | Emit DWARF debug metadata for lldb/gdb |
 | `-O0/-O1/-O2/-O3` | Optimization level (default: -O2) |
-| `--fmt` | Format source to canonical form and print to stdout |
-| `--min` | Emit the single-line canonical (minified) form and exit |
+| `--fmt` | Format source to canonical form and print to stdout. Layout only: the output is the same tokens as the source (an optional `;` is kept iff the source writes it), so `--min` of it equals `--min` of the source; if it would not be, declines (echoes input, E9037, exit 4) |
+| `--min` | Emit the single-line canonical (minified) form and exit. A space separates two tokens only where they would otherwise lex as one (`let x`, `( *`, `& &`, `a.0 .1`), so `--min` is idempotent and the same program (131.157) |
 | `--pretty` | Pretty-print with whitespace for human readability |
 | `--expand` | Expand abbreviated identifiers as inline comments |
 | `--sourcemap` | Emit .map source map alongside --fmt/--pretty output |
