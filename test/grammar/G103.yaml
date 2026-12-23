@@ -1,6 +1,6 @@
 id: G103
 series: G
-description: "sc followed by anything but '{' is a task expression: a statement, a let initialiser, an operand; it parses and is E9036 until the checker lands (127.569 staging, 127.570)"
+description: "sc followed by anything but '{' is a task expression: a statement, a let initialiser, an operand; it parses, and since 127.570 it type-checks clean (E9036 moved to the build, until 127.571 lowers it)"
 input: |
   m=test;
   f=w(x:i64):i64{<x+1};
@@ -17,7 +17,6 @@ input: |
     };
     <total
   };
-expected_exit_code: 1
-expected_error_codes: ["E9036"]
-expected_absent_codes: ["E2002", "E2003", "E2004", "E2005", "E3011", "E4031"]
-expected_fix_absent: true
+expected_exit_code: 0
+expected_error_codes: []
+expected_absent_codes: ["E2002", "E2003", "E2004", "E2005", "E3011", "E4031", "E9036", "E4082", "E4083", "E4084", "E4085"]

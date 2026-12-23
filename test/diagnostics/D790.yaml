@@ -1,0 +1,15 @@
+id: D790
+series: D
+description: "E4082: a task expression sc E outside any sc{..} block, and one in a closure body inside an sc block, are each E4082, no fix (127.570, ADR-0017 D2)"
+input: |
+  m=test;
+  f=w(x:i64):i64{<x};
+  f=main():i64{
+    let h=sc w(1);
+    sc{ let k=fn():i64{ let g=sc w(2); <0 }; };
+    <0
+  };
+expected_exit_code: 1
+expected_error_codes: ["E4082"]
+expected_absent_codes: ["E4083", "E4084", "E9036"]
+expected_fix_absent: true

@@ -1,6 +1,6 @@
 id: G105
 series: G
-description: "The handle type sc():T parses in typed-empty literals: @(sc():i64), @($str:sc():i64), @($str:@(sc():i64)) (127.569, ADR-0017 D4.3)"
+description: "The handle type sc():T parses in typed-empty literals: @(sc():i64), @($str:sc():i64), @($str:@(sc():i64)) and check clean (127.569, 127.570, ADR-0017 D4.3)"
 input: |
   m=test;
   f=main():i64{
@@ -11,6 +11,6 @@ input: |
     };
     <0
   };
-expected_exit_code: 1
-expected_error_codes: ["E9036"]
-expected_absent_codes: ["E2002", "E2003", "E2004", "E2005", "E4033"]
+expected_exit_code: 0
+expected_error_codes: []
+expected_absent_codes: ["E2002", "E2003", "E2004", "E2005", "E4033", "E9036", "E4083"]
