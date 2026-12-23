@@ -13,10 +13,12 @@
 # NOW both are computed at the checker's width: sized integers wrap (ADR-0012
 # (c)), `/` by zero and the most negative value over -1 trap (RT004).
 #
-# Not covered (127.699): a literal that does not fit beside a narrow operand,
-# and a narrow operand beside an i64 one.
+# A narrow operand beside an i64 one is i64 arithmetic (127.230), and a literal
+# that does not fit the narrow type is an i64, not that type: `b.get(i)*65536`
+# is the big-endian read it says it is (case 6), `y<300` is true, and
+# `let v:u8=y+300` is E4031 (case 8).  On a real u8 those were cut to 8 bits.
 #
-# Negative control: TKC=<89af5b72's toke> -- 1, 2, 3, 4 and 5 red; 6 green.
+# Negative control: TKC=<89af5b72's toke> -- 1-5, 7 and 8 red; 6 green.
 #
 # Story: 127.632
 
@@ -75,9 +77,23 @@ f=main():i64{io.println(\"\\(g(128;-1))\");<0};")" \
 
 expect "6 control: i64 arithmetic, a wide divisor and in-range results are unchanged ${o}" "$(run "${o}" "${H}
 f=g(w:i64):i64{let c=w as u8;let j=w as i8;
-  io.println(\"\\(w+100) \\(c/256) \\(c%256) \\(c/3) \\(c%7) \\(j/3) \\(c+5) \\(c>>1) \\(c<<1)\");<c+w};
-f=main():i64{io.println(\"\\(g(200))\");<0};")" "300 0 200 66 4 -18 205 100 400|400|"
+  io.println(\"\\(w+100) \\(c*65536) \\(c/256) \\(c%256) \\(c/3) \\(c%7) \\(j/3) \\(c+5) \\(c>>1) \\(c<<1)\");<c+w};
+f=main():i64{io.println(\"\\(g(200))\");<0};")" "300 13107200 0 200 66 4 -18 205 100 400|400|"
+
+expect "7 a narrow operand beside an i64 or a literal that does not fit ${o}" "$(run "${o}" "${H}
+f=g(y:u8;k:i8;w:i64):i64{
+  io.println(\"\\(y+w) \\(w+y) \\(y+300) \\(y-300) \\(300/y) \\(y%256) \\(y*65536) \\(k+w) \\(k-200)\");
+  io.println(\"\\(y<300) \\(300>y) \\(k<w) \\(y==w) \\(y<<1) \\(~y) \\(~k)\");<y+w};
+f=main():i64{io.println(\"\\(g(200 as u8;-100 as i8;200))\");<0};")" \
+  "400 400 500 -100 1 200 13107200 100 -300|true true true true 400 55 99|400|"
 done
+
+printf '%s\n' 'm=a;' 'f=g(y:u8):u8{let v:u8=y+300;<v};' 'f=h(y:u8):u8{let v:u8=y+255;<v%128};' 'f=main():i64{<0};' > c.tk
+expect "8 an unfit literal makes an i64, which a u8 slot refuses; a fitting one does not" \
+  "$("${TKC}" --check c.tk 2>&1 | python3 -c '
+import json,sys
+print(" ".join("%s:%s:%s:%s" % (j["pos"]["line"], j["error_code"], j["expected"], j["got"]) for j in map(json.loads, sys.stdin)))')" \
+  "2:E4031:u8:i64"
 
 echo "C2655: ${PASS} passed, ${FAIL} failed"
 [ "${FAIL}" -eq 0 ]

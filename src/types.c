@@ -597,6 +597,16 @@ static int lit_narrows(const char *src, const Node *n, const Type *to) {
     return 0;
 }
 
+/* lit_operand_wide (127.632) -- is one operand of the binary `n` (types l, r)
+ * an integer literal that does not fit the other's narrow type? */
+static int lit_operand_wide(const char *src, const Node *n,
+                            const Type *l, const Type *r) {
+    const Node *a = n->children[0], *b = n->children[1];
+    if (a && a->kind == NODE_INT_LIT && is_narrow_int(r)) return !lit_fits_int(src, a, r);
+    if (b && b->kind == NODE_INT_LIT && is_narrow_int(l)) return !lit_fits_int(src, b, l);
+    return 0;
+}
+
 /*
  * tc_lookup — look up a name in the scope chain.
  *
@@ -8774,7 +8784,9 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
                 /* untyped int literal adopts the other operand's integer type */
                 int l_lit=node->children[0]&&node->children[0]->kind==NODE_INT_LIT;
                 int r_lit=node->children[1]&&node->children[1]->kind==NODE_INT_LIT;
-                if (!types_equal(l,r)&&(l_lit^r_lit)) return l_lit?r:l;
+                if (!types_equal(l,r)&&(l_lit^r_lit))
+                    return lit_operand_wide(cx->src,node,l,r)
+                         ? mk_type(A,TY_I64) : l_lit?r:l;
                 if (types_equal(l,r)) return l;
             } else if (l_flt&&r_flt&&types_equal(l,r)) {
                 return l;
@@ -8846,7 +8858,10 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
             if ((arith||cmp) && is_integer(l) && is_integer(r) && !types_equal(l,r)) {
                 int l_lit = node->children[0] && node->children[0]->kind==NODE_INT_LIT;
                 int r_lit = node->children[1] && node->children[1]->kind==NODE_INT_LIT;
-                if (l_lit ^ r_lit)
+                /* 127.632: only a literal that fits a narrow operand adopts
+                 * its type; past that, `b.get(i)*65536` is i64 arithmetic
+                 * (int_operand_widens, below). */
+                if ((l_lit ^ r_lit) && !lit_operand_wide(cx->src,node,l,r))
                     return cmp?mk_type(A,TY_BOOL):(l_lit?r:l);
             }
             /* Story 114.10: array concatenation via `+` (`arr + arr`,

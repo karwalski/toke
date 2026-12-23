@@ -934,6 +934,13 @@ Tests: `C1860`–`C1866`, `D605`–`D608` (`6055e9ca`, `c79119a7`, `e5678505`, `
   binding of a match or `if` with one integer literal arm also had no type, so
   its arithmetic was not judged at the other arm's width. A literal or such a
   value on the *left* of a `u8` (`100+y`) failed to build (E9003). Test: C2655.
+- **An integer literal that does not fit a narrow operand makes the operation
+  `i64`** (127.632). It took the narrow type, so with `y:u8` 200 `y<300` was
+  false and `y+300` was 244; they are true and 500, `b.get(i)*65536` is the
+  64-bit product, and `let v:u8=y+300` is E4031. An `i64` *value* beside a
+  narrow one was cut to 8 bits as well (`y+w` with two 200s was -112, now 400),
+  and `y<<1` on a real `u8` is 400. `~y` on one failed to build (E9003).
+  Test: C2655.
 - **Arithmetic on an array names the array as the bad operand** (127.671).
   `a+1` on an `@i64` said "expected '@(i64)', got 'i64'", which blames the
   integer; it now says "'+' requires numeric operands: the left side is

@@ -2928,14 +2928,14 @@ static const char *narrow_int_ir(const Type *t) {
     }
 }
 
-/* lit_wider_than (127.632) -- is `n` an integer literal above the largest value
- * of the narrow integer type `t`? */
-static int lit_wider_than(Ctx *c, const Node *n, const Type *t) {
-    const char *ir = narrow_int_ir(t);
-    if (!ir || !n || n->kind != NODE_INT_LIT) return 0;
-    char b[NAME_BUF]; tok_cp(c->src, n, b, sizeof b);
-    const int bits = atoi(ir + 1) - (type_is_unsigned(t) ? 0 : 1);
-    return strtoull(b, NULL, 10) >= (1ULL << bits);
+/* binop_at_i64 (127.632) -- with a narrow operand on at least one side (IR
+ * types lty, rty), is this integer operation computed at 64 bits?  When the
+ * checker says its result is an i64, and for a comparison of unequal widths. */
+static int binop_at_i64(const Node *n, const char *lty, const char *rty) {
+    const int cmp = n->op == TK_LT || n->op == TK_GT || n->op == TK_EQ ||
+                    n->op == TK_LE || n->op == TK_GE || n->op == TK_NE;
+    if (cmp) return !strcmp(lty, "i64") || !strcmp(rty, "i64");
+    return n->rtype && n->rtype->kind == TY_I64;
 }
 
 /* binop_is_unsigned — lower this integer binary operation with unsigned
@@ -5629,6 +5629,18 @@ static int emit_expr(Ctx *c, const Node *n)
             lhs = z;
             lty = rty;
         }
+        /* 127.632: a narrow operand beside an i64 one -- a value, or a literal
+         * that does not fit it -- is widened by its own signedness; the i64
+         * one was cut to the narrow width (`y<300` false, `y+w` -112 for two
+         * 200s).  So is a narrow operand of an operation the checker made an
+         * i64 (`y<<1`). */
+        if (!is_float_binop && (is_narrow_int || rhs_narrow_int) &&
+            binop_at_i64(n, lty, rty)) {
+            lhs = widen_elem_i64(c, lhs, lty, n->children[0]);
+            rhs = widen_elem_i64(c, rhs, rty, n->children[1]);
+            lty = rty = "i64";
+            is_narrow_int = rhs_narrow_int = 0;
+        }
         /* Coerce mismatched narrow-int / i64 operands to the same type */
         if ((is_narrow_int || rhs_narrow_int) && strcmp(lty, rty) && !is_float_binop) {
             rhs = coerce_value(c, rhs, rty, lty);
@@ -5707,15 +5719,10 @@ static int emit_expr(Ctx *c, const Node *n)
          * expr_llvm_type answers); a `<<` of two narrow values is cut to it
          * afterwards (one by a literal is an i64 to the checker). */
         const char *held = !strcmp(lty, "i64") ? narrow_int_ir(n->rtype) : NULL;
-        const int div_op = n->op == TK_SLASH || n->op == TK_PERCENT;
-        /* A literal wider than the type (127.699) is not a divisor at its
-         * width: `r/256` is 0, not a division by zero. */
-        const int wide_div = held && div_op &&
-            (lit_wider_than(c, n->children[0], n->rtype) ||
-             lit_wider_than(c, n->children[1], n->rtype));
-        const int cut_after = n->op == TK_SHL || (wide_div && !rhs_narrow_int);
-        if (held && !wide_div && (div_op || n->op == TK_PLUS ||
-                                  n->op == TK_MINUS || n->op == TK_STAR)) {
+        const int cut_after = n->op == TK_SHL;
+        if (held && !cut_after &&
+            (n->op == TK_PLUS || n->op == TK_MINUS || n->op == TK_STAR ||
+             n->op == TK_SLASH || n->op == TK_PERCENT)) {
             lhs = coerce_value(c, lhs, "i64", held);
             rhs = coerce_value(c, rhs, "i64", held);
             lty = held;
@@ -5726,7 +5733,9 @@ static int emit_expr(Ctx *c, const Node *n)
         const char *ity = lty; /* e.g. "i64", "i32", "i16", "i8" */
         /* 127.217: u8..u64 share the signed types' IR widths; signedness
          * comes from the checker. */
-        const int uns = binop_is_unsigned(n);
+        const int i64_result = n->rtype && n->rtype->kind == TY_I64 &&  /* 127.632: */
+            (n->op == TK_PLUS || n->op == TK_MINUS || n->op == TK_STAR); /* `y-300` */
+        const int uns = !i64_result && binop_is_unsigned(n);
         /* Checked arithmetic for +, -, * (D2=E) — only for i64 */
         if ((n->op == TK_PLUS || n->op == TK_MINUS || n->op == TK_STAR) && !strcmp(ity, "i64")) {
             const char *intrinsic;
@@ -5862,8 +5871,14 @@ static int emit_expr(Ctx *c, const Node *n)
         else if (n->op == TK_TILDE) {
             /* 114.8: bitwise NOT — flip all bits (xor with all-ones). */
             const char *utyn = expr_llvm_type(c, n->children[0]);
-            const char *ity = strcmp(utyn, "i64") ? "i64" : utyn;
-            fprintf(c->out, "  %%t%d = xor %s %%t%d, -1\n", t, ity, v);
+            const char *held = !strcmp(utyn, "i64") ? narrow_int_ir(n->rtype) : NULL;
+            fprintf(c->out, "  %%t%d = xor %s %%t%d, -1\n", t, utyn, v);
+            if (held) {   /* 127.632: at the operand's width, as in a binary */
+                int nv = coerce_value(c, t, "i64", held);
+                t = next_tmp(c);
+                fprintf(c->out, "  %%t%d = %s %s %%t%d to i64\n", t,
+                        type_is_unsigned(n->rtype) ? "zext" : "sext", held, nv);
+            }
         }
         else if (n->op == TK_BANG) {
             /* If operand is i64 (integer), convert to i1 first via icmp ne 0 */
@@ -10519,6 +10534,9 @@ static const char *expr_llvm_type(Ctx *c, const Node *n) {
             /* 135.19 (1): an array `+` over i64-held handles is a concat
              * (see emit_expr) and yields the i8* tk_array_concat returns. */
             if (n->op == TK_PLUS && plus_has_array_operand(c, n)) return "i8*";
+            if (strcmp(lt, "double") && strcmp(lt, "float") &&   /* 127.632 */
+                strcmp(rt, "double") && strcmp(rt, "float") &&
+                binop_at_i64(n, lt, rt)) return "i64";
             /* For narrow/float types, return the operand type */
             if (!strcmp(lt, "double") || !strcmp(lt, "float") ||
                 !strcmp(lt, "i32") || !strcmp(lt, "i16") || !strcmp(lt, "i8"))
@@ -10531,6 +10549,7 @@ static const char *expr_llvm_type(Ctx *c, const Node *n) {
         case TK_AMP: case TK_PIPE: case TK_CARET:
         case TK_SHL: case TK_SHR: {
             const char *lt = expr_llvm_type(c, n->children[0]);
+            if (binop_at_i64(n, lt, "i64")) return "i64";        /* 127.632 */
             if (!strcmp(lt, "i32") || !strcmp(lt, "i16") || !strcmp(lt, "i8"))
                 return lt;
             return "i64";
