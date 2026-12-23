@@ -393,6 +393,12 @@ static void record_status(ProcessHandle *h, int status)
 static WaitResult reaped_result(const ProcessHandle *h)
 {
     WaitResult r = {0, 0, PROCESS_ERR_NONE, NULL, 0};
+    if (h->wait_failed) {   /* 127.615: no status was ever recorded */
+        r.is_err   = 1;
+        r.err_kind = PROCESS_ERR_IO;
+        r.err_msg  = "waitpid() failed";
+        return r;
+    }
     if (h->term_signal) {
         r.is_err   = 1;
         r.err_kind = PROCESS_ERR_SIGNALED;
@@ -639,11 +645,13 @@ WaitResult process_timeout(ProcessHandle *h, uint64_t timeout_ms)
     } while (waited == -1 && errno == EINTR);
 
     if (waited != h->pid) {
-        mark_reaped(h);   /* 138.48 */
-        r.is_err   = 1;
-        r.err_kind = PROCESS_ERR_IO;
-        r.err_msg  = "waitpid() failed";
-        return r;
+        /* 138.48: the handle is done with (its stdin closes, its pipes are
+         * drained).  127.615: but no status was read, so the record says so
+         * -- before, exit_code stayed 0 and every later process_wait
+         * answered $ok 0, a success that never happened. */
+        mark_reaped(h);
+        h->wait_failed = 1;
+        return reaped_result(h);
     }
     record_status(h, status);   /* 127.596: one place stores how it ended */
     return reaped_result(h);
