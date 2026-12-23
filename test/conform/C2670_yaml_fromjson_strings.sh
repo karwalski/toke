@@ -23,13 +23,13 @@
 #   4. yaml.tojson(yaml.fromjson(j)) is j, for a mapping and a sequence of
 #      ~2,000 strings (every ASCII character alone, first and last; every
 #      reserved word; random mixtures), compared by Python's JSON parser, and
-#      for [], {}, [1] and [""] ([] came back as {});
+#      for [], {}, [1] and [""] ([] came back as {}), and long keys;
 #   5. when Python has PyYAML (an independent YAML 1.1 reader): it reads the
 #      same strings back (skipped otherwise).
 #
 # Negative control: TKC_STDLIB_DIR=<tree at a48914e2>/src/stdlib -> every
 # case of groups 1, 3 and 5 fails, and in group 4 all but {}, [1] and [""]
-# (28 failures, 5 passed; group 2 passes).
+# (29 failures, 5 passed; group 2 passes).
 #
 # Story: 127.640
 set -uo pipefail
@@ -168,6 +168,10 @@ for j in '[]' '{}' '[1]' '[""]'; do
     if [ "${got}" = "$j" ]; then pass "yaml.tojson(yaml.fromjson(${j})) is ${j}"
     else fail "yaml.tojson(yaml.fromjson(${j})): got ${got}"; fi
 done
+python3 -c 'print("{\"" + "k" * 1100 + "\":1,\"a: " + "k" * 1100 + "\":\"x\"}", end="")' > long.json
+if [ "$(C2670_MODE=json C2670_IN=long.json tk_run ./p 2>&1)" = "$(cat long.json)" ]; then
+    pass "std.yaml reads back keys of 1,100 characters (YAML itself allows 1,024: 127.706)"
+else fail "std.yaml reads back keys of 1,100 characters"; fi
 if python3 -c 'import yaml' 2>/dev/null; then
     for d in seq map nest; do
         C2670_MODE=yaml C2670_IN=$d.json tk_run ./p > $d.yaml 2> $d.err

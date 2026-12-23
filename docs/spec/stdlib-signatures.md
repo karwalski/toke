@@ -196,9 +196,11 @@ f=tojson(s:$str):$str
 bytes per input byte or 256 MiB, whichever is smaller, or a value is nested
 more than 256 levels deep (127.577; `docs/stdlib/yaml.md`).  `enc` writes a
 string by the same rule, and also quotes text that would not be safe inside a
-flow collection (127.703).  Every string and
-key reads back as itself: escapes are decoded, and text a YAML reader would
-take for something else is double-quoted (127.640).
+flow collection (127.703).  Every string and key reads back as itself: escapes
+are decoded, and text a YAML reader would take for something else is
+double-quoted (127.640).  One exception: a mapping key written in more than
+1,024 characters reads back only in `std.yaml`, because YAML does not allow one
+there (127.706).
 
 ### std.i18n
 
