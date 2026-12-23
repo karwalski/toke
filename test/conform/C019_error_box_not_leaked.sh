@@ -127,18 +127,19 @@ ir_hasnt "a record-typed error box does not call malloc" \
     "@malloc(i64 16) ; struct_lit myerr" "${REC_ERR}"
 
 # The `!` propagation path synthesised its own 16-byte box (127.56) and leaked
-# it exactly like the returned one.
+# it exactly like the returned one.  127.587 made `!` from a std call into a
+# user sum E4076, so the box is reached here through a map lookup's miss,
+# which that check does not judge yet (127.631).
 PROP='
 m=t;
 i=io:std.io;
-i=file:std.file;
 t=$myerr{$bad:bool};
-f=rd(p:$str):$str!$myerr{
-  let s=file.read(p)!$myerr;
+f=rd(m:@($str:$str);k:$str):$str!$myerr{
+  let s=m.get(k)!$myerr;
   <s
 };
 f=main():i64{
-  let r=mt rd("c019_no_such_file.txt"){$ok:v v;$err:e "ERR"};
+  let r=mt rd(@("a":"x");"c019"){$ok:v v;$err:e "ERR"};
   io.println(r);
   <0
 };'
