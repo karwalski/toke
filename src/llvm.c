@@ -7893,11 +7893,9 @@ static int emit_expr(Ctx *c, const Node *n)
         /* expr!$ErrType — evaluate inner expr; if null/zero (Err), early-return
          * null/0 from the current function, propagating the error to the caller.
          * If non-null/non-zero (Ok), continue with the unwrapped value.
-         * Exception: void-returning calls can't signal error via return value;
-         * treat them as always-Ok (no check emitted). */
+         * A void call signals failure only on the error channel (127.682). */
         int sv = emit_expr(c, n->children[0]);
         const char *sty = expr_llvm_type(c, n->children[0]);
-        if (!strcmp(sty, "void")) return sv; /* void fn → always Ok, no check */
         /* 114.53/54/55: a string→number parse wrapper or a user `T!$err` call
          * signals failure via tk_current_error, so propagate on that rather than
          * the value-vs-0 sentinel (which a 0/0.0 ok value collides with). */
@@ -7947,7 +7945,14 @@ static int emit_expr(Ctx *c, const Node *n)
                 if (is_num_parse_wrapper(prv)) prop_cur_err = 1;
                 else if (is_file_errbox_wrapper(prv)) prop_cur_err = 1;  /* 135.12 */
                 else if (is_stdlib_slot_wrapper(prv)) prop_cur_err = 1;  /* 127.193 */
-                if (prv && is_stdlib_slot_wrapper(prv) && c->cur_fn_err[0]) {
+                /* 127.682: a `void!E` glue returns a STATUS word, 0 for ok
+                 * (127.95), which the value sentinel below read backwards:
+                 * `w.send(c;m)!$wserr` re-raised every success and went on
+                 * after every failure.  Each one keeps the slot (C375 check
+                 * 6), so it is judged there like any other. */
+                else if (is_void_err_union_wrapper(prv)) prop_cur_err = 1;
+                if (prv && (is_stdlib_slot_wrapper(prv) || is_void_err_union_wrapper(prv))
+                    && c->cur_fn_err[0]) {
                     char wb[128], eb[128];
                     snprintf(wb, sizeof wb, "%s", prv);
                     const char *from = stdlib_err_payload_type(c, wb, eb, sizeof eb);
@@ -7990,6 +7995,10 @@ static int emit_expr(Ctx *c, const Node *n)
                 }
             }
         }
+        /* A void call with no error channel is always ok.  127.682: one that
+         * declares `void!$e` has the channel, and returning here for it too
+         * dropped every failure: the caller went on as if it had succeeded. */
+        if (!strcmp(sty, "void") && !prop_cur_err) return sv;
         int prop_lbl = next_lbl(c);
         int prop_cond = next_tmp(c);
         if (prop_cur_err) {
@@ -8004,8 +8013,8 @@ static int emit_expr(Ctx *c, const Node *n)
         else if (!strcmp(sty, "i8") || !strcmp(sty, "i16") || !strcmp(sty, "i32")) {
             int zx = next_tmp(c);
             fprintf(c->out, "  %%t%d = sext %s %%t%d to i64\n", zx, sty, sv);
-            sv = zx;
-            fprintf(c->out, "  %%t%d = icmp ne i64 %%t%d, 0\n", prop_cond, sv);
+            /* 127.681: the value keeps its own type (expr_llvm_type says so) */
+            fprintf(c->out, "  %%t%d = icmp ne i64 %%t%d, 0\n", prop_cond, zx);
         } else
             fprintf(c->out, "  %%t%d = icmp ne i64 %%t%d, 0\n", prop_cond, sv);
         fprintf(c->out, "  br i1 %%t%d, label %%prop_ok%d, label %%prop_err%d\n",
@@ -8076,6 +8085,9 @@ static int emit_expr(Ctx *c, const Node *n)
               fprintf(c->out, "  ret double 0.0\n");
           else if (!strcmp(rt, "float"))
               fprintf(c->out, "  ret float 0.0\n");
+          /* 127.681: a narrow-int result (`i32!$e`, `u8!$e`) is no pointer */
+          else if (!strcmp(rt, "i8") || !strcmp(rt, "i16") || !strcmp(rt, "i32"))
+              fprintf(c->out, "  ret %s 0\n", rt);
           else
               fprintf(c->out, "  ret i8* null\n");
         }
