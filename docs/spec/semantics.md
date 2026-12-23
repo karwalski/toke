@@ -449,11 +449,13 @@ concurrency construct is spelled with the keyword `sc` (Section 7.1), so
 diagnostic: `spawn` followed by `&` or by an identifier (`fn` of a
 closure, or the name of a `():T` value, the cases Section 7.1.10 gives a
 `fix`) is `[errors.md E2038]` (ADR-0017 D7.2). An identifier followed by an
-identifier is never valid otherwise. `spawn&x`, the bitwise and of a binding
-named `spawn`, is the one valid spelling the recogniser also takes; it is an
-open question for 127.572. *Implemented by 127.569 and 127.572: since
-127.569 `spawn` is an ordinary identifier everywhere except that, inside an
-`sc` block, those two spellings still parse as the retired spawn form (the
+identifier is never valid otherwise, so the parser recognises that spelling
+alone. `spawn&x` is the bitwise and of `spawn` and `x` whenever a
+declaration named `spawn` is in scope; only when none is does name
+resolution take `spawn &name` (or `spawn &alias.f`), as a whole expression,
+for the withdrawn form (127.603). *Implemented by 127.569, 127.603 and
+127.572: `spawn` is an ordinary identifier everywhere except that, inside an
+`sc` block, those spellings still compile as the retired spawn form (the
 `std.task` path, unchanged), and 127.572 makes them E2038.*
 
 ### 4.4 Forward Declaration

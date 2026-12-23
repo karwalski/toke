@@ -47,8 +47,9 @@
 #     type `sc():T` is a type, and in an expression it stands alone (the
 #     typed-empty literals `@(sc():i64)`, `@($str:sc():i64)`), with no postfix
 #     or cast after it.  The withdrawn `spawn &f` / `spawn g` / `spawn fn..`
-#     form, which the parser still reads inside `sc{}` until 127.572 makes it
-#     E2038, is not in this grammar: `spawn` is an ordinary identifier here.
+#     form, which the compiler still reads inside `sc{}` until 127.572 makes
+#     it E2038, is not in this grammar: `spawn` is an ordinary identifier
+#     here, and `spawn&x` the bitwise and, as in the parser (127.603).
 
 root        ::= ws moddecl (sep importdecl)* (sep typedecl)* (sep constdecl)*
                 (sep letstmt)* (sep funcdecl)* (ws ";")? ws
