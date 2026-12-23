@@ -23,8 +23,13 @@
 #
 # WHAT IS ASSERTED.  The parser's / decoder's OWN message text, not merely a
 # non-empty string: direct match, let-bound match, `!` into a same-layout
-# record, `!` into a sum (falls through to the last arm, no crash), and the
-# success path of each module still taking $ok.
+# record, `!` into a sum, and the success path of each module still taking $ok.
+#
+# 127.581: `!` into a sum re-raises the error payload-less, a box with no
+# variant (tag -1).  It fell through to the match's LAST arm (`$worse`, `$d`)
+# -- a variant it is not.  It now stops with RT012 (runtime-abi.md section 9);
+# the two cases run as programs of their own (sum_toml.tk, sum_json.tk), since
+# the trap ends the program.
 #
 # Stories: 135.5b, 127.182
 
@@ -77,9 +82,6 @@ f=main():i64{
   mt r{$ok:v io.println("toml let: ok");$err:e io.println(str.concat("toml let: ";e.msg))};
   mt toml.load("a = 1"){$ok:v io.println("toml ok: ok");$err:e io.println(str.concat("toml ok: ";e.msg))};
   mt viarec("x = = 1"){$ok:v io.println("toml via record: ok");$err:e io.println(str.concat("toml via record: ";e.msg))};
-  mt viasum("x = = 1"){$ok:v io.println("toml via sum: ok");$err:e mt e{$bad:m io.println("toml via sum: bad");$worse:n io.println("toml via sum: last arm")}};
-  let jo=mt json.dec("{\"a\":1}"){$ok:v v;$err:e 0};
-  mt jsum(jo){$ok:v io.println("json via foreign sum: ok");$err:e mt e{$a:x io.println("json via foreign sum: a");$b:x io.println("json via foreign sum: b");$c:m io.println("json via foreign sum: c (a JsonErr box read as this sum)");$d:x io.println("json via foreign sum: last arm")}};
   mt image.decode(str.bytes("not an image at all")){$ok:v io.println("image direct: ok");$err:e io.println(str.concat("image direct: ";e))};
   let im=image.decode(str.bytes("abc"));
   mt im{$ok:v io.println("image let: ok");$err:e io.println(str.concat("image let: ";e))};
@@ -92,8 +94,6 @@ EXPECTED='toml direct: line 1: syntax error
 toml let: line 1: syntax error
 toml ok: ok
 toml via record: line 1: syntax error
-toml via sum: last arm
-json via foreign sum: last arm
 image direct: image_decode: not a PNG or TIFF file (bad signature)
 image let: image_decode: buffer too short to be a valid image
 tiffpages: image.tiffpages: not a TIFF file, or its IFD chain is malformed'
@@ -120,6 +120,59 @@ else
         FAIL=$((FAIL + 1))
     fi
 fi
+
+cat > sum_toml.tk <<'EOF'
+m=p;
+i=toml:std.toml;
+i=json:std.json;
+i=io:std.io;
+t=$serr{$bad:$str;$worse:i64};
+t=$s4{$a:i64;$b:i64;$c:$str;$d:i64};
+f=jsum(o:$jsonval):bool!$s4{
+  let v=json.bool(o;"nope")!$s4;
+  <v
+};
+f=viasum(s:$str):i64!$serr{
+  let v=toml.load(s)!$serr;
+  <1
+};
+f=main():i64{
+  mt viasum("x = = 1"){$ok:v io.println("toml via sum: ok");$err:e mt e{$bad:m io.println("toml via sum: bad");$worse:n io.println("toml via sum: last arm")}};
+  <0
+};
+EOF
+cat > sum_json.tk <<'EOF'
+m=p;
+i=toml:std.toml;
+i=json:std.json;
+i=io:std.io;
+t=$serr{$bad:$str;$worse:i64};
+t=$s4{$a:i64;$b:i64;$c:$str;$d:i64};
+f=jsum(o:$jsonval):bool!$s4{
+  let v=json.bool(o;"nope")!$s4;
+  <v
+};
+f=viasum(s:$str):i64!$serr{
+  let v=toml.load(s)!$serr;
+  <1
+};
+f=main():i64{
+  let jo=mt json.dec("{\"a\":1}"){$ok:v v;$err:e 0};
+  mt jsum(jo){$ok:v io.println("json via foreign sum: ok");$err:e mt e{$a:x io.println("json via foreign sum: a");$b:x io.println("json via foreign sum: b");$c:m io.println("json via foreign sum: c (a JsonErr box read as this sum)");$d:x io.println("json via foreign sum: last arm")}};
+  <0
+};
+EOF
+for c in toml:serr json:s4; do
+    k="${c%%:*}"; sn="${c#*:}"
+    if "${TKC}" --allow-all --out "sum_${k}_bin" "sum_${k}.tk" >compile.log 2>&1; then
+        ./sum_${k}_bin >/dev/null 2>e.txt; rc=$?; got="$(head -1 e.txt) rc=${rc}"
+        want="RT012: match on a \$${sn} value: no arm for its variant (tag -1) rc=1"
+        if [ "${got}" = "${want}" ]; then echo "  PASS: ${k} via sum traps RT012"; PASS=$((PASS + 1))
+        else echo "  FAIL: ${k} via sum: expected [${want}], got [${got}]"; FAIL=$((FAIL + 1)); fi
+    else
+        echo "  FAIL: sum_${k}.tk did not compile"; FAIL=$((FAIL + 1))
+    fi
+done
 
 echo "--------------------------------------"
 echo "Results: ${PASS} passed, ${FAIL} failed"

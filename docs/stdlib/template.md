@@ -30,12 +30,15 @@ Variable bindings map: string key to string value.
 
 ### $tmplerr
 
-Template error with human-readable message and byte offset in source.
+Template error with human-readable message, byte offset in source, and kind.
 
 | Field | Type | Meaning |
 |-------|------|---------|
-| msg | $str | Human-readable error message |
-| pos | u64 | Byte offset in source where the error occurred |
+| msg | $str | Human-readable error message. The wording is not an interface |
+| pos | u64 | Byte offset in source where the error occurred (0 when none is known) |
+| kind | $str | The stable token to branch on: `compile` (`tpl.compile`, or `tpl.render` of a template that is missing or does not compile), `file` (`tpl.renderfile`: the file cannot be read or does not compile) or `toolarge` (the render would pass its bound; see Output bound) |
+
+`kind` is new in 127.579: a `$tmplerr{...}` record literal now names it too.
 
 ## Functions
 
@@ -68,6 +71,24 @@ Template error with human-readable message and byte offset in source.
 `ZtokeZ` in the output marks a value that was refused. `{{name|raw}}` writes the value unchanged, for HTML you produced yourself and trust; it is the only way to do so.
 
 Two things the escaper does not read: character references written in the template text inside an attribute (`onclick="f(&quot;{{v}}&quot;)"`), and JavaScript regular-expression literals. Where they could mislead it, the JavaScript and CSS escapers' output still contains no quote, slash, asterisk, newline or angle bracket, so the value can come out wrong but not as code.
+
+## Output bound
+
+An `{{#each}}` writes its body once per item, so a render's output grows with (body + values) x items while its input grows with body + items: a 32 KiB value rendered once per item of a 32 KiB list is 358 MB, and an `{{#each}}` inside an `{{#each}}` of the same list squares the items. `tpl.render` and `tpl.renderfile` therefore return `$tmplerr` with kind `toolarge` when the output would be longer than **1 MiB + 64 bytes per byte of input**, and never longer than **256 MiB** whatever the input. The input is the template, every registered partial, and every var's key and value. The render's steps (one per node rendered, and one per `{{#each}}` item visited) are held to the same number, so an `{{#each}}` nest that writes nothing still ends. Either way the call returns the error instead of output: never a truncated or partial page, since a cut page would be a silent wrong answer.
+
+The bound is far from ordinary pages. No template in ooke or the website uses `{{#each}}`, and their renders write about one byte per byte of template and values; contextual escaping writes at most about ten bytes for one; and any render whose output is under 1 MiB, with fewer than 1 Mi steps, always succeeds. Each `{{#each}}` list is parsed once per render, however many times it is iterated (until 127.579 an inner `{{#each}}` re-parsed its list for every outer item).
+
+```toke
+m=app;
+i=tpl:std.template;
+
+f=render(t:$tmpl;v:$tmplvars):$str{
+  <mt tpl.render(t;v) {
+    $ok:s  s;
+    $err:e (if(e.kind=="toolarge"){"<p>too much to show</p>"}el{""})
+  }
+};
+```
 
 ## Usage
 

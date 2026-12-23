@@ -40,6 +40,8 @@ toke 3.2.0 already accepts, so it builds on both.
 | 14 | **What `task.spawn(s;f)` and `sc{ spawn f }` run must be a function value taking no parameters: E4081** (127.549). `task.tki` declares the parameter `i64`, so any integer checked clean and the pool thread called it as code; a function with parameters read garbage for them; and `task.spawn(s;w())` / `spawn w()` called `w` at once, on the spawning thread, and spawned its result. Each is now E4081 at `--check` (type_check, `expected` `():T`, `got` the operand's type), with no `fix`. `&w`, a bare function name, a closure and a call returning a `():T` closure are unchanged. Measured: no site in the toke tree (outside the parse-only grammar fragments and the python-view fixture, which are not type-checked), ooke main or the website calls task.spawn or `spawn`. | 127.549 | write `&w` (or a closure) for the function the task should run; to run a function with arguments, spawn a closure that calls it |
 | 15 | **A `.sort` comparator must return `i64`: a `bool`, `f64` or other non-`i64` comparator is E4031** (owner decision 2026-11-28; toke-spec-v0.4 §L). `tk_arr_sort` orders by the sign of the comparator's result, so a bool predicate (`f=gt(a:i64;b:i64):bool{<a>b}`) answers only two ways -- `gt(a;b)` is 1 and `gt(b;a)` is 0 -- which is not an order: `@(5;3;9;1;7;2;8;4;6;0;15;11;13;12;14;10;19;17;18;16;3;9;1).sort(&gt)` checked clean and printed `[11,3,9,1,7,2,8,4,6,0,5,10,...]`, while short inputs happened to come out sorted. 127.552 accepted a bool or any numeric return; the three-way `(T;T):i64` comparator is now the one accepted form, so `f64` and the other integer widths are refused with bool (an unsigned `a-b` wraps and never goes negative). **E4031 on the comparator argument, no `fix`**, `expected` `(T;T):i64`, `got` the value's signature, through `&f`, a closure literal, `let g=&f` and a function-typed parameter; a closure with no declared return is not judged, and `xs.sort()` stays E4026. No other combinator takes a comparator. Measured before landing (batch Z293, read-only): no `.sort` call with a non-`i64` comparator in the toke tree (8 `.tk` sources, the doc programs), ooke `main`, the website, toke-test-programs (0 files sort) or the corpus (0 of the regen shard records sort through `.sort(`; the 2,917 generation prompts and `regen/syntax_card.md` name only `xs.sort(&cmp)`). In the toke tree, C2314's two "clean" rows for a bool and an f64 comparator now expect E4031. | 127.557 | Return a three-way `i64`: `a-b` ascending, `b-a` descending; for a bool `gt`, write `f=cmp(a:i64;b:i64):i64{<a-b}`; over `f64` or another type, `f=cmpf(a:f64;b:f64):i64{if(a<b){<0-1};if(a>b){<1};<0}` (`s.compare(a;b)` for `str`). Conformance: C2314, C2315, C2316. |
 | 16 | **`toon.tojson` is `$str!$toonerr`, and `$toonerr` gains `$toolarge`** (127.546, owner decision 2026-11-28). The JSON is refused with `$toolarge`, never truncated, when it would exceed 1 MiB + 64 bytes per input byte or 256 MiB (see Security fixes). A use of the result as a plain `$str` is now **E4031** naming the union (`got 'str!$toonerr'`), no `fix`. A malformed schema header still converts to `[]`. Measured before landing: no `toon.tojson` call in ooke `main`, the website's sources, toke-test-programs, toke-mcp or toke-corpus; in the toke tree, conformance scripts C510, C1671 and C2290 and the examples in `docs/stdlib/toon.md` and `docs/reference/data-formats.md` were migrated. An existing match over `$toonerr` with the three old arms still compiles (the checker does not judge variant coverage of a std error sum, filed separately), and a `$toolarge` reaching it takes its last arm. | 127.546 | `mt toon.tojson(t){$ok:s s;$err:e <your value>}`, or `!` in a fallible function; add a `$toolarge:m ..` arm to a match over `$toonerr` |
+| 17 | **A match on the error sum of a fallible call must cover every variant: E4010** (127.581). A user `t=` sum missing a variant was E4010, but `mt file.read(p){$ok:v ..;$err:e mt e {$notfound:m ..}}` and `mt toon.dec(..){$ok:v ..;$err:e mt e {$parse:m m;$type:m m}}` checked clean: the `$err` binding was untyped, so the coverage judgement never saw the sum. At run time an unlisted variant took the match's last arm, so a std error sum gaining a variant (as `$toonerr` gains `$toolarge`) silently misrouted every old match. Now judged as a user sum is -- **E4010 `non-exhaustive match: missing variant(s) ...`, no `fix`** -- for the `$err:e` binding of any call whose error type is a sum (std, another user module, or a local `T!$e` function; direct or through an immutable `let`), a parameter or `let` annotated with an imported sum (`e:$fileerr`), and the flat form `mt f(..){$ok:v ..;$v1:m ..}`. The grammar has no wildcard arm; an `$err:e` arm that does not match on `e` still covers the whole error side. E4010 on a user sum drops its prose `fix` ("add the missing match arm(s)"; errors.md gives E4010 none). **Runtime:** the sum-tag dispatch tests every arm, and a tag no arm names -- including the payload-less box (tag -1) that `!` makes when it re-raises a std error into a user sum, and a flat match's nil payload -- traps **RT012** (`tk_match_trap`) instead of running the last arm. Measured before landing (`--check`, this checker against `0c36c323`, every source with an `$err:` arm): toke tree 133 `.tk` sources and 524/524 doc programs, 0 newly refused; conformance scripts C100 (three 3-of-10 `$fileerr` matches), C562 (a 6-of-10 `$fileerr` match) and C083 (two `!`-into-a-sum cases that asserted the last arm) were latent bugs and are fixed; ooke `main` 0 of 24, the website 0 of 2, the corpus 0 of 2,159 (1,886 regen records, 163 regen `.tk`, 110 phase-2 records). | 127.581 | list every variant of the error sum (`$fileerr` has ten: see `docs/stdlib/file.md`), or handle the error side with `$err:e <value>` without matching on `e`; for a `!` re-raise into your own sum, match the std error and return one of your variants |
+| 18 | **`$tmplerr` gains a `kind` field, and `tpl.render` / `tpl.renderfile` refuse a render past their bound with kind `toolarge`** (127.579). `kind` is the stable token to branch on: `compile`, `file` or `toolarge`. A render whose output would exceed 1 MiB + 64 bytes per input byte (template, registered partials, every var's key and value) or 256 MiB, or whose steps (nodes rendered and `{{#each}}` items visited) would exceed that number, returns the error and no output, never a truncated one (see Security fixes). The signatures do not change. A `$tmplerr{msg:..;pos:..}` record literal is now **E4077** (`leaves out field 'kind'`), no `fix`. Measured before landing: no `$tmplerr` literal and no `{{#each}}` template in the toke tree, ooke `main`, the website's sources, toke-test-programs or toke-mcp; each of the website's 29 templates renders byte for byte as before through `tpl.renderfile` (with its largest docs page, 153 KB, as the body). | 127.579 | add `kind:""` (or the kind you mean) to a `$tmplerr` literal; branch on `e.kind=="toolarge"` in a `$err` arm to tell the bound from a compile failure |
 
 Measured before the flip with this checker against main `685aa852` (rows 127.319, 127.323
 and 127.462, batch Z211): 92 of 695 toke-tree sources and 15 of 509 documentation programs;
@@ -288,6 +290,41 @@ programs only, never a recommendation, a `--fix` rule or a diagnostic `fix`.
 
 ### Security fixes
 
+- **`tpl.render` no longer turns 64 KB of data into hundreds of megabytes**
+  (127.579). An `{{#each}}` writes its body once per item, so the output grows
+  with (body + values) x items while the input grows with body + items:
+  `{{#each xs}}{{big}}{{/each}}` with a 32 KiB `big` and a 32 KiB list of
+  10,922 empty strings rendered 357,892,096 bytes at 718 MB max RSS, and an
+  `{{#each}}` inside an `{{#each}}` of the same list squares the items. The
+  output may now be at most 1 MiB + 64 bytes per input byte and never more than
+  256 MiB, and the render's steps are held to the same number (so a nest that
+  writes nothing still ends); past either, `tpl.render`, `tpl.renderfile` and
+  the C render functions return `$tmplerr` kind `toolarge` (C: NULL,
+  `TMPL_ST_TOOLARGE` from the new `_st` forms) and no output, never a truncated
+  page: that render now fails in 0.01 s at 9 MB RSS. Each `{{#each}}` list is
+  parsed once per render; an inner `{{#each}}` re-parsed it for every outer
+  item, so a nest over a 5,000-item list took 1.5 s of CPU before writing
+  anything (now refused in 0.1 s; a 1,000-item nest renders in 0.04 s). No
+  template in ooke or the website uses `{{#each}}`; any render under 1 MiB
+  of output always succeeds. Breaking changes row 18 (the `kind` field).
+  C2392 and C2393 test the error, the exact output and step boundaries and
+  the ceiling.
+- **`csv` `opts.ragged` `"pad"` no longer turns a small file into hundreds of
+  millions of fields** (127.578). Padding writes a `""` field for every
+  missing column of every short row, so its fields grow with width x rows while
+  the input grows with width + rows: a 65,536-byte input (a 10,000-column
+  header, then 22,768 rows `x`) made 227,690,000 fields, 5.0 s of CPU and
+  950 MB max RSS; 1,000 columns x 31,768 rows made 779 MB. Over a reader's
+  life `"pad"` now adds at most 1 Mi + 8 empty fields per input byte, and never
+  more than 32 Mi; the row that would pass the bound is refused with `$csverr`
+  kind `toolarge` (a new kind; the type is unchanged) on its line and the
+  reader ends, as after every other refusal, so no row is handed out
+  half-padded. Both inputs are now refused in under 0.05 s of CPU at 16 MB
+  RSS. Every CSV measured in the workspace pads under 0.01 fields per byte, and
+  a reader that pads fewer than 1 Mi fields is never refused. Every empty field
+  `csv.next`/`csv.parse` return is now one shared sealed `""` rather than a copy
+  each (1,000 x 1,000 padded: 26 MB to 10 MB RSS, same rows). C2390 and C2391
+  test the error, the exact boundary and the 32 Mi ceiling.
 - **`toon.tojson` no longer turns a small document into gigabytes of JSON**
   (127.546). It writes every schema field for every row, so its output grows
   with fields x rows while its input grows with fields + rows: a 65,517-byte
@@ -400,6 +437,22 @@ programs only, never a recommendation, a `--fix` rule or a diagnostic `fix`.
   `test/fuzz/corpus-adversarial/toon_from_json_stray_close_127543.json`.
 
 ### Build and CI gates
+
+- **C2140 no longer fails when two conform runs overlap** (127.584). Its router served
+  on a fixed port, 48247, and the machine-wide gate runs two suites at once. When both
+  reached C2140 together, the later server could not bind, so it exited 7 after its
+  registration diagnostics, and the other run's server answered its requests. The case
+  then reported `kept req: ... |000` and "the server died", and the last stderr line
+  it quoted was the forged route's expected `router_register_failed ... "the handler is
+  not a function"`. That looked like a genuine handler refused at run time. It was not:
+  the runtime and its handle registry were not at fault (`router.serve` is a
+  single-threaded accept loop). The case now serves on port 0 and reads the port from
+  the server's `server_listening` line. When the server stops, the case reports its
+  exit status. New guard C2380 fails any conformance script that assigns a fixed
+  number to a `*PORT` variable. C1887 is listed as an exception until its own story,
+  127.589, lands. With three copies run at once, the old case failed 4 of 15 runs and
+  the fixed case failed 0 of 60. With another listener holding port 48247, the old case
+  failed every time with the Z296 signature, and the fixed case passed.
 
 - **C663 and C850 no longer fail because the host is busy** (127.558). At load
   averages of 60-250, 4 of C850's 17 checks failed because a compile ran past its 20 s
@@ -751,6 +804,15 @@ Tests: `C1860`–`C1866`, `D605`–`D608` (`6055e9ca`, `c79119a7`, `e5678505`, `
 
 ### Fixed — standard library
 
+- **The C core's `json_pretty` is deleted** (127.580). It wrote into a fixed
+  buffer of 8 bytes per input byte + 64 and dropped every byte past it while
+  reporting success: `[` x 100 then `]` x 100 came back as 1,663 bytes that
+  stop before the first `]`. It was not reachable from toke (`std.json` exports
+  no `json.pretty`; `docs/stdlib/json.md`), and nothing but its unit test and
+  C1600 called it (none in ooke, the website, toke-test-programs or toke-mcp),
+  so it was removed rather than bounded. C API: `json_pretty` is gone from
+  `json.h`. C2394 keeps it gone; exporting `json.pretty` is a story of its own,
+  with an output bound and an error.
 - **`df.filter(d;col;op;val)` reads its `op` and `val` strings** (138.66). The
   glue passed `op`'s pointer to the C filter as its operator code and `val`'s
   pointer bits as the f64 threshold, so every documented call

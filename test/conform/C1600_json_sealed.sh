@@ -26,7 +26,7 @@
 #        - json.c's readers take sealed inputs: a sealed document text,
 #          sealed keys and a sealed dotted path give the same answers as
 #          unsealed ones (json_at, json_member, json_setmember, json_merge,
-#          json_from_pairs, json_pretty).
+#          json_from_pairs; json_pretty was deleted by 127.580).
 #   2. toke, under TK_STR_VERIFY=1: json.dec -> str/keys/entries/getval,
 #      json.enc of str/i64/bool/f64/array, json.strarr, json.serialize, and
 #      `.len` of each.
@@ -192,13 +192,11 @@ int main(void)
     const char *pk[] = { tks_strdup("k"), "q" }, *pv[] = { tks_strdup("v"), "w\"" };
     const char *uk[] = { "k", "q" }, *uv[] = { "v", "w\"" };
     Json p1 = json_from_pairs(pk, pv, 2), p2 = json_from_pairs(uk, uv, 2);
-    StrJsonResult r1 = json_pretty(js), r2 = json_pretty(ju);
     int same = !a1.is_err && !a2.is_err && strcmp(a1.ok.raw, a2.ok.raw) == 0 &&
                !m1.is_err && !m2.is_err && strcmp(m1.ok.raw, m2.ok.raw) == 0 &&
                !s1.is_err && !s2.is_err && strcmp(s1.ok.raw, s2.ok.raw) == 0 &&
                !g1.is_err && !g2.is_err && strcmp(g1.ok.raw, g2.ok.raw) == 0 &&
                p1.raw && p2.raw && strcmp(p1.raw, p2.raw) == 0 &&
-               !r1.is_err && !r2.is_err && strcmp(r1.ok, r2.ok) == 0 &&
                json_has(js, tks_strdup("kA")) && json_is_value(tks_strdup("[1]"));
     if (!same) printf("        (sealed and unsealed inputs answered differently)\n");
     CHECK(same, "json.c readers: sealed document/key/path/pairs read as unsealed ones");

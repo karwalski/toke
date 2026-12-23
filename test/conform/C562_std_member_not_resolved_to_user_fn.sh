@@ -21,6 +21,8 @@
 # (a user module's own `get` through its alias) is green on both.
 #
 # Story: 127.252 (3)
+# 127.581: case 3 lists every $fileerr variant -- it listed 6 of 10, which is
+# E4010 now (and ran the last arm for the other four).
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
@@ -84,7 +86,7 @@ i=file:std.file;
 t=$myerr{code:i64;msg:str};
 f=read(p:str):str!$myerr;
 f=main():i64{
-  let c=mt file.read("/nonexistent/c562") { $ok:v "ok"; $err:e mt e { $notfound:m "nf"; $permission:m "perm"; $io:m "io"; $invalid:m "inv"; $isdir:m "dir"; $symlink:m "sym" } };
+  let c=mt file.read("/nonexistent/c562") { $ok:v "ok"; $err:e mt e { $notfound:m "nf"; $permission:m "perm"; $io:m "io"; $invalid:m "inv"; $isdir:m "dir"; $symlink:m "sym"; $notregular:m "nreg"; $toolarge:m "big"; $nomem:m "nomem"; $badarg:m "arg" } };
   io.println(c);
   <0
 };

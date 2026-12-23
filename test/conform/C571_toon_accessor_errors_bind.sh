@@ -35,7 +35,7 @@ expect() {
     else echo "FAIL $1"; echo "        expected: $3"; echo "        got:      $2"; FAIL=$((FAIL + 1)); fi
 }
 WORK="$(mktemp -d)"; trap 'rm -rf "${WORK}"' EXIT
-TE='mt e {$parse:m s.concat("parse|";m);$type:m s.concat("type|";m);$missing:m s.concat("missing|";m)}'
+TE='mt e {$parse:m s.concat("parse|";m);$type:m s.concat("type|";m);$missing:m s.concat("missing|";m);$toolarge:m s.concat("toolarge|";m)}'
 cat > "${WORK}/p.tk" <<EOF
 m=main;i=io:std.io;i=toon:std.toon;i=s:std.str;
 f=main():i64{

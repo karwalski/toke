@@ -80,7 +80,7 @@ source and `docs/reference/errors.md` by `python3 scripts/check_error_codes.py
 | E3012 | error | name_resolution | Identifier already declared in this scope | -- |
 | W3013 | warning | name_resolution | `let` shadows a binding in an enclosing scope | n/s |
 | E3020 | error | name_resolution | `!` applied to non-error-union value | -- |
-| E4010 | error | type_check | Non-exhaustive match | -- |
+| E4010 | error | type_check | Non-exhaustive match | C2351 |
 | E4011 | error | type_check | Match arms have inconsistent types | -- |
 | E4025 | error | type_check | Struct has no field with that name | D092, T001 |
 | E4026 | error | type_check | Wrong argument count in function call | C035, D710-D713, C2057 |
@@ -766,13 +766,24 @@ f=bad():i64{if 1{<1}el{<0}};
 | **Code** | E4010 |
 | **Stage** | type_check |
 | **Severity** | error |
-| **Message** | `non-exhaustive match: missing arm for 'true'` or `...for 'false'` |
+| **Message** | `non-exhaustive match: missing arm for 'true'` or `...for 'false'`; `non-exhaustive match: missing variant(s) '<v>', ...` |
 | **Fix field** | absent |
-| **Conformance test** | -- |
+| **Conformance test** | C2351 |
 
 **Notes:** A `match` expression over a `bool` scrutinee must cover both `true`
 and `false`. If either arm is missing, this error is emitted (potentially twice,
 once per missing arm).
+
+A match on a value of a sum type must have an arm for every variant (story
+127.581). This holds for every sum whose variants the checker can establish,
+declared in this module, in another user module, or in a std interface: a
+value of the sum, the `$err` binding of a fallible call whose error type is a
+sum (`mt file.read(p){$ok:v ..;$err:e mt e {..}}` must list every `$fileerr`
+variant), a parameter annotated with the sum, and the flat form
+(`mt json.dec(s){$ok:v ..;$parse:m ..;$type:m ..;$missing:m ..}`). The grammar
+has no wildcard arm; an `$err:e` arm that does not match on `e` covers the
+whole error side. The message names the missing variants; there is no `fix`,
+since what each arm should do is not decidable.
 
 **Example trigger:**
 ```text
