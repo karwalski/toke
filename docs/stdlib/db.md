@@ -40,7 +40,7 @@ A sum type representing database operation failures.
 
 ### db.open(path: $str): u64!$dberr
 
-Opens (creating if needed) the SQLite database at `path` — `":memory:"` for a private in-memory one — and returns its handle. Needs the `fs.read` and `fs.write` capabilities. Returns `$dberr.$connection`'s arm if the database cannot be opened.
+Opens (creating if needed) the SQLite database at `path` — `":memory:"` for a private in-memory one — and returns its handle. Needs the `fs.read` and `fs.write` capabilities. Returns `$dberr.$connection`'s arm if the database cannot be opened. The message names the reason, sqlite's own when sqlite refused the file: `db.open: unable to open database file: <path>` (127.588; until then the `$err` arm bound nothing).
 
 ```toke
 m=app;
