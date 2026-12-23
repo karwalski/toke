@@ -7897,7 +7897,8 @@ static int emit_expr(Ctx *c, const Node *n)
          * treat them as always-Ok (no check emitted). */
         int sv = emit_expr(c, n->children[0]);
         const char *sty = expr_llvm_type(c, n->children[0]);
-        if (!strcmp(sty, "void")) return sv; /* void fn → always Ok, no check */
+        /* A void call with no error channel has nothing to test; it is
+         * decided below, once the callee is classified (127.664). */
         /* 114.53/54/55: a string→number parse wrapper or a user `T!$err` call
          * signals failure via tk_current_error, so propagate on that rather than
          * the value-vs-0 sentinel (which a 0/0.0 ok value collides with). */
@@ -7998,6 +7999,11 @@ static int emit_expr(Ctx *c, const Node *n)
                 }
             }
         }
+        /* 127.664: a user `void!$E` callee keeps the error slot like any
+         * `T!$E` one (114.55, 127.112), so `chk(n)!$e` tests the slot.  This
+         * test used to come first and returned for every void call, so the
+         * error of a user `void!$E` function was dropped by `!`. */
+        if (!strcmp(sty, "void") && !prop_cur_err) return sv;
         int prop_lbl = next_lbl(c);
         int prop_cond = next_tmp(c);
         if (prop_cur_err) {

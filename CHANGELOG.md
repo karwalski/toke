@@ -870,6 +870,11 @@ Tests: `C1860`–`C1866`, `D605`–`D608` (`6055e9ca`, `c79119a7`, `e5678505`, `
   caller, so `e.msg` reads `sse.emitdata: context is closed`. (The seventh
   `void!E` export, `json.streamemit`, is quarantined.) A program that does
   not use `!` on these calls is unchanged. Tests: C2594.
+- **`!` on a call of a user `void!$E` function propagates its error**
+  (127.664). The lowering treated every call of type `void` as always
+  succeeding, so `f=go(n:i64):i64!$e{chk(n)!$e;<n}` returned `$ok` when
+  `chk` failed. It now reads the error slot, as for any `T!$E` callee.
+  Tests: C2595.
 
 ### Fixed — standard library
 
