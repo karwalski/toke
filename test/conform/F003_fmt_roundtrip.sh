@@ -9,10 +9,10 @@
 #   1. `tkc --fmt X` exits 0.
 #   2. The formatted text passes `tkc --check` (no E2003 from a dropped `;`,
 #      no bare `<if`, no legacy `[..]`, `==` kept, `$T` kept).
-#   3. `tkc --min` of the formatted text equals `tkc --min` of the original,
-#      modulo the OPTIONAL `;` before a closing `}` and at end of file — --min
-#      is token-faithful to the input and --fmt emits ';' as a separator, so
-#      `x;}` and `x}` are the same program.
+#   3. `tkc --min` of the formatted text equals `tkc --min` of the original
+#      EXACTLY (131.157: --fmt writes an optional `;` iff the source does).
+#      The --pretty check (6) still compares modulo the optional `;` before a
+#      closing `}` and at end of file: --pretty emits ';' as a separator.
 #   4. --fmt is idempotent: fmt(fmt(X)) == fmt(X).
 #   5. (131.46) every `(* … *)` comment survives: the count of `(*` in the
 #      formatted text equals the count in the original.
@@ -31,7 +31,7 @@
 #      `x | {ok:v ..}`, which does not re-parse.  Asserted by requiring `mt `
 #      in the output and forbidding a `| {` arm block.
 #
-# Story: 131.37, 131.46, 131.58
+# Story: 131.37, 131.46, 131.58, 131.157
 
 set -euo pipefail
 
@@ -80,8 +80,8 @@ roundtrip() {
     check "${name}: formatted output --check clean" "0" "${rc}"
     [ "${rc}" -eq 0 ] || head -3 "${WORK}/err" | sed 's/^/      /'
     check "${name}: --min(fmt) == --min(orig)" \
-          "$("${TKC}" --min "${src}" 2>/dev/null | norm_min)" \
-          "$("${TKC}" --min "${WORK}/fmt.tk" 2>/dev/null | norm_min)"
+          "$("${TKC}" --min "${src}" 2>/dev/null)" \
+          "$("${TKC}" --min "${WORK}/fmt.tk" 2>/dev/null)"
     "${TKC}" --fmt "${WORK}/fmt.tk" > "${WORK}/fmt2.tk" 2>/dev/null || true
     check "${name}: --fmt idempotent" "$(cat "${WORK}/fmt.tk")" "$(cat "${WORK}/fmt2.tk")"
     check "${name}: comments preserved" \

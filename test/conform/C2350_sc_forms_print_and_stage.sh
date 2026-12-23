@@ -75,7 +75,8 @@ if [ "${rc}" -eq 0 ] && [ "${nt}" -eq 4 ] && [ "${ny}" -eq 3 ] && [ ! -s ast.err
   pass "--dump-ast: 4 SC_TASK_EXPR, 3 SC_TYPE"
 else fail "--dump-ast: rc=${rc} tasks=${nt} types=${ny} $(head -c 300 ast.err)"; fi
 
-# 2. --fmt
+# 2. --fmt (131.157: the optional `;` before `}` and after the last
+#    declaration is kept where p.tk writes it -- --fmt changes layout, not tokens)
 cat > fmt.want <<'TOKE'
 m=p;
 t=$oops{
@@ -102,10 +103,10 @@ f=main():i64 {
 }());
     sc w(4);
     let kv=mt k() {$ok:x x; $err:e 0};
-    total=total+h()+hs.get(0)()+kv
+    total=total+h()+hs.get(0)()+kv;
   };
   <total
-}
+};
 TOKE
 "${TKC}" --fmt p.tk >fmt.out 2>fmt.err
 cp fmt.out f.tk
