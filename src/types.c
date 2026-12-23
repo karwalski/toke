@@ -919,7 +919,7 @@ static void check_interp_composites(Ctx *cx, const Node *strnode) {
          * private re-parse left the child untyped, so `\(e)` on a u8 and
          * `\(b.words.get(1))` lowered on the backend's guesses.  Infer the
          * child itself; the re-parse is only the fallback for literals the
-         * parser did not attach (non-default profile, depth or segment cap). */
+         * parser did not attach (non-default profile or depth cap). */
         const Node *attached = NULL;
         for (int q = 0; q < strnode->child_count; q++) {
             const Node *ch = strnode->children[q];
@@ -3008,18 +3008,14 @@ static const char *decl_elem_spell(Ctx *cx, const Node *coll, char *out,
     snprintf(out, outsz, "%s", el);
     return out;
 }
-/* unimported_decl_rec — decl_spell's answer when it is a bare record name
- * that no imported module and nothing this file declares provides (the
- * 138.40 test), else NULL. */
-static const char *unimported_decl_rec(Ctx *cx, const Node *base,
-                                       char *out, size_t outsz,
-                                       char *callee, size_t calleesz) {
+/* unimported_type_name — `sp` without its `$` when it is a bare type name that
+ * no imported module and nothing this file declares provides (the 138.40
+ * test), else NULL. */
+static const char *unimported_type_name(Ctx *cx, const char *sp,
+                                        char *out, size_t outsz) {
     static const char *const scal[] = {
         "i64","u64","f64","str","bool","void","i8","i16","i32","u8","u16",
         "u32","f32","byte","any",NULL };
-    char sp[256];
-    callee[0] = '\0';
-    if (!decl_spell(cx, base, sp, sizeof sp, callee, calleesz, 0)) return NULL;
     const char *r = sp[0] == '$' ? sp + 1 : sp;
     if (!*r) return NULL;
     for (const char *q = r; *q; q++)
@@ -3030,6 +3026,99 @@ static const char *unimported_decl_rec(Ctx *cx, const Node *base,
     if (tc_lookup(cx->env->names->module_scope, r, (int)strlen(r))) return NULL;
     snprintf(out, outsz, "%s", r);
     return out;
+}
+/* unimported_decl_rec — the same for the type decl_spell answers for `base`. */
+static const char *unimported_decl_rec(Ctx *cx, const Node *base,
+                                       char *out, size_t outsz,
+                                       char *callee, size_t calleesz) {
+    char sp[256];
+    callee[0] = '\0';
+    if (!decl_spell(cx, base, sp, sizeof sp, callee, calleesz, 0)) return NULL;
+    return unimported_type_name(cx, sp, out, outsz);
+}
+
+/*
+ * 139.15 — the rest of 138.40/138.58: an `mt` that needs the layout of a type
+ * whose module this file does not import.  Three forms passed --check and
+ * built a program that crashed or answered a wrong value:
+ *   - the matched value IS such a type: only its declaration says which tag an
+ *     arm label selects, so `mt a.rk(3) {$ok:v ..;$err:e ..}` over a sum with
+ *     variants $ok and $err was lowered as a result match on the box address
+ *     (labels codegen could not mistake stopped the build with E9005);
+ *   - `$err:e` of a `T!E` whose E is such a type, with `e` used: codegen
+ *     cannot size the payload box and bound `e` to 0;
+ *   - an arm of such a `T!E` that names a variant of E.
+ * E4034 as for a field read; an `e` the body never uses needs no layout.
+ * This is also what lets lint's unused-import see that the import is needed
+ * (it re-checks the file without it).  The receiver of a field read and the
+ * scrutinee of a nested `mt` are left to their own report.
+ */
+static const Node *mt_payload_use(Ctx *cx, const Node *n, const Node *arm,
+                                  const char *nm, int nl) {
+    if (!n) return NULL;
+    if (n->kind == NODE_IDENT)
+        return n->tok_len == nl && !memcmp(cx->src + n->tok_start, nm, (size_t)nl)
+               && tk_binder_at(cx->fn_node, cx->src, in_tree_use(cx, n), nm, nl,
+                               NULL) == arm ? n : NULL;
+    for (int i = 0; i < n->child_count; i++) {
+        const Node *c = n->children[i];
+        if (!c) continue;
+        if (n->kind == NODE_FIELD_EXPR && (i == 1 || c->kind == NODE_IDENT)) continue;
+        if (n->kind == NODE_MATCH_STMT && i == 0 && c->kind == NODE_IDENT) continue;
+        const Node *u = mt_payload_use(cx, c, arm, nm, nl);
+        if (u) return u;
+    }
+    return NULL;
+}
+static void check_mt_layout(Ctx *cx, const Node *mt) {
+    const Node *scr = mt->children[0];
+    char rn[128], cn[260], got[160], msg[700], sp[256];
+    if (!scr || !cx->fn_node || !cx->env->names) return;
+    if (unimported_decl_rec(cx, scr, rn, sizeof rn, cn, sizeof cn)) {
+        if (!tc_first_report(cx, mt) || !tc_can_emit(cx)) return;
+        snprintf(msg, sizeof msg,
+                 "the arms of this match cannot be selected: the matched value is "
+                 "'$%s' (from %s), a type of a module this file does not import",
+                 rn, cn);
+        snprintf(got, sizeof got, "$%s", rn);
+        diag_emit(DIAG_ERROR, E4034, scr->start, scr->line, scr->col, msg,
+                  "expected", "a value of an established type", "got", got,
+                  (const char *)NULL);
+        return;
+    }
+    cn[0] = '\0';
+    if (!decl_spell(cx, scr, sp, sizeof sp, cn, sizeof cn, 0)) return;
+    const char *bang = strchr(sp, '!');
+    if (!bang || !unimported_type_name(cx, bang + 1, rn, sizeof rn)) return;
+    for (int i = 1; i < mt->child_count; i++) {
+        const Node *arm = mt->children[i];
+        if (!arm || arm->kind != NODE_MATCH_ARM || arm->child_count < 1
+            || !arm->children[0]) continue;
+        char lb[128]; TOKSTR(lb, cx->src, arm->children[0]);
+        const char *lab = lb[0] == '$' ? lb + 1 : lb;
+        const Node *at = NULL;
+        if (!strcmp(lab, "ok") || !strcmp(lab, "Ok")) continue;
+        if (!strcmp(lab, "err") || !strcmp(lab, "Err")) {
+            if (arm->child_count > 2 && arm->children[1])
+                at = mt_payload_use(cx, arm->children[2], arm,
+                                    cx->src + arm->children[1]->tok_start,
+                                    arm->children[1]->tok_len);
+        } else at = arm->children[0];
+        if (!at || !tc_first_report(cx, at) || !tc_can_emit(cx)) continue;
+        if (at == arm->children[0])
+            snprintf(msg, sizeof msg,
+                     "the arm '$%s' cannot be selected: the error type of this match "
+                     "is '$%s' (from %s), a type of a module this file does not import",
+                     lab, rn, cn);
+        else
+            snprintf(msg, sizeof msg,
+                     "the '$err' value of this match cannot be read: it is '$%s' (from "
+                     "%s), a type of a module this file does not import", rn, cn);
+        snprintf(got, sizeof got, "$%s", rn);
+        diag_emit(DIAG_ERROR, E4034, at->start, at->line, at->col, msg,
+                  "expected", "a value of an established type", "got", got,
+                  (const char *)NULL);
+    }
 }
 
 /*
@@ -10233,6 +10322,7 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
                           (const char*)NULL);
             }
         }
+        check_mt_layout(cx,node);   /* 139.15 */
         /* 127.202: a result match over a known non-union scalar. */
         if (has_result_arm) {
             const char *st=mt_nonunion_scalar(cx,node->children[0],0);

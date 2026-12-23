@@ -1075,6 +1075,15 @@ import`). It is refused even when another struct in scope declares a field of
 that name: codegen's field-owner fallback would otherwise read that struct's
 offset. No `fix`.
 
+Story 139.15 extends it to an `mt` that needs such a layout: the matched value
+is a type of a module this file does not import (`the arms of this match cannot
+be selected: the matched value is '$rk' (from 'mk.rk')`), an `$err:e` arm uses
+`e` and E is such a type (`the '$err' value of this match cannot be read`), or
+an arm names a variant of such an E. These passed `--check`; the build stopped
+with E9005, or, when the labels were `$ok`/`$err` or type names, succeeded and
+the program read the wrong value. An `e` the arm does not use is accepted.
+No `fix`.
+
 ---
 
 ### E4040 -- Map key type mismatch (reserved)
