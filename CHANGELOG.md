@@ -826,6 +826,16 @@ Tests: `C1860`–`C1866`, `D605`–`D608` (`6055e9ca`, `c79119a7`, `e5678505`, `
 
 ### Fixed — standard library
 
+- **`yaml.dec`, `yaml.str`, `yaml.i64`, `yaml.f64`, `yaml.bool` and
+  `yaml.arr` bind their `$yamlerr` variant in the `$err` arm** (127.601).
+  They stored the payload-less error flag, so `$err:e` bound nil and a match
+  over `$parse`/`$type`/`$missing`/`$toolarge`, as `docs/stdlib/yaml.md`
+  documents it, compiled clean and died `RT005: nil dereference`; std.toon
+  had the same defect and fixed it in 127.241/127.246. Each now raises the
+  variant with a message naming the call and the key (`yaml.str: missing
+  key: host`, `yaml.i64: not an i64: port`, `yaml.dec: empty input`), as
+  `yaml.fromjson` has since 127.577. An `$err` arm that does not read `e` is
+  unchanged. Test: C2430.
 - **The C core's `json_pretty` is deleted** (127.580). It wrote into a fixed
   buffer of 8 bytes per input byte + 64 and dropped every byte past it while
   reporting success: `[` x 100 then `]` x 100 came back as 1,663 bytes that

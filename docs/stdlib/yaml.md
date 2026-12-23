@@ -32,6 +32,28 @@ A sum type representing YAML operation failures.
 | $missing | $str | The requested key does not exist in the mapping |
 | $toolarge | $str | `yaml.fromjson`: the YAML would exceed the output bound, or the JSON nests more than 256 levels deep (see below) |
 
+Every `!$yamlerr` function binds its variant in the `$err` arm, and the
+variant's message names the call and, for an accessor, the key:
+`yaml.dec: empty input`, `yaml.str: missing key: host`,
+`yaml.i64: not an i64: port`, `yaml.bool: not a bool: debug`.
+
+```toke
+m=app;
+i=io:std.io;
+i=yaml:std.yaml;
+f=demo():i64{
+  let y=mt yaml.dec("port: abc\n") {$ok:v v;$err:e yaml.empty()};
+  let port=mt yaml.i64(y;"port") {$ok:n n;$err:e mt e {
+    $parse:m 0;
+    $type:m 0;
+    $missing:m 8080;
+    $toolarge:m 0
+  }};
+  io.println("\(port)");
+  < 0
+};
+```
+
 ## Functions
 
 ### yaml.enc(v: $str): $str
