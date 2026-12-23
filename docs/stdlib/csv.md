@@ -206,6 +206,13 @@ f=paddemo():i64{
 };
 ```
 
+**Concurrent tasks.** Each failure's message, line and kind travel with that
+call's result: two `sc` tasks that call `std.csv` at once each get their own
+`$csverr`, never the other task's. Until 127.598 the C runtime kept one
+process-wide last-error record that every call cleared and every refusal
+wrote, so a concurrent task's refusal could replace the line and message an
+`$err` arm bound. The record now belongs to the calling thread.
+
 ## Usage Examples
 
 Read a CSV file, filter rows where score is above a threshold, write the filtered subset to a new file:

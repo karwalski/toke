@@ -273,6 +273,29 @@ a worker before it was waiting for a connection was missed, and the supervisor
 waited the full 10 seconds and killed it (`drain_timeout`). A connection in
 progress is handled as before: the worker stops when it returns.
 
+**Out of file descriptors** (story 127.597). When the process (or the
+system) has no descriptor left for a new connection, the server neither
+spins nor goes quiet. It holds one descriptor in reserve; for each
+connection it cannot take it closes the reserve, accepts the connection into
+the freed slot, answers `503 Service Unavailable` with `Connection: close`
+and `Retry-After: 1` (a TLS server closes it, as it cannot afford a
+handshake), and takes the reserve back. One line starts the episode and one
+ends it, when a connection is next accepted:
+
+```text
+DIAGNOSTIC: kind=accept_fd_exhausted server=http errno=EMFILE limit=256
+DIAGNOSTIC: kind=accept_resumed server=http refused=12
+```
+
+`server` is `http`, `tls` (the `http.servetls...` forms), `router` or `tls`
+for `tls.listen`; `limit` is the soft `RLIMIT_NOFILE`; `refused` counts the
+connections the server answered this way. Until then the accept loop went
+straight back to waiting on a listener that stayed ready, at 100% CPU, and
+answered nothing until a descriptor freed. (macOS discards a connection
+whose accept failed for lack of a descriptor, so there the client already saw
+the connection close and `refused` counts only the ones the server took;
+Linux keeps it queued, which is where the loop spun.)
+
 ## Abandoned requests
 
 A client that sends a request and goes away before reading the answer is

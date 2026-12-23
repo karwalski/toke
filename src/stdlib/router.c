@@ -39,6 +39,7 @@
 #include <limits.h>
 #include <zlib.h>
 #include "tk_bind.h"   /* 135.33 */
+#include "tk_accept.h" /* 127.597: accept() without spinning on EMFILE */
 #include "tk_gzip_type.h"   /* 121.89 */
 #include "tk_http_field.h"  /* 121.92 */
 #include "tk_nosigpipe.h"   /* 127.347 */
@@ -1445,11 +1446,22 @@ TkRouterErr router_serve(TkRouter *r, const char *host, uint64_t port)
         }
     }
 
+    /* 127.597: a full descriptor table made accept() fail at once on every
+     * pass of this loop (`continue`), so the router spun at 100% CPU and
+     * answered nothing until a descriptor freed.  tk_accept() refuses each
+     * waiting connection with a 503 through a reserve descriptor instead,
+     * and says so once per episode (tk_accept.h). */
+    TkAcceptGuard ag;
+    tk_accept_guard_init(&ag, "router", TK_ACCEPT_REFUSAL_503);
     for (;;) {
         struct sockaddr_in peer;
         socklen_t peer_len = sizeof(peer);
-        int fd = accept(srv, (struct sockaddr *)&peer, &peer_len);
-        if (fd < 0) continue;
+        int backoff = 0;
+        int fd = tk_accept(&ag, srv, (struct sockaddr *)&peer, &peer_len, &backoff);
+        if (fd < 0) {
+            if (backoff) (void)poll(NULL, 0, backoff);   /* "NO SPARE" only */
+            continue;
+        }
         /* 127.350: SO_NOSIGPIPE where it exists, so a write on this
          * connection -- ours or a handler's -- to a client that has gone
          * fails with EPIPE instead of killing the server. */
@@ -1496,6 +1508,7 @@ TkRouterErr router_serve(TkRouter *r, const char *host, uint64_t port)
     }
 
     /* unreachable in normal operation */
+    tk_accept_guard_close(&ag);
     close(srv);
     return ok_err;
 }
