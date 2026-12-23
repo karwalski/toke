@@ -985,6 +985,14 @@ Tests: `C1860`–`C1866`, `D605`–`D608` (`6055e9ca`, `c79119a7`, `e5678505`, `
 - **`sse.emit` writes `retry` in full** (127.685). The `u64` went through a C
   int: `5000000000` was sent as `retry: 705032704`, and `4294967295` sent no
   `retry` line. Test: C2671.
+- **`yaml.enc` escapes what it quotes, and quotes what YAML would not read as a
+  string** (127.703). It put quotes round `C:\new\table` and left the
+  backslashes bare, so the text meant a line break and a tab; `a "b": c` gave
+  `"a "b": c"`, which is not YAML; and `true`, `42` and `- x` were written
+  plain. It now uses `yaml.fromjson`'s writer, and every string comes back from
+  `yaml.str`, `yaml.arr` and the key lookup as itself. A program that used
+  `yaml.enc` to write a number or a bool gets a quoted string: write the number
+  or bool without it. Test: C2674.
 - **`yaml.fromjson` writes every string so that YAML reads the same string
   back, and std.yaml's readers decode it** (127.640). The converter copied the
   bytes between a JSON string's quotes: a key holding `\"` lost the rest of

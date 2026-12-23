@@ -58,7 +58,24 @@ f=demo():i64{
 
 ### yaml.enc(v: $str): $str
 
-Encodes a value as a YAML string, adding quotes if the value contains special characters (`:`, `#`, `[`, `]`, etc.).
+Writes a string as a YAML scalar that reads back as the same string: `yaml.str`,
+`yaml.arr` and the key lookup return `v`, and so does a YAML parser. The text
+is double-quoted, with YAML's escapes, when it holds one of
+``: # [ ] { } , & * ! | > ' " % @`` or a line break, and in every case where
+`yaml.fromjson` quotes a key (see **Strings** there). Anything else is
+returned as it is. So the result can stand as a value, as a key, or inside
+`[...]` and `{...}`.
+
+| `v` | `yaml.enc(v)` |
+|-----|---------------|
+| `hello`, `a\b` | `hello`, `a\b` |
+| `key: value` | `"key: value"` |
+| `C:\new` | `"C:\\new"` |
+| `true`, `42`, `- x` | `"true"`, `"42"`, `"- x"` |
+
+The argument is always a string: to write a number or a bool, put its text in
+the document without `yaml.enc`. Until 127.703 the text between the quotes was
+not escaped, and `true`, `42` and `- x` were written plain.
 
 ```toke
 m=app;

@@ -287,37 +287,6 @@ static int find_yaml_key(const char *raw, const char *key,
 /* Public API                                                           */
 /* ------------------------------------------------------------------ */
 
-/* yaml_enc — encode a value to YAML string */
-const char *yaml_enc(const char *v) {
-    if (!v) return "null";
-    /* Check if value needs quoting */
-    int needs_quote = 0;
-    const char *p = v;
-    if (*p == '\0') needs_quote = 1;
-    while (*p && !needs_quote) {
-        if (*p == ':' || *p == '#' || *p == '[' || *p == ']' ||
-            *p == '{' || *p == '}' || *p == ',' || *p == '&' ||
-            *p == '*' || *p == '!' || *p == '|' || *p == '>' ||
-            *p == '\'' || *p == '"' || *p == '%' || *p == '@' ||
-            *p == '\n') {
-            needs_quote = 1;
-        }
-        p++;
-    }
-    size_t n = tk_strlen(v);
-    if (needs_quote) {
-        char *buf = tks_alloc(n + 2);
-        if (!buf) return "\"\"";
-        buf[0] = '"';
-        memcpy(buf + 1, v, n);
-        buf[n + 1] = '"';
-        buf[n + 2] = '\0';
-        return tks_seal(buf, n + 2);
-    }
-    char *buf = tks_dup(v, n);
-    return buf ? buf : "";
-}
-
 /* yaml_dec — validate and store raw YAML string */
 YamlResult yaml_dec(const char *s) {
     YamlResult r = {0};
@@ -837,15 +806,22 @@ static void ys_line(YSink *o, int indent) {
  * \uXXXX) means the same in YAML and in JSON.
  */
 
-/* The next code point of a JSON string body at *pp (not at its closing
- * quote), escapes decoded and a surrogate pair joined; *pp moves past it.  A
- * byte that is not part of well-formed UTF-8 is returned as 0x110000 + byte:
- * yaml.fromjson passes it through. */
+/* What the walk reads: the body of a JSON string, up to its closing quote and
+ * with its escapes decoded, or (127.703, yaml.enc) a str as it is. */
+typedef enum { SRC_JSON, SRC_STR } StrSrc;
+
+static int js_end(const char *p, StrSrc src) {
+    return *p == '\0' || (src == SRC_JSON && *p == '"');
+}
+
+/* The next code point at *pp (not at the end), a JSON string's escapes decoded
+ * and a surrogate pair joined; *pp moves past it.  A byte that is not part of
+ * well-formed UTF-8 is returned as 0x110000 + byte: it is passed through. */
 #define JS_RAW 0x110000u
 
-static uint32_t js_next(const char **pp) {
+static uint32_t js_next(const char **pp, StrSrc src) {
     const unsigned char *p = (const unsigned char *)*pp;
-    if (*p == '\\') {
+    if (*p == '\\' && src == SRC_JSON) {
         const char c = (char)p[1];
         *pp += c ? 2 : 1;
         switch (c) {
@@ -895,7 +871,7 @@ static int js_must_escape(uint32_t cp) {
         || cp == 0xFFFE || cp == 0xFFFF;
 }
 
-/* 1 when the JSON string body at p, written as a plain scalar, reads back as
+/* 1 when the string at p, written as a plain scalar, reads back as
  * the same string in YAML 1.1 and 1.2 and in this file's own readers.  The
  * test errs towards 0: a string quoted needlessly is still that string.
  * Refused: the empty string; a character that must be escaped; a first
@@ -904,15 +880,15 @@ static int js_must_escape(uint32_t cp) {
  * ':'; and the words YAML 1.1 or 1.2 reads as null or a bool.  A key holding
  * any ':' is refused too, since find_yaml_key and yaml_to_json end a plain
  * key at its first ':'. */
-static int js_plain(const char *p, int key) {
+static int js_plain(const char *p, StrSrc src, int key) {
     static const char *const words[] = {
         "true", "false", "null", "yes", "no", "on", "off", "y", "n"
     };
     char w[6];                       /* the text, lower-cased, while short */
     size_t n = 0;
     uint32_t prev = 0;
-    while (*p && *p != '"') {
-        const uint32_t cp = js_next(&p);
+    while (!js_end(p, src)) {
+        const uint32_t cp = js_next(&p, src);
         if (js_must_escape(cp)) return 0;
         if (n == 0 && cp < 0x80 && strchr("-?:,[]{}#&*!|>'\"%@`=~<+. 0123456789", (int)cp))
             return 0;
@@ -931,14 +907,12 @@ static int js_plain(const char *p, int key) {
     return 1;
 }
 
-/* Write the JSON string whose opening quote is at *pp; *pp moves past it. */
-static void ys_string(YSink *o, const char **pp, int key) {
-    const char *p = *pp + 1;
-    const int plain = js_plain(p, key);
+/* Write the string at p, plain or double-quoted; returns its end. */
+static const char *ys_scalar(YSink *o, const char *p, StrSrc src, int plain) {
     if (!plain) ys_put(o, "\"", 1);
-    while (*p && *p != '"') {
+    while (!js_end(p, src)) {
         const char *at = p;
-        const uint32_t cp = js_next(&p);
+        const uint32_t cp = js_next(&p, src);
         char u[8];
         const char *esc = plain ? NULL
             : cp == '"' ? "\\\"" : cp == '\\' ? "\\\\" : cp == '\n' ? "\\n"
@@ -950,14 +924,43 @@ static void ys_string(YSink *o, const char **pp, int key) {
         }
         if (esc) { ys_put(o, esc, tk_strlen(esc)); continue; }
         if (*at != '\\') { ys_put(o, at, (size_t)(p - at)); continue; }
-        /* an escape whose character stands for itself in YAML */
+        /* a JSON escape whose character stands for itself in YAML, or a
+         * backslash in plain text */
         char enc[8];
         TkStrBuf b = { enc, 0, sizeof enc, 0 };
         strbuf_append_utf8(&b, cp);
         ys_put(o, enc, b.len);
     }
     if (!plain) ys_put(o, "\"", 1);
+    return p;
+}
+
+/* Write the JSON string whose opening quote is at *pp; *pp moves past it. */
+static void ys_string(YSink *o, const char **pp, int key) {
+    const char *p = *pp + 1;
+    p = ys_scalar(o, p, SRC_JSON, js_plain(p, SRC_JSON, key));
     *pp = *p == '"' ? p + 1 : p;
+}
+
+/*
+ * yaml_enc — a string as a YAML scalar that reads back as the same string.
+ *
+ * 127.703: it put quotes round a value and escaped nothing inside them, so a
+ * quoted C:\new\table came back from yaml_str with a line break and a tab once
+ * yaml_str decoded escapes (127.640); and true, 42 and "- x" were left plain.
+ * It now writes with yaml_from_json's writer.  The caller pastes the text
+ * where it likes, so it must be good as a key and inside [...] or {...} too:
+ * a value holding any of the characters below is quoted, as it always was,
+ * where yaml_from_json writes http://x plain.
+ */
+const char *yaml_enc(const char *v) {
+    if (!v) return "null";
+    const int plain = !strpbrk(v, ":#[]{},&*!|>'\"%@\n")
+                      && js_plain(v, SRC_STR, 1);
+    TkStrBuf ob = TK_STRBUF_INIT;
+    YSink o = { &ob, 0, SIZE_MAX, YJ_OK, 0 };
+    ys_scalar(&o, v, SRC_STR, plain);
+    return seal_buf(&ob, 0, "\"\"");
 }
 
 /* Recursive JSON-to-YAML with indentation.
