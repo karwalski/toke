@@ -19,6 +19,10 @@
 # Negative control: TKC=<integrate/wave-gg-1223 ebde33c0's toke> -- 1, 2, 3,
 # 4, 5 and 7 (and 8, where a dwarfdump exists) are red; 6 and 9 are green on both.
 #
+# Cases 10-12 hold it for the return slots of 127.236 and the let-bound `!` of
+# 127.665, which reached the tree beside it (integrate/wave-ii-1224); all three
+# are red on integrate/wave-hh-1223 (cc97a61a).
+#
 # Story: 127.667
 
 set -uo pipefail
@@ -143,6 +147,69 @@ fi
 
 printf 'm=e;\nf=main():i64{<4};\n' > e.tk
 expect "9 control: a program with no user call" "$(build e.tk)" "build=0 dbg=ok out= rc=4"
+
+# 127.236's return slots (@f.rs, the forwarding call, the slot alloca) and
+# 127.665's let-bound `!` emit instructions of their own; all are located, and
+# the null-slot wrapper @f, which has no subprogram, is left alone.
+cat > d.tk <<'EOT'
+m=d;
+i=io:std.io;
+t=$pt{x:i64;y:i64};
+t=$sh{$sq:i64;$ci:i64};
+t=$bad{code:i64};
+f=mk(a:i64):$pt{<$pt{x:a;y:a+1}};
+f=fwd(a:i64):$pt{<mk(a*2)};
+f=down(n:i64;a:i64):$pt{if(n==0){<$pt{x:a;y:0}};<down(n-1;a+n)};
+f=shape(n:i64):$sh{if(n%2==0){<$sh{$sq:n}};<$sh{$ci:n}};
+f=area(s:$sh):i64{<mt s{$sq:v v*v;$ci:v v*3}};
+f=half(n:i64):i64!$bad{if(n%2==1){<$bad{code:n}};<n/2};
+f=pt2(n:i64):$pt!$bad{if(n<0){<$bad{code:n}};<$pt{x:n;y:n+5}};
+f=sum(n:i64):i64!$bad{
+  let r=half(n);
+  let o=half(8);
+  let p=fwd(3);
+  let q=pt2(n-10);
+  let v=r!$bad;
+  let w=q!$bad;
+  <v+p.x+mk(4).y+w.y+(o!$bad)
+};
+f=keep(n:i64):$pt!$bad{let q=pt2(n);let w=q!$bad;<w};
+f=show(n:i64):str{<mt sum(n){$ok:v "ok \(v)";$err:e "bad \(e.code)"}};
+f=main():i64{
+  io.println(show(0));
+  io.println(show(3));
+  io.println(show(10));
+  io.println("s \(area(shape(4))) \(area(shape(5))) \(down(4;1).x)");
+  let k=mut.mk(1);
+  lp(let i=0;i<5;i=i+1){k=fwd(k.x)};
+  io.println("k \(k.x) \(k.y)");
+  io.println(mt keep(7){$ok:p "p \(p.x) \(p.y)";$err:e "e \(e.code)"});
+  <0
+};
+EOT
+DWANT="build=0 dbg=ok out=bad -10|bad 3|ok 25|s 16 15 11|k 32 33|p 7 12| rc=0"
+expect "10 return slots and let-bound '!': clang keeps the debug info at -O0" "$(build d.tk -O0)" "${DWANT}"
+expect "11 ... and at -O2" "$(build d.tk -O2)" "${DWANT}"
+rm -f d.ll
+tk_build "${TKC}" -g --emit-llvm --out d.ll d.tk >/dev/null 2>&1
+expect "12 ... every instruction is located, in @f.rs and at a slot's call site" \
+    "$(python3 - d.ll <<'EOP'
+import re, sys
+scoped = rs = slots = bound = missing = 0
+for l in open(sys.argv[1]):
+    if l.startswith('define '):
+        scoped = '!dbg !' in l
+        rs += scoped and '.rs(' in l
+    elif l.startswith('}'):
+        scoped = 0
+    elif re.match(r'  (%|[a-z])', l):
+        slots += '127.236 return slot' in l
+        bound += '127.665' in l
+        if scoped and ' alloca ' not in l and '!dbg !' not in l:
+            missing += 1
+print('rs=%d slots=%s bound=%s missing=%d' % (rs, slots > 0, bound > 0, missing))
+EOP
+)" "rs=4 slots=True bound=True missing=0"
 
 echo "C2638: ${PASS} passed, ${FAIL} failed"
 [ "${FAIL}" -eq 0 ]
