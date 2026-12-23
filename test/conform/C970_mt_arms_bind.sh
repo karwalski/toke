@@ -62,8 +62,8 @@ rejects() {
     local name=$1 desc=$2 want=$3 out rc
     { printf 'm=%s;i=io:std.io;\n%s\n' "${name}" "${HDR}"; cat; } > "${name}.tk"
     out="$("${TKC}" --check "${name}.tk" 2>&1)"; rc=$?
-    if [ "${rc}" -eq 1 ] && printf '%s' "${out}" | grep -qF "\"error_code\":\"E4031\"" \
-       && printf '%s' "${out}" | grep -qF "\"expected\":\"str\",\"got\":\"${want}\""; then
+    if [ "${rc}" -eq 1 ] && grep -qF "\"error_code\":\"E4031\"" <<<"${out}" \
+       && grep -qF "\"expected\":\"str\",\"got\":\"${want}\"" <<<"${out}"; then
         pass "${desc} is E4031 (got ${want})"
     else fail "${desc}: want exit 1 and E4031 str vs ${want}, got exit ${rc}: ${out}"; fi
 }

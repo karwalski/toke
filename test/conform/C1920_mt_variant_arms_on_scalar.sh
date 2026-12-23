@@ -60,13 +60,13 @@ refused() {
     local rec; rec="$(printf '%s\n' "${out}" | grep -m1 '"error_code":"E4031"')"
     if [ -z "${rec}" ]; then fail "${name}: no E4031: $(printf '%s' "${out}" | head -c 200)"; return; fi
     local line="${at%%:*}" col="${at##*:}"
-    printf '%s' "${rec}" | grep -q "\"line\":${line},\"col\":${col}" \
+    grep -q "\"line\":${line},\"col\":${col}" <<<"${rec}" \
         && pass "${name}: E4031 at ${at}" || fail "${name}: wrong position: ${rec}"
-    printf '%s' "${rec}" | grep -q '"expected":"a sum type"' \
-        && printf '%s' "${rec}" | grep -q "\"got\":\"${got}\"" \
+    grep -q '"expected":"a sum type"' <<<"${rec}" \
+        && grep -q "\"got\":\"${got}\"" <<<"${rec}" \
         && pass "${name}: expected 'a sum type', got '${got}'" \
         || fail "${name}: expected/got wrong: ${rec}"
-    printf '%s' "${rec}" | grep -q '"fix"' && fail "${name}: carries a fix" \
+    grep -q '"fix"' <<<"${rec}" && fail "${name}: carries a fix" \
         || pass "${name}: no fix"
 }
 clean() {
@@ -152,10 +152,10 @@ resrefused() {
     local rec; rec="$(printf '%s\n' "${out}" | grep -m1 '"error_code":"E4031"')"
     if [ -z "${rec}" ]; then fail "$1: no E4031: $(printf '%s' "${out}" | head -c 200)"; return; fi
     local line="${2%%:*}" col="${2##*:}"
-    printf '%s' "${rec}" | grep -q "\"line\":${line},\"col\":${col}" \
-        && printf '%s' "${rec}" | grep -q '"expected":"T!E","got":"i64"' \
+    grep -q "\"line\":${line},\"col\":${col}" <<<"${rec}" \
+        && grep -q '"expected":"T!E","got":"i64"' <<<"${rec}" \
         && pass "$1: E4031 T!E/i64 at $2" || fail "$1: wrong record: ${rec}"
-    printf '%s' "${rec}" | grep -q '"fix"' && fail "$1: carries a fix" || pass "$1: no fix"
+    grep -q '"fix"' <<<"${rec}" && fail "$1: carries a fix" || pass "$1: no fix"
 }
 
 # 8. A closure parameter is the binder in force and is judged by its own

@@ -105,6 +105,10 @@ jobs:
       - name: Committed toke sources parse
         run: make check-tk-parse
 
+      # 131.157: tkc --min and --fmt keep the program, and are idempotent.
+      - name: Canonical forms keep the program
+        run: make check-min-fmt
+
       # Every diagnostic the compiler emits is documented, and errors.md lists
       # no dead code.
       - name: Diagnostic codes are documented
@@ -456,23 +460,11 @@ jobs:
     name: ASAN + UBSAN
     runs-on: ubuntu-latest
 
-    # ┌──────────────────────────────────────────────────────────────────────┐
-    # │ THIS JOB IS NON-BLOCKING, ON PURPOSE, AND THAT IS A PROBLEM TO FIX   │
-    # │ RATHER THAN A SETTING TO LEAVE ALONE.                                │
-    # │                                                                      │
-    # │ It is `continue-on-error` because nothing had ever run a sanitizer   │
-    # │ here and the first run's job is to tell us what is in the tree, not  │
-    # │ to block every pull request on a backlog none of them created.      │
-    # │                                                                      │
-    # │ It is declared here, in the workflow, rather than arranged quietly   │
-    # │ by disabling checks or adding suppressions, so that "this job is     │
-    # │ allowed to fail" is a fact you can read instead of infer. A green    │
-    # │ tick on this job does NOT mean the sanitizers found nothing.        │
-    # │                                                                      │
-    # │ Remove continue-on-error once the findings are at zero. Do not make  │
-    # │ it green by narrowing what it checks.                                │
-    # └──────────────────────────────────────────────────────────────────────┘
-    continue-on-error: true
+    # Gating since 127.449. It was continue-on-error from 123.9 until the
+    # findings reached zero: Z222 fixed the last three (C1162 a real
+    # use-after-free, C584 and C080 harness), and ci.yml run 46160442350 on
+    # 09fa1acf passed every step, the sanitized conformance run included.
+    # Do not make it green by narrowing what it checks.
 
     steps:
       - uses: actions/checkout@v4
@@ -486,12 +478,6 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-
-      - name: Say plainly what a tick on this job means
-        run: |
-          echo "::warning::The ASAN+UBSAN job is continue-on-error. A green"
-          echo "::warning::tick here means the job RAN, not that it found"
-          echo "::warning::nothing. Read the step output."
 
       # The negative control, first and unconditionally: a planted
       # heap-use-after-free that this exact build configuration must catch.
@@ -511,8 +497,8 @@ jobs:
   coverage:
     name: Coverage floor
     runs-on: ubuntu-latest
-    # Non-blocking for the same reason and on the same terms as the sanitizer
-    # job above: there was no coverage measurement at all before this, so the
+    # Non-blocking on the terms the sanitizer job above had until 127.449:
+    # there was no coverage measurement at all before this, so the
     # floor is a measurement of the tree rather than a target anyone has
     # agreed to. Make it blocking in the change that sets a floor with intent
     # behind it.

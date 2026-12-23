@@ -1,9 +1,13 @@
 {
+ "counter": "hw",
  "host": {
   "arch": "arm64",
   "cc": "Apple clang version 21.0.0 (clang-2100.3.34.2)",
   "cpu": "Apple M2 Pro",
   "os": "Darwin"
+ },
+ "partial_records": {
+  "struct_ops": "toke 3.2.0 (git ebde33c07991, dirty)"
  },
  "programs": {
   "binary_search": {
@@ -77,11 +81,11 @@
    "run_insns": 36010370
   },
   "struct_ops": {
-   "compile_allocs": 428,
-   "compile_insns": 114190253,
+   "compile_allocs": 435,
+   "compile_insns": 137820191,
    "exit_status": 165,
-   "run_allocs": 3000197,
-   "run_insns": 582036014
+   "run_allocs": 197,
+   "run_insns": 81834713
   },
   "sum_array": {
    "compile_allocs": 426,

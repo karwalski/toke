@@ -357,9 +357,31 @@ int64_t tk_llmtool_withtools_w(int64_t client, int64_t tools_arr) {
     return (int64_t)(intptr_t)copy;
 }
 
+/* 127.588: a `T!llm.llmerr` failure raises a real $llmerr {msg; code} box,
+ * the layout llm_glue.c's llm_raise stores, so `$err:e` binds and `e.msg` /
+ * `e.code` can be read.  Until 2026-12-23 these stored the payload-less flag
+ * 1 (runtime-abi.md 7.2): the $err arm was taken with `e` nil, and `e.msg`
+ * died RT005.  `code` is the provider's HTTP status when llm.c reports one
+ * ("HTTP error <status>"), else 0.  The message is copied into tk_err_msg's
+ * per-thread ring (tk_runtime.c); `tofree`, the core's heap-owned message
+ * (or NULL), is freed after the copy. */
+static int64_t tool_raise(const char *op, const char *why, const char *tofree) {
+    int64_t code = 0;
+    if (why && !strncmp(why, "HTTP error ", 11)) {
+        long st = strtol(why + 11, NULL, 10);
+        if (st > 0 && st < 1000) code = (int64_t)st;
+    }
+    int64_t *box = (int64_t *)tk_err_box(2 * (int64_t)sizeof(int64_t));
+    box[0] = (int64_t)(intptr_t)tk_err_msg("%s: %s", op, why && *why ? why : "failed");
+    box[1] = code;
+    tk_current_error = (int64_t)(intptr_t)box;
+    free((void *)tofree);   /* after the copy: `why` may be `tofree` */
+    return 0;
+}
+
 int64_t tk_llmtool_chatwithtools_w(int64_t client, int64_t msgs_arr) {
     TkLlmClient *c = tool_client_in(client);   /* 138.50 */
-    if (!c) { tk_current_error = 1; return 0; }
+    if (!c) return tool_raise("llmtool.chatwithtools", "not a client made by llm.client", NULL);
     const ToolBinding *b = binding_for(c);
     uint64_t nmsgs = 0;
     TkLlmMsg *msgs = decode_msgs(msgs_arr, &nmsgs);
@@ -369,9 +391,9 @@ int64_t tk_llmtool_chatwithtools_w(int64_t client, int64_t msgs_arr) {
                                          b ? b->ntools : 0);
     free(msgs);
     if (r.is_err || r.ncalls == 0 || !r.calls) {
-        free((char *)r.err_msg);   /* 135.3c: heap-owned; was dropped */
-        free(r.calls);
-        tk_current_error = 1; return 0;
+        free(r.calls);   /* 135.3c: err_msg is heap-owned; tool_raise frees it */
+        return tool_raise("llmtool.chatwithtools",
+                          r.is_err && r.err_msg ? r.err_msg : "no tool call in the reply", r.err_msg);
     }
     tk_current_error = 0;
     return toolcall_block_take(&r);
@@ -379,7 +401,8 @@ int64_t tk_llmtool_chatwithtools_w(int64_t client, int64_t msgs_arr) {
 
 int64_t tk_llmtool_submitresult_w(int64_t client, int64_t msgs_arr, int64_t result) {
     TkLlmClient *c = tool_client_in(client);   /* 138.50 */
-    if (!c || !result) { tk_current_error = 1; return 0; }
+    if (!c) return tool_raise("llmtool.submitresult", "not a client made by llm.client", NULL);
+    if (!result) return tool_raise("llmtool.submitresult", "null tool result", NULL);
     const ToolBinding *b = binding_for(c);
     uint64_t nmsgs = 0;
     TkLlmMsg *msgs = decode_msgs(msgs_arr, &nmsgs);
@@ -392,18 +415,20 @@ int64_t tk_llmtool_submitresult_w(int64_t client, int64_t msgs_arr, int64_t resu
                                       b ? b->tools : NULL, b ? b->ntools : 0,
                                       &tr, 1);
     free(msgs);
-    if (resp.is_err || !resp.content) { tk_current_error = 1; return 0; }
+    if (resp.is_err || !resp.content)
+        return tool_raise("llmtool.submitresult", resp.err_msg ? resp.err_msg : "empty response",
+                          resp.err_msg);
     tk_current_error = 0;
     return llmresp_block(&resp, c->model);
 }
 
 int64_t tk_llmtool_parsetoolcalls_w(int64_t raw) {
-    if (!raw) { tk_current_error = 1; return 0; }
+    if (!raw) return tool_raise("llmtool.parsetoolcalls", "null input", NULL);
     ToolCallResult r = llm_parse_tool_calls((const char *)(intptr_t)raw);
     if (r.is_err || r.ncalls == 0 || !r.calls) {
-        free((char *)r.err_msg);   /* 135.3c: heap-owned; was dropped */
-        free(r.calls);
-        tk_current_error = 1; return 0;
+        free(r.calls);   /* 135.3c: err_msg is heap-owned; tool_raise frees it */
+        return tool_raise("llmtool.parsetoolcalls",
+                          r.is_err && r.err_msg ? r.err_msg : "no tool call in the input", r.err_msg);
     }
     tk_current_error = 0;
     return toolcall_block_take(&r);

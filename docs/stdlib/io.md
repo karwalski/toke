@@ -75,6 +75,18 @@ Writes `val` formatted by the C `printf` format `fmt` to stdout. `val` is
 passed as a C string, so the one conversion `fmt` may contain is `%s`.
 Returns `0`. Prefer string interpolation (`"\(x)"`) and `io.print`.
 
+### Output from concurrent tasks
+
+Each of `io.print`, `io.println`, `io.eprint`, `io.eprintln` and `io.printf`
+is one stdio call, and stdio holds the stream's lock for the length of one
+call. So the text of one call reaches stdout (or stderr) whole: another
+task's output can come before or after it, never inside it, whether stdout
+is a terminal, a pipe or a file. An `os.write` to descriptor 1 or 2 lands
+between two whole calls as well. Which task's line comes first is
+unspecified. A line built from several `io.print` calls is several units, so
+build it as one string first (`docs/spec/semantics.md` 7.1.8, story
+127.576).
+
 ### io.readln(): $str
 
 Reads one line from stdin, without its newline. At end of input it returns

@@ -1,8 +1,8 @@
 {
   "story": "132.0(b)",
-  "generated": "2026-09-19",
-  "tkc": "toke 2.8.0",
-  "tkc_sha256": "9f7e3e4efa29d8797570d844679c1709b9d6b5d698862dd1b6ab9d0078ff2f77",
+  "generated": "2026-12-23",
+  "tkc": "toke 3.2.0 (git 316b229317fe)",
+  "tkc_sha256": "f689e5e08c9e7fde898e7c61134a379c7527e85a03a75b82300e05c82db3cec0",
   "proxy8k_artefact": "proxy8k-5f3f74314ce4.json",
   "proxy8k_sha256": "3c6fbf1909bb775b0ad4ecc697db0934e0b32cc7ef4382b1c6e248a1e821c160",
   "tokenizer_v03_sha256": "42631f3afddbc9c911770cffbf14e25a59b43485c6e4b12ff93a56dab1330a74",
@@ -141,22 +141,22 @@
       "stdout": "5\n",
       "toke": {
         "basis": "tkc --min canonical form",
-        "text": "m=vowels;i=io:std.io;f=count(t:str):i64{let n=mut.0;lp(let i=0;i<t.len();i=i+1){let c=t.slice(i;i+1);if(c==\"a\"||c==\"e\"||c==\"i\"||c==\"o\"||c==\"u\"){n=n+1;}}<n;};f=main():i64{io.println(\"\\(count(\"the quick brown fox\"))\");<0;};",
+        "text": "m=vowels;i=io:std.io;f=count(t:str):i64{let n=mut.0;lp(let i=0;i<t.len();i=i+1){let c=t.charat(i);if(c==97||c==101||c==105||c==111||c==117){n=n+1;}}<n;};f=main():i64{io.println(\"\\(count(\"the quick brown fox\"))\");<0;};",
         "tokens": {
-          "bytes": 221,
-          "proxy8k": 63,
-          "tokenizer_v03": 75,
-          "qwen25coder": 108,
-          "cl100k": 106,
-          "o200k": 106
+          "bytes": 217,
+          "proxy8k": 54,
+          "tokenizer_v03": 64,
+          "qwen25coder": 111,
+          "cl100k": 100,
+          "o200k": 100
         },
         "tokens_masked": {
-          "bytes": 203,
-          "proxy8k": 27,
-          "tokenizer_v03": 47,
-          "qwen25coder": 100,
-          "cl100k": 98,
-          "o200k": 98
+          "bytes": 199,
+          "proxy8k": 41,
+          "tokenizer_v03": 52,
+          "qwen25coder": 107,
+          "cl100k": 96,
+          "o200k": 96
         }
       },
       "python": {
@@ -175,12 +175,12 @@
   ],
   "totals": {
     "toke": {
-      "bytes": 693,
-      "proxy8k": 178,
-      "tokenizer_v03": 203,
-      "qwen25coder": 355,
-      "cl100k": 344,
-      "o200k": 349
+      "bytes": 689,
+      "proxy8k": 169,
+      "tokenizer_v03": 192,
+      "qwen25coder": 358,
+      "cl100k": 338,
+      "o200k": 343
     },
     "python": {
       "bytes": 753,

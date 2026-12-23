@@ -13,6 +13,7 @@
 #include "encoding.h"
 #include "capabilities.h"   /* 124.4c2: net capability gate (server + client) */
 #include "tk_bind.h"       /* 135.32/135.33: tk_bind_exclusive() */
+#include "tk_accept.h"     /* 127.597: accept() without spinning on EMFILE */
 #include "tk_gzip_type.h"  /* 121.89: tk_gzip_skip_type() */
 #include "tk_http_field.h" /* 121.92: tk_http_field_name_ok/_value_ok */
 #include "tk_strhdr.h"     /* 127.295: tk_strlen, tks_dup (runtime-abi §3.1) */
@@ -161,9 +162,31 @@ ssize_t http_write_all(int fd, const void *buf, size_t len)
 
 static volatile sig_atomic_t g_shutdown_requested = 0;
 
+/* 127.591: the write end of this process's accept-loop wakeup pipe, or -1
+ * outside serve_accept_loop().  See serve_wake(). */
+static volatile sig_atomic_t g_wake_wr = -1;
+
+/* serve_wake -- make serve_accept_loop()'s poll() return.  Called from the
+ * shutdown and reopen signal handlers, so async-signal-safe: one write(2)
+ * of one byte to a non-blocking pipe, errno preserved.  A full pipe already
+ * holds a wakeup, so EAGAIN is the wanted outcome there, not an error. */
+static void serve_wake(void)
+{
+    /* The pipe, not a client socket: S007's funnel check (every client
+     * write goes through http_write_all) does not apply to it. */
+    int pipe_wr = (int)g_wake_wr;
+    if (pipe_wr < 0) return;
+    int saved = errno;
+    char b = 1;
+    ssize_t w = write(pipe_wr, &b, 1);
+    (void)w;
+    errno = saved;
+}
+
 void http_shutdown(void)
 {
     g_shutdown_requested = 1;
+    serve_wake();   /* 127.591: an idle accept loop sees it now */
 }
 
 /* ── CORS configuration (Story 7.7.4) ────────────────────────────────── */
@@ -2051,6 +2074,7 @@ static void serve_sighandler(int sig)
 {
     (void)sig;
     g_shutdown_requested = 1;
+    serve_wake();   /* 127.591 */
 }
 
 /* 121.53 (1): SIGHUP in a serving process -- the single-process server, a
@@ -2059,13 +2083,20 @@ static void serve_sighandler(int sig)
  * so the default action killed a single-process server outright (and a TLS
  * supervisor, orphaning its workers).  Installed WITH SA_RESTART, unlike the
  * shutdown handlers: a log reopen must not cut short a read in progress, so
- * the flag is acted on at the next accept(). */
+ * the flag is acted on between connections -- at once when the loop is idle
+ * (127.591: the handler wakes serve_accept_loop()'s poll()), else when the
+ * connection in progress is done. */
 static volatile sig_atomic_t g_reopen_requested = 0;
+
+/* SIGHUP in a pre-fork supervisor (59.4.8 reload, 121.53 log reopen).
+ * Declared here because serve_accept_loop() reads it too (127.591). */
+static volatile sig_atomic_t g_reload_requested = 0;
 
 static void serve_sighup_handler(int sig)
 {
     (void)sig;
     g_reopen_requested = 1;
+    serve_wake();   /* 127.591 */
 }
 
 static void install_reopen_handler(void)
@@ -2085,45 +2116,192 @@ static void reopen_logs_if_requested(void)
     tk_log_reopen_files();
 }
 
+/*
+ * serve_accept_loop -- accept connections on srv_fd and hand each to
+ * conn(fd, ctx) until a shutdown is requested.  The one accept loop of
+ * http_serve(), worker_loop() and tls_worker_loop() (127.591).
+ *
+ * THE LOST WAKEUP IT CLOSES.  The loops used to block in accept() and test
+ * g_shutdown_requested only when accept() came back EINTR.  A SIGTERM that
+ * arrived while the process was anywhere else -- a forked worker that had
+ * not reached accept() yet (with the supervisor's inherited handler or its
+ * own), or a worker between handle_connection() returning and its next
+ * accept() -- set the flag and returned, and accept() then blocked until a
+ * connection happened to arrive.  The supervisor waited out
+ * HTTP_DRAIN_TIMEOUT_SECS and SIGKILLed the worker ("DIAGNOSTIC:
+ * kind=drain_timeout", 127.583).  Measured before this change: 7 of 20
+ * pools SIGTERMed as their workers_started line appeared.
+ *
+ * HOW.  A self-pipe, not a timer and not pselect(): select()'s fd_set
+ * cannot hold a descriptor >= FD_SETSIZE, which a program with many files
+ * open can get for its listener, and ppoll() is not on macOS.  In order:
+ *   1. the pipe exists and g_wake_wr names it;
+ *   2. the handlers are installed; from here every SIGTERM/SIGINT/SIGHUP
+ *      sets its flag AND writes the pipe;
+ *   3. each iteration tests the flags, then poll()s the listener and the
+ *      pipe.  A signal before 3's test is seen by the test (one delivered
+ *      before 2 still set the flag -- workers_parent_sighandler does too);
+ *      one after it leaves a byte in the pipe, so poll() returns.  There is
+ *      no point at which a request can be missed.
+ * The listener is non-blocking, so a worker that loses the race for a
+ * connection to another worker gets EAGAIN and goes back to poll() instead
+ * of blocking in accept() where only a new connection would free it.  The
+ * accepted socket is set blocking explicitly: BSD and macOS accept() copy
+ * O_NONBLOCK from the listener, Linux does not, and handle_connection()
+ * relies on blocking reads.
+ *
+ * STARTUP.  A server is listening (and has said so: "DIAGNOSTIC:
+ * kind=server_listening") before its handlers are installed, and a SIGTERM
+ * in that gap took the default action, so the same signal at nearly the same
+ * moment ended the process with status 0 or by SIGTERM depending on timing
+ * (1 in 300 single-process runs SIGTERMed at server_listening, measured on
+ * this loop before the hold was added; 0 in 1,000 with it).  So each serving entry point
+ * holds SIGTERM and SIGINT blocked from before the bind (serve_hold_signals)
+ * until its handlers are installed: here, for a process that runs this loop,
+ * via `restore`; in a pre-fork supervisor, once its own handlers are in.  A
+ * signal sent meanwhile stays pending and is delivered to the handler.  A
+ * start that fails releases the mask first, so the signal then has the
+ * disposition it had before the call.
+ *
+ * DESCRIPTOR EXHAUSTION (127.597).  accept() through tk_accept(): when it
+ * fails EMFILE/ENFILE the waiting connection is refused through a reserve
+ * descriptor (plain HTTP with a 503; `tls` set, a close) instead of left
+ * queued, which kept the listener readable and spun this loop at 100% CPU.
+ * One "DIAGNOSTIC: kind=accept_fd_exhausted" line starts an episode and one
+ * "kind=accept_resumed" ends it; see tk_accept.h.
+ *
+ * Returns 0 on a requested shutdown, -1 when the pipe cannot be made (after
+ * an "error:" line on stderr, as for a failed bind).  Either way the signal
+ * mask is `restore` (when not NULL) on return.
+ */
+typedef void (*ServeConnFn)(int fd, void *ctx);
+
+/* serve_hold_signals -- block SIGTERM and SIGINT, saving the mask in *old
+ * for serve_release_signals() or serve_accept_loop()'s `restore`. */
+static void serve_hold_signals(sigset_t *old)
+{
+    sigset_t s;
+    sigemptyset(&s);
+    sigaddset(&s, SIGTERM);
+    sigaddset(&s, SIGINT);
+    pthread_sigmask(SIG_BLOCK, &s, old);
+}
+
+static void serve_release_signals(const sigset_t *old)
+{
+    pthread_sigmask(SIG_SETMASK, old, NULL);
+}
+
+static int serve_set_nonblock(int fd, int on)
+{
+    int fl = fcntl(fd, F_GETFL, 0);
+    if (fl < 0) return -1;
+    fl = on ? (fl | O_NONBLOCK) : (fl & ~O_NONBLOCK);
+    return fcntl(fd, F_SETFL, fl);
+}
+
+static int serve_accept_loop(int srv_fd, ServeConnFn conn, void *ctx,
+                             const sigset_t *restore, int tls)
+{
+    int wp[2];
+    if (pipe(wp) != 0) {
+        fprintf(stderr, "error: could not create the server's wakeup pipe: %s\n",
+                strerror(errno));
+        if (restore) serve_release_signals(restore);
+        return -1;
+    }
+    for (int k = 0; k < 2; k++) {
+        (void)fcntl(wp[k], F_SETFD, FD_CLOEXEC);
+        (void)serve_set_nonblock(wp[k], 1);
+    }
+    g_wake_wr = wp[1];                                          /* step 1 */
+
+    install_shutdown_handler(SIGTERM, serve_sighandler);        /* step 2 */
+    install_shutdown_handler(SIGINT,  serve_sighandler);        /* 127.69 */
+    install_reopen_handler();                                   /* 121.53 */
+    /* A SIGHUP that reached a just-forked worker before step 2 ran the
+     * supervisor's handler, which records a reload; in a worker it means
+     * the logs (121.53). */
+    if (g_reload_requested) { g_reload_requested = 0; g_reopen_requested = 1; }
+    if (restore) serve_release_signals(restore);   /* a held signal lands now */
+
+    (void)serve_set_nonblock(srv_fd, 1);
+
+    /* 127.597: descriptor exhaustion is refused per connection, not spun on
+     * (tk_accept.h).  A TLS worker (tls != 0) cannot afford a handshake to
+     * say so, so its refusal is the close alone. */
+    TkAcceptGuard ag;
+    tk_accept_guard_init(&ag, tls ? "tls" : "http",
+                         tls ? NULL : TK_ACCEPT_REFUSAL_503);
+    int backoff = 0;
+
+    for (;;) {
+        reopen_logs_if_requested();                             /* step 3 */
+        if (g_shutdown_requested) break;
+
+        /* With no spare (tk_accept.h, "NO SPARE") wait on the pipe alone,
+         * so a shutdown still ends the wait at once. */
+        struct pollfd pf[2];
+        pf[0].fd = srv_fd; pf[0].events = POLLIN; pf[0].revents = 0;
+        pf[1].fd = wp[0];  pf[1].events = POLLIN; pf[1].revents = 0;
+        int n = backoff ? poll(&pf[1], 1, backoff) : poll(pf, 2, -1);
+        if (n < 0) continue;            /* EINTR: the flags are tested above */
+        if (pf[1].revents) {
+            char drain[64];
+            while (read(wp[0], drain, sizeof drain) > 0) { }
+        }
+        if (!backoff && !(pf[0].revents & POLLIN)) continue;
+
+        int fd = tk_accept(&ag, srv_fd, NULL, NULL, &backoff);
+        if (fd < 0) continue;   /* EAGAIN: another worker took it, or it was
+                                 * refused (127.597); or EINTR */
+        if (g_shutdown_requested) { close(fd); break; }
+        (void)serve_set_nonblock(fd, 0);
+        conn(fd, ctx);
+    }
+
+    tk_accept_guard_close(&ag);
+    g_wake_wr = -1;
+    close(wp[0]);
+    close(wp[1]);
+    return 0;
+}
+
 /* 135.32 -- bind a listening address without shadowing a live listener:
  * tk_bind_exclusive() in tk_bind.h (moved there by 135.33 so router.c,
  * net.c and net_glue.c share it; server_ops.c was archived by 121.71). */
+
+static void serve_plain_conn(int fd, void *ctx)
+{
+    (void)ctx;
+    handle_connection(fd);
+}
 
 int http_serve(uint16_t port) {
     TK_REQUIRE_NET(TK_CAP_NET_LISTEN, "0.0.0.0", port);   /* 138.19: binds INADDR_ANY below */
     struct sockaddr_in addr; memset(&addr, 0, sizeof(addr));
     addr.sin_family = AF_INET; addr.sin_addr.s_addr = INADDR_ANY;
     addr.sin_port = htons(port);
+    sigset_t held;
+    serve_hold_signals(&held);            /* 127.591: see serve_accept_loop */
     int srv = tk_bind_exclusive(&addr);   /* 135.32 */
     if (srv < 0) {
+        int e = errno;
+        serve_release_signals(&held);
         fprintf(stderr, "error: could not bind to port %d: %s\n",
-                (int)port, strerror(errno));
+                (int)port, strerror(e));
         return -1;
     }
     if (listen(srv, 8)<0){
+        int e = errno;
+        serve_release_signals(&held);
         fprintf(stderr, "error: listen failed on port %d: %s\n",
-                (int)port, strerror(errno));
+                (int)port, strerror(e));
         close(srv);return -1;
     }
 
-    install_shutdown_handler(SIGTERM, serve_sighandler);   /* 127.69 */
-    install_shutdown_handler(SIGINT,  serve_sighandler);   /* 127.69 */
-    install_reopen_handler();                              /* 121.53 */
-
-    for (;;) {
-        int fd = accept(srv, NULL, NULL);
-        if (fd < 0) {
-            if (errno == EINTR) {
-                if (g_shutdown_requested) break;
-                continue;
-            }
-            continue;
-        }
-        if (g_shutdown_requested) { close(fd); break; }
-        reopen_logs_if_requested();
-        handle_connection(fd);
-    }
-    close(srv); return 0;
+    int rc = serve_accept_loop(srv, serve_plain_conn, NULL, &held, 0);   /* 127.591 */
+    close(srv); return rc;
 }
 
 /* ── http_handle_fd — test / embedding hook (Story 27.1.9) ─────────── */
@@ -2165,8 +2343,6 @@ void http_router_free(TkHttpRouter *r)
 
 static pid_t    g_worker_pids[TK_MAX_WORKERS];
 static uint64_t g_nworkers_global = 0;
-
-static volatile sig_atomic_t g_reload_requested = 0;
 
 static void workers_parent_sighandler(int sig)
 {
@@ -2310,16 +2486,73 @@ static void respawn_fork_failed(RespawnSlot *rs, uint64_t slot, long now)
     respawn_schedule(rs, slot, now, respawn_delay(rs, now));
 }
 
-/* worker_loop — accept and handle connections; exits when shutdown is set. */
-static void worker_loop(int srv_fd, TkHttpRouter *r)
+/* ── Supervisor events (127.583) ───────────────────────────────────────
+ *
+ * The two pre-fork supervisors said nothing at the two points a caller or a
+ * test most needs to know about: when the initial fork loop has finished,
+ * and when a drain ran out of time and the workers were SIGKILLed.  A test
+ * could tell "SIGTERM honoured at once" from "waited out the drain, then
+ * killed" only by elapsed time, and could not prove the pool was complete
+ * when it counted the workers.  Each point now writes one line to stderr:
+ *
+ *   DIAGNOSTIC: kind=workers_started n=N     every worker of the initial
+ *                                            fork loop is forked (N of them)
+ *   DIAGNOSTIC: kind=drain_timeout killed=N  HTTP_DRAIN_TIMEOUT_SECS passed
+ *                                            and N workers were SIGKILLed
+ *
+ * The single-process path (workers <= 1) forks nothing and writes neither. */
+static void report_workers_started(uint64_t n)
 {
-    /* 127.69: own the shutdown disposition explicitly.  A forked worker
-     * inherits it from http_serve_workers(), but the nworkers<=1 path runs
-     * this loop in a process that never installed one. */
-    install_shutdown_handler(SIGTERM, serve_sighandler);
-    install_shutdown_handler(SIGINT,  serve_sighandler);
-    install_reopen_handler();                              /* 121.53 */
+    fprintf(stderr, "DIAGNOSTIC: kind=workers_started n=%llu\n",
+            (unsigned long long)n);
+    fflush(stderr);
+}
 
+static void report_drain_timeout(unsigned killed)
+{
+    fprintf(stderr, "DIAGNOSTIC: kind=drain_timeout killed=%u\n", killed);
+    fflush(stderr);
+}
+
+/* worker_loop — accept and handle connections; exits when shutdown is set. */
+/*
+ * forget_reaped -- a drain must not wait for, or SIGKILL, a worker the
+ * supervision loop's waitpid(-1) has already reaped (127.591).
+ *
+ * The loop reaps first and acts on the reload and shutdown flags after, so
+ * a worker that exited in the same iteration as a SIGTERM or SIGHUP still
+ * had its pid in the table when the drain began: kill() and waitpid() on it
+ * failed (ECHILD), the drain counted it as running until
+ * HTTP_DRAIN_TIMEOUT_SECS, then SIGKILLed the pid -- by then possibly another
+ * process's -- and wrote "drain_timeout killed=1".  Once workers stop at
+ * their first flag test (the rest of 127.591) this is the normal shape of a
+ * SIGTERM during start (every worker forked with the flag set exits at
+ * once): measured 3 of 3 SIGTERMs sent as server_listening was read.  So the
+ * drain forgets the
+ * reaped pid before it signals anyone, and treats ECHILD from its own
+ * waitpid() as "gone" (drain_reaped).
+ */
+static void forget_reaped(pid_t *pids, uint64_t n, pid_t died)
+{
+    if (died <= 0) return;
+    for (uint64_t i = 0; i < n; i++)
+        if (pids[i] == died) pids[i] = -1;
+}
+
+/* drain_reaped -- the drain's waitpid(pid, WNOHANG) result says the worker
+ * is gone: reaped now, or no longer a child (reaped elsewhere). */
+static int drain_reaped(pid_t pid, pid_t got)
+{
+    return got == pid || (got < 0 && errno == ECHILD);
+}
+
+/* worker_loop -- returns 0 on a requested shutdown, -1 when it could not
+ * start serving (serve_accept_loop).  127.69: serve_accept_loop() owns the
+ * shutdown disposition explicitly.  A forked worker inherits one from
+ * http_serve_workers(), but the nworkers<=1 path runs this loop in a process
+ * that never installed one. */
+static int worker_loop(int srv_fd, TkHttpRouter *r, const sigset_t *restore)
+{
     /* If a router is provided, copy its routes into the global table.
      * If NULL, use the global route_table as-is (already populated by
      * http_GET/http_POST/tk_http_get_handler calls). */
@@ -2327,20 +2560,7 @@ static void worker_loop(int srv_fd, TkHttpRouter *r)
         route_count = r->count;
         memcpy(route_table, r->routes, (size_t)r->count * sizeof(Route));
     }
-
-    for (;;) {
-        int fd = accept(srv_fd, NULL, NULL);
-        if (fd < 0) {
-            if (errno == EINTR) {
-                if (g_shutdown_requested) break;
-                continue;
-            }
-            continue;
-        }
-        if (g_shutdown_requested) { close(fd); break; }
-        reopen_logs_if_requested();
-        handle_connection(fd);
-    }
+    return serve_accept_loop(srv_fd, serve_plain_conn, NULL, restore, 0);   /* 127.591 */
 }
 
 TkHttpErr http_serve_workers(TkHttpRouter *r, const char *host,
@@ -2356,24 +2576,33 @@ TkHttpErr http_serve_workers(TkHttpRouter *r, const char *host,
     }
 
     /* nworkers == 1: single-process path, no fork */
+    /* 127.591: SIGTERM/SIGINT held from before the bind until a handler is
+     * in -- see serve_accept_loop(), "STARTUP". */
+    sigset_t held;
     if (nworkers <= 1) {
+        serve_hold_signals(&held);
         int srv = bind_listen(host, port);
-        if (srv < 0) return TK_HTTP_ERR_BIND;
-        worker_loop(srv, r); /* does not return */
+        if (srv < 0) { serve_release_signals(&held); return TK_HTTP_ERR_BIND; }
+        int rc = worker_loop(srv, r, &held);   /* returns on shutdown */
         close(srv);
-        return TK_HTTP_OK;
+        return rc == 0 ? TK_HTTP_OK : TK_HTTP_ERR_SOCKET;   /* 127.591 */
     }
 
     /* Multi-worker pre-fork path */
     if (nworkers > TK_MAX_WORKERS) nworkers = TK_MAX_WORKERS;
 
+    serve_hold_signals(&held);
     int srv = bind_listen(host, port);
-    if (srv < 0) return TK_HTTP_ERR_BIND;
+    if (srv < 0) { serve_release_signals(&held); return TK_HTTP_ERR_BIND; }
 
     g_nworkers_global = nworkers;
     install_shutdown_handler(SIGTERM, workers_parent_sighandler);  /* 127.69 */
     install_shutdown_handler(SIGINT,  workers_parent_sighandler);  /* 127.69 */
     install_shutdown_handler(SIGHUP,  workers_parent_sighandler);  /* 127.69 */
+    /* A SIGTERM held since the bind sets the flag now; the workers forked
+     * below inherit it and stop at their first test, and the supervision
+     * loop drains them (127.591). */
+    serve_release_signals(&held);
 
     RespawnSlot rs[TK_MAX_WORKERS];                     /* 121.29 REL-07 */
     memset(rs, 0, sizeof rs);
@@ -2386,12 +2615,13 @@ TkHttpErr http_serve_workers(TkHttpRouter *r, const char *host,
             return TK_HTTP_ERR_FORK;
         }
         if (pid == 0) {
-            worker_loop(srv, r);
-            _exit(0);
+            /* 127.591: 1 = could not serve, respawned on backoff (121.29) */
+            _exit(worker_loop(srv, r, NULL) == 0 ? 0 : 1);
         }
         g_worker_pids[i] = pid;
         respawn_started(&rs[i], http_now_ms());
     }
+    report_workers_started(nworkers);                   /* 127.583 */
 
     /* Parent keeps srv open so respawned workers can inherit it. */
 
@@ -2413,6 +2643,7 @@ TkHttpErr http_serve_workers(TkHttpRouter *r, const char *host,
         /* ── SIGHUP graceful reload (Story 59.4.8) ── */
         if (g_reload_requested) {
             g_reload_requested = 0;
+            forget_reaped(g_worker_pids, nworkers, died);   /* 127.591 */
             /* Send SIGTERM to old workers, then fork fresh ones */
             for (uint64_t i = 0; i < nworkers; i++) {
                 if (g_worker_pids[i] > 0)
@@ -2426,20 +2657,23 @@ TkHttpErr http_serve_workers(TkHttpRouter *r, const char *host,
                     if (g_worker_pids[i] <= 0) continue;
                     int ws2 = 0;
                     pid_t p2 = waitpid(g_worker_pids[i], &ws2, WNOHANG);
-                    if (p2 == g_worker_pids[i])
+                    if (drain_reaped(g_worker_pids[i], p2))   /* 127.591 */
                         g_worker_pids[i] = -1;
                     else
                         all = 0;
                 }
                 if (all) break;
                 if (time(NULL) >= rd) {
+                    unsigned killed = 0;                    /* 127.583 */
                     for (uint64_t i = 0; i < nworkers; i++) {
                         if (g_worker_pids[i] > 0) {
                             kill(g_worker_pids[i], SIGKILL);
                             waitpid(g_worker_pids[i], NULL, 0);
                             g_worker_pids[i] = -1;
+                            killed++;
                         }
                     }
+                    report_drain_timeout(killed);
                     break;
                 }
                 struct timespec rts;
@@ -2461,13 +2695,14 @@ TkHttpErr http_serve_workers(TkHttpRouter *r, const char *host,
                     respawn_fork_failed(&rs[i], i, now);
                     continue;
                 }
-                if (pid == 0) { worker_loop(srv, r); _exit(0); }
+                if (pid == 0) { _exit(worker_loop(srv, r, NULL) == 0 ? 0 : 1); }
                 g_worker_pids[i] = pid;
             }
             continue;
         }
 
         if (g_shutdown_requested) {
+            forget_reaped(g_worker_pids, nworkers, died);   /* 127.591 */
             /* Send SIGTERM to all live workers */
             for (uint64_t i = 0; i < nworkers; i++) {
                 if (g_worker_pids[i] > 0)
@@ -2482,7 +2717,7 @@ TkHttpErr http_serve_workers(TkHttpRouter *r, const char *host,
                     if (g_worker_pids[i] <= 0) continue;
                     int ws = 0;
                     pid_t p = waitpid(g_worker_pids[i], &ws, WNOHANG);
-                    if (p == g_worker_pids[i])
+                    if (drain_reaped(g_worker_pids[i], p))   /* 127.591 */
                         g_worker_pids[i] = -1;
                     else
                         all_done = 0;
@@ -2490,13 +2725,16 @@ TkHttpErr http_serve_workers(TkHttpRouter *r, const char *host,
                 if (all_done) break;
                 if (time(NULL) >= deadline) {
                     /* Drain timeout: SIGKILL remaining workers */
+                    unsigned killed = 0;                    /* 127.583 */
                     for (uint64_t i = 0; i < nworkers; i++) {
                         if (g_worker_pids[i] > 0) {
                             kill(g_worker_pids[i], SIGKILL);
                             waitpid(g_worker_pids[i], NULL, 0);
                             g_worker_pids[i] = -1;
+                            killed++;
                         }
                     }
+                    report_drain_timeout(killed);
                     break;
                 }
                 /* Brief yield to avoid busy-spin */
@@ -2521,7 +2759,7 @@ TkHttpErr http_serve_workers(TkHttpRouter *r, const char *host,
                     respawn_fork_failed(&rs[i], i, now);
                     continue;
                 }
-                if (pid == 0) { worker_loop(srv, r); _exit(0); }
+                if (pid == 0) { _exit(worker_loop(srv, r, NULL) == 0 ? 0 : 1); }
                 g_worker_pids[i] = pid;
                 respawn_started(&rs[i], now);
             }
@@ -2557,8 +2795,8 @@ TkHttpErr http_serve_workers(TkHttpRouter *r, const char *host,
                 continue;
             }
             if (pid == 0) {
-                worker_loop(srv, r);
-                _exit(0);
+                /* 127.591: 1 = could not serve, respawned on backoff (121.29) */
+                _exit(worker_loop(srv, r, NULL) == 0 ? 0 : 1);
             }
             g_worker_pids[slot] = pid;
             respawn_started(&rs[slot], now);
@@ -6721,30 +6959,19 @@ static void handle_tls_connection(int fd, SSL_CTX *ssl_ctx)
  * tls_worker_loop — accept connections and handle them over TLS.
  * Mirrors worker_loop but uses handle_tls_connection.
  */
-static void tls_worker_loop(int srv_fd, TkHttpRouter *r, SSL_CTX *ssl_ctx)
+static void serve_tls_conn(int fd, void *ctx)
 {
-    install_shutdown_handler(SIGTERM, serve_sighandler);   /* 127.69 */
-    install_shutdown_handler(SIGINT,  serve_sighandler);   /* 127.69 */
-    install_reopen_handler();                              /* 121.53 */
+    handle_tls_connection(fd, (SSL_CTX *)ctx);
+}
 
+static int tls_worker_loop(int srv_fd, TkHttpRouter *r, SSL_CTX *ssl_ctx,
+                           const sigset_t *restore)
+{
     if (r) {
         route_count = r->count;
         memcpy(route_table, r->routes, (size_t)r->count * sizeof(Route));
     }
-
-    for (;;) {
-        int fd = accept(srv_fd, NULL, NULL);
-        if (fd < 0) {
-            if (errno == EINTR) {
-                if (g_shutdown_requested) break;
-                continue;
-            }
-            continue;
-        }
-        if (g_shutdown_requested) { close(fd); break; }
-        reopen_logs_if_requested();
-        handle_tls_connection(fd, ssl_ctx);
-    }
+    return serve_accept_loop(srv_fd, serve_tls_conn, ssl_ctx, restore, 1);   /* 127.591 */
 }
 
 TkHttpErr http_serve_tls(TkHttpRouter *r, const char *host,
@@ -6792,18 +7019,23 @@ TkHttpErr http_serve_tls_workers(TkHttpRouter *r, const char *host,
     }
 #endif
 
+    /* 127.591: SIGTERM/SIGINT held from before the bind until a handler is
+     * in -- see serve_accept_loop(), "STARTUP". */
+    sigset_t held;
     if (nworkers <= 1) {
+        serve_hold_signals(&held);
         int srv = bind_listen(host, port);
-        if (srv < 0) return TK_HTTP_ERR_BIND;
-        tls_worker_loop(srv, r, tls->ssl_ctx);
+        if (srv < 0) { serve_release_signals(&held); return TK_HTTP_ERR_BIND; }
+        int rc = tls_worker_loop(srv, r, tls->ssl_ctx, &held);
         close(srv);
-        return TK_HTTP_OK;
+        return rc == 0 ? TK_HTTP_OK : TK_HTTP_ERR_SOCKET;   /* 127.591 */
     }
 
     if (nworkers > TK_MAX_WORKERS) nworkers = TK_MAX_WORKERS;
 
+    serve_hold_signals(&held);
     int srv = bind_listen(host, port);
-    if (srv < 0) return TK_HTTP_ERR_BIND;
+    if (srv < 0) { serve_release_signals(&held); return TK_HTTP_ERR_BIND; }
 
     install_shutdown_handler(SIGTERM, workers_parent_sighandler);  /* 127.69 */
     install_shutdown_handler(SIGINT,  workers_parent_sighandler);  /* 127.69 */
@@ -6811,6 +7043,7 @@ TkHttpErr http_serve_tls_workers(TkHttpRouter *r, const char *host,
      * its workers on the port.  It now reopens the logs and passes the
      * signal on, and each worker reopens its own at its next accept(). */
     install_shutdown_handler(SIGHUP,  workers_parent_sighandler);
+    serve_release_signals(&held);   /* 127.591: as in http_serve_workers */
 
     pid_t tls_pids[TK_MAX_WORKERS];
     RespawnSlot rs[TK_MAX_WORKERS];                     /* 121.29 REL-07 */
@@ -6823,12 +7056,13 @@ TkHttpErr http_serve_tls_workers(TkHttpRouter *r, const char *host,
             return TK_HTTP_ERR_FORK;
         }
         if (pid == 0) {
-            tls_worker_loop(srv, r, tls->ssl_ctx);
-            _exit(0);
+            /* 127.591: 1 = could not serve, respawned on backoff (121.29) */
+            _exit(tls_worker_loop(srv, r, tls->ssl_ctx, NULL) == 0 ? 0 : 1);
         }
         tls_pids[i] = pid;
         respawn_started(&rs[i], http_now_ms());
     }
+    report_workers_started(nworkers);                   /* 127.583 */
 
     /* Parent keeps srv open so respawned workers can inherit it. */
 
@@ -6850,11 +7084,15 @@ TkHttpErr http_serve_tls_workers(TkHttpRouter *r, const char *host,
         if (g_reload_requested) {                 /* 121.53 (1) */
             g_reload_requested = 0;
             tk_log_reopen_files();
+            /* 127.591: not a worker reaped just now (forget_reaped) -- its
+             * slot is respawned below, and its pid may be reused already. */
             for (uint64_t i = 0; i < nworkers; i++)
-                if (tls_pids[i] > 0) kill(tls_pids[i], SIGHUP);
+                if (tls_pids[i] > 0 && tls_pids[i] != died)
+                    kill(tls_pids[i], SIGHUP);
         }
 
         if (g_shutdown_requested) {
+            forget_reaped(tls_pids, nworkers, died);   /* 127.591 */
             for (uint64_t i = 0; i < nworkers; i++) {
                 if (tls_pids[i] > 0) kill(tls_pids[i], SIGTERM);
             }
@@ -6865,20 +7103,23 @@ TkHttpErr http_serve_tls_workers(TkHttpRouter *r, const char *host,
                     if (tls_pids[i] <= 0) continue;
                     int ws = 0;
                     pid_t p = waitpid(tls_pids[i], &ws, WNOHANG);
-                    if (p == tls_pids[i])
+                    if (drain_reaped(tls_pids[i], p))   /* 127.591 */
                         tls_pids[i] = -1;
                     else
                         all_done = 0;
                 }
                 if (all_done) break;
                 if (time(NULL) >= deadline) {
+                    unsigned killed = 0;                    /* 127.583 */
                     for (uint64_t i = 0; i < nworkers; i++) {
                         if (tls_pids[i] > 0) {
                             kill(tls_pids[i], SIGKILL);
                             waitpid(tls_pids[i], NULL, 0);
                             tls_pids[i] = -1;
+                            killed++;
                         }
                     }
+                    report_drain_timeout(killed);
                     break;
                 }
                 struct timespec ts2;
@@ -6899,7 +7140,7 @@ TkHttpErr http_serve_tls_workers(TkHttpRouter *r, const char *host,
                     respawn_fork_failed(&rs[i], i, now);
                     continue;
                 }
-                if (pid == 0) { tls_worker_loop(srv, r, tls->ssl_ctx); _exit(0); }
+                if (pid == 0) { _exit(tls_worker_loop(srv, r, tls->ssl_ctx, NULL) == 0 ? 0 : 1); }
                 tls_pids[i] = pid;
                 respawn_started(&rs[i], now);
             }
@@ -6933,8 +7174,8 @@ TkHttpErr http_serve_tls_workers(TkHttpRouter *r, const char *host,
                 continue;
             }
             if (pid == 0) {
-                tls_worker_loop(srv, r, tls->ssl_ctx);
-                _exit(0);
+                /* 127.591: 1 = could not serve, respawned on backoff (121.29) */
+                _exit(tls_worker_loop(srv, r, tls->ssl_ctx, NULL) == 0 ? 0 : 1);
             }
             tls_pids[slot] = pid;
             respawn_started(&rs[slot], now);

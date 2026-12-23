@@ -18,15 +18,25 @@
  * 127.555: that leak is what failed the Security nightly every night
  * from 2026-11-24 (libFuzzer: out-of-memory, ~2060 MB of a 2048 MB
  * rss_limit_mb).  yaml_from_json amplifies by the block indent (up to
- * YAML_MAX_INDENT columns a line, so an 801-byte nested array is 66 KB of
+ * YAML_MAX_INDENT columns a line, so an 801-byte nested array was 66 KB of
  * YAML), and every result of every input stayed allocated, so RSS climbed
  * with the run and the input that crossed the limit was any input.  No
  * single input needs more than a few MB.  Each heap result is now freed;
  * a literal fallback is told apart by asking the sanitizer allocator whether
  * it owns the pointer (both fuzz engines build with -fsanitize=address).
  *
+ * 127.577: the YAML is bounded (1 MiB + 64 bytes per input byte, at most
+ * 256 MiB; past it, or past 256 levels of nesting, yaml_from_json_r returns
+ * YAML_ERR_TOOLARGE and no document).  This target checks the bound on every
+ * input: a document longer than it is a crash.  The 60,511-byte input that
+ * made 15.5 MB of YAML is corpus-adversarial/
+ * yaml_fromjson_indent_amplification_127577.json.
+ *
+ * 127.600: an input that is not JSON is YAML_ERR_PARSE, also with no
+ * document, and the offset yaml_from_json_at reports lies inside the input.
+ *
  * Build:  make fuzz-yaml   (requires clang with -fsanitize=fuzzer)
- * Story:  120.22
+ * Story:  120.22, 127.555, 127.577, 127.600
  */
 
 #include <stdint.h>
@@ -55,7 +65,16 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
     input[size] = '\0';
 
     (void)yaml_dec(input);
-    free_result(yaml_from_json(input));
+    size_t at = 0;
+    StrYamlResult fj = yaml_from_json_at(input, &at);
+    if (!fj.is_err) {
+        /* 127.577: never longer than the documented bound */
+        if (strlen(fj.ok) > ((size_t)1 << 20) + 64 * size) abort();
+        free_result(fj.ok);
+    } else if ((fj.err.kind != YAML_ERR_TOOLARGE && fj.err.kind != YAML_ERR_PARSE)
+               || fj.ok || !fj.err.msg || at > size) {
+        abort();   /* the two errors (127.577, 127.600), no document with them */
+    }
     free_result(yaml_to_json(input));
 
     free(input);

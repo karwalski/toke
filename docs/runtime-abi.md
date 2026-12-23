@@ -1238,6 +1238,10 @@ built them — which is what lets an error record survive the return that
 raised it (§7.3). (Corrected 127.97: this section previously described an
 `alloca i64, i32 N` layout that the compiler has never emitted.)
 
+The one exception is a box the compiler has proven cannot outlive its
+caller's frame: since 127.236 it is built in a **return slot** that the caller
+owns (§5.1). The box layout is the same; only where it lives changes.
+
 **Field access**: via `getelementptr` with a compile-time field index
 determined by `struct_field_index()`:
 ```llvm
@@ -1252,6 +1256,118 @@ store i64 %val, ptr %t1
 
 The compiler maintains a `StructInfo` registry that maps field names to
 indices. Field order matches declaration order in the source.
+
+### 5.1 The return slot (story 127.236)
+
+**The problem.** Almost every struct or sum box is built by a `<$T{..}`
+return, so the box is `malloc`'d by the callee and is never freed (§1.3 of
+`docs/spec/memory-model.md`). `bench/programs/struct_ops.tk` made one `malloc`
+per call of `add`, `scale` and `wrap`: 3,000,004 calls and 96 MB for a loop
+whose values never live longer than one iteration. Escape analysis on `let`
+literals cannot help, because the literal is in the callee and the binding
+that decides its lifetime is in the caller.
+
+**The convention.** A function gets a return-slot entry point when it is
+defined in the module being compiled, has a body, is not `main`, is not
+fallible (no `!$E`), and returns a struct with at least one field or a sum.
+Such a function is emitted twice:
+
+```llvm
+define internal fastcc i64 @m_add.rs(i8* %__rs.arg, i8* %a.arg, i8* %b.arg) { ...body... }
+define dso_local fastcc i64 @m_add(i8* %a.arg, i8* %b.arg) {
+  %__rs.r = call fastcc i64 @m_add.rs(i8* null, i8* %a.arg, i8* %b.arg)
+  ret i64 %__rs.r
+}
+```
+
+`@m_add` keeps the signature every function had before, so the external ABI
+does not change: a function value (`&add`), a closure, a `std.task` adapter,
+another module and C all reach it through `@m_add`, pass no slot, and get a
+`malloc`'d box as before. `@m_add.rs` is internal to the module.
+
+In the `.rs` body:
+
+- A `<$T{..}` return whose literal is of the function's own return type gets
+  its box from `@__tk_rs_box(slot, bytes)`, an internal always-inline helper
+  that returns the slot, or `malloc(bytes)` when the slot is null.
+  Every field value is computed before the first store into the box, and the
+  `ret` follows the stores. A callee therefore never reads a slot after it has
+  started to write it, so a slot that aliases one of the call's own arguments
+  (`v=wrap(v)`) is safe.
+- `<g(..)` where `g` returns the same type forwards the slot: `g` writes the
+  caller's slot directly. A self tail call (`musttail`) forwards it the same
+  way.
+- Every other return (`<p`, `<x`, `<if..`, a literal of another type) returns
+  the pointer it has. The caller always uses the **returned pointer**, never
+  the slot, so a callee that ignores its slot is correct.
+
+**Which callers pass a slot.** A call site gets a slot only when the box
+cannot outlive the caller's frame and cannot be reached through a second name.
+The slot is an `alloca [N x i64]` of the caller, one per call site (137.6
+hoists it to the entry block). The decision is made once per function, from
+the AST (`compute_return_slots` in `src/llvm.c`):
+
+| Call site | Slot when |
+|---|---|
+| `let x=f(..)`, `let x=mut.f(..)`, `x=f(..)` (x a local of this function, not a module name) | every occurrence of the name `x` in the function is a field read `x.a`, a bare argument at a parameter of a same-module function that only reads it, the name slot of a binding or assignment, or, for a sum, an `mt x` scrutinee |
+| `g(.., f(..), ..)` | the parameter of `g` at that position only reads it |
+| `f(..).a` | always (a temporary nothing names) |
+| `mt f(..) {..}` with `f` returning a sum | always |
+| `<f(..)` in a `.rs` body, same return type | forwards the caller's slot |
+
+"Only reads it" is the same test applied to the callee's parameter: field
+reads, `mt` on a sum, and passing it on to a parameter that passes the test
+in turn (depth 4; a recursive cycle is assumed to hold, as in 127.171). Any
+other use keeps the heap box: returning the name, binding it to another name,
+storing it in a literal, an array or a map, capturing it in a closure,
+passing it to a task, to the stdlib or to another module, comparing it,
+printing it. The analysis goes by name over the whole function, so a
+shadowing binding can only add uses and turn a slot into a heap box, never the
+reverse.
+
+**Why a per-site slot is safe across loop iterations.** A site writes its
+slot again only when it runs again. A `let` binding from the previous run is
+out of scope by then. A `mut` binding still points at the slot, but every use
+of it only reads, and the write happens after the callee has read all of its
+arguments (the rule above), and then the binding is re-pointed at the result.
+No other name can hold the slot, because a copy into another name is a
+disqualifying use.
+
+**What it costs and saves.** Measured on `bench/programs/struct_ops.tk`
+(`tkc -O2`, macOS, `TK_MEM_STATS=1` and `/usr/bin/time -l`, base `ebde33c0`):
+
+| | base | return slot |
+|---|---|---|
+| `malloc_calls` | 3,000,004 | 3 |
+| `alloc_bytes` | 96,012,336 | 12,304 |
+| peak RSS | 98.0 MB | 1.6 MB |
+| instructions retired | 1.36 G | 0.08 G |
+| exit status | 165 | 165 |
+
+At `-O2` `@__tk_rs_box` and the `.rs` bodies inline into the caller and SROA
+turns the slot into registers. A call that passes no slot pays one extra
+`fastcc` call through the wrapper at `-O0` and nothing at `-O2`.
+
+**What this slice does not do.** Fallible functions (`T!$E`) keep the old
+lowering: the value channel and the error box (§7) are untouched. A call of
+another module's function always goes through its wrapper, because
+`@<name>.rs` is internal; a cross-module slot would need the defining module's
+`.tki` to record the entry point. A `let x=$T{..}` literal in the caller is
+not placed in a slot (the row measured only a handful of them). The box's
+fields are never moved: a field that holds a string, an array or another box
+points where it always did, and anything stored into a field is a
+disqualifying use, so a slot box never points at another slot.
+
+**Interaction with ADR-0016 (`{arena}`, Proposed).** The return slot and the
+per-function arena are separate questions, and this slice decides only the
+first. A slot lives in the caller's frame, not in any region, and is released
+with the frame, which `memory-model.md` §1.3 already permits ("memory that no
+toke value can still reach"). ADR-0016's open question Q4 asks whether
+per-function arenas should be designed together with this slot: if they are,
+a `<` copy-out from a callee's region would target the caller's slot when it
+has one, and a region-allocated box would never be a slot candidate, because
+storing it outside the region is already a disqualifying use here. Nothing in
+this slice depends on that answer.
 
 ---
 
@@ -1525,6 +1641,7 @@ All functions are declared in `tk_runtime.h` and linked from
 | `tk_str_cmp` | `i64 (ptr, ptr)` | NULL-safe three-way string compare; backs `==` `!=` `<` `>` `<=` `>=` on `$str`. NULL is the `?(T)` miss sentinel, is **not** equal to `""`, and orders before every string | None |
 | `tk_str_char_at` | `i64 (ptr, i64)` | Return char code at index (unsigned byte) | None |
 | `tk_overflow_trap` | `void (i32)` | Print RT002 diagnostic and exit(1) | None (terminates) |
+| `tk_match_trap` | `void (ptr, i64)` | Print RT012 diagnostic (sum name, tag) and exit(1) | None (terminates) |
 
 ---
 
@@ -1543,6 +1660,7 @@ can prove the fault is impossible.
 | RT005 | nil struct-field dereference | `tk_nil_trap` | `RT005: nil dereference` |
 | RT008 | invalid regex pattern reached `str.containsre`/`countre`/`findall`/`matches`/`replacere` at run time (a literal one is E4075 at compile time; 137.9 — `str.checkre` returns the same error as a `regexerr` value instead, 121.45) | `regex_trap_invalid` (static, `str_glue.c`) | `RT008: invalid regex pattern in str.<fn>: <reason> (at byte N of "<pattern>")` |
 | RT009 | a regex call spent its step budget (121.35; see [str.md](stdlib/str.md#regular-expressions)) | `regex_trap_budget` (static, `str_glue.c`) | `RT009: regex step budget exceeded in str.<fn> (pattern "<pattern>", subject N bytes)` |
+| RT012 | a sum match reached with a variant no arm names (127.581; the checker's E4010 requires every variant of a sum it establishes, so only a value it could not follow gets here) | `tk_match_trap` | `RT012: match on a $<sum> value: no arm for its variant (tag N)` |
 
 (See [memory-model.md §6.6](spec/memory-model.md) for the normative spatial/
 arithmetic-safety properties, and ADR-0012 for the design.)

@@ -63,7 +63,7 @@ All format modules provide `fromjson` and `tojson` for interconversion:
 let json = http.get(url).body;
 let compact = toon.fromjson(json);
 let payload = mt toon.tojson(compact) {$ok:s s;$err:e "[]"};
-let readable = yaml.fromjson(json);
+let readable = mt yaml.fromjson(json) {$ok:y y;$err:e ""};
 ```
 
 ## Internationalisation (std.i18n)

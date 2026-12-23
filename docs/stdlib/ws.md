@@ -64,6 +64,8 @@ not a terminator — `opcode` is 1 for a text frame and 2 for a binary one, and
 |-------|------|---------|
 | msg | $str | Error description |
 
+`ws.send` and `ws.sendbytes` return `void!E`: the `$ok`/`$err` arm is chosen on the call's status, and the `$err` arm binds the record, so `e.msg` says why (127.588; until then it died `RT005: nil dereference`). A value `ws.connect` did not make is `ws.send: not an open connection`; a failed send carries the frame layer's reason. Inside a function declared `!$wserr`, the postfix `!` propagates a failure with the same record and lets a success through (127.637; until then a failure was dropped and a success was propagated as an error).
+
 ## Functions
 
 | Function | Parameters | Return | Description |
@@ -88,6 +90,15 @@ and server use. The program's own `SIGPIPE` disposition is not changed.
 `test/conform/C1300_ws_client_peer_close_no_sigpipe.sh` covers a peer that
 closes before the write and one that closes during it; the router's WebSocket
 server replies are covered by `C1302_router_ws_server_peer_close_no_sigpipe.sh`.
+
+## Sending from concurrent tasks
+
+One `ws.send`, `ws.sendbytes` or `ws.close` puts one whole frame on the
+connection: the frame is encoded into one buffer and written in a loop that
+holds a lock on the socket, so frames from two tasks on one connection are
+never interleaved (127.576; before it, two long frames could be, which the
+peer reads as a protocol error). `ws.broadcast` is one such send per
+connection. Which task's frame goes first is unspecified.
 
 ## Handling a failed connect
 

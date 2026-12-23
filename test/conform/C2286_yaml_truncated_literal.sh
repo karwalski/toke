@@ -13,9 +13,16 @@
 # THE FIX: the literals are skipped over at most 4 / 5 bytes and never past
 # the terminator.  A complete literal converts exactly as before.
 #
+# 127.600: a truncated literal is not JSON, and yaml.fromjson now checks the
+# grammar before converting, so each truncated input below is refused
+# (yaml_from_json returns NULL; yaml.fromjson is $parse) instead of
+# converting as its prefix ("- t", "a: n", ...).  The check reads the input
+# under the same exactly-sized heap copy, so what this test proves for the
+# converter it proves for the check too: no byte past the end is read.
+#
 # WHAT IS ASSERTED: yaml_from_json, built with ASan+UBSan and given an
 # exactly-sized heap copy of each input (so a read one byte past the end
-# aborts), returns the expected text for each truncated literal, and the
+# aborts), refuses each truncated literal (127.600; before, the expected text), and the
 # controls (complete literals in a sequence and in a mapping) convert
 # unchanged.  The fuzz input
 # test/fuzz/corpus-adversarial/yaml_truncated_literal_127544.json is replayed
@@ -25,7 +32,7 @@
 # src/stdlib.  The base eca5062f and the v3.2.0 tree abort with ASan's
 # heap-buffer-overflow on the first truncated literal.
 #
-# Story: 127.544, 127.559
+# Story: 127.544, 127.559, 127.600
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
@@ -50,16 +57,21 @@ static void check(const char *in, const char *want) {
     char *h = malloc(n + 1);
     memcpy(h, in, n + 1);
     const char *got = yaml_from_json(h);
-    if (strcmp(got, want) == 0) printf("  PASS: %s\n", in);
-    else { printf("  FAIL: %s -> [%s], want [%s]\n", in, got, want); fails++; }
+    /* want NULL: refused, not JSON (127.600) */
+    if (want ? (got && strcmp(got, want) == 0) : got == NULL)
+        printf("  PASS: %s -> %s\n", in, want ? "converts" : "refused (not JSON)");
+    else { printf("  FAIL: %s -> [%s], want [%s]\n", in, got ? got : "NULL",
+                  want ? want : "NULL"); fails++; }
     free(h);
 }
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
-    check("[t", "- t");
-    check("{\"a\":n", "a: n");
-    check("[1,f", "- 1\n- f");
-    check("t", "t");
+    check("[t", NULL);
+    check("{\"a\":n", NULL);
+    check("[1,f", NULL);
+    check("t", NULL);
+    check("[nul", NULL);
+    check("fals", NULL);
     /* controls */
     check("[true,false,null]", "- true\n- false\n- null");
     check("{\"a\":null,\"b\":true}", "a: null\nb: true");

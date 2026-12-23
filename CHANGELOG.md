@@ -32,14 +32,27 @@ toke 3.2.0 already accepts, so it builds on both.
 | 8 | **A bool where an opaque std handle is declared is E4031, as an integer is** (extends row 5). `process.wait(true)` and a `bool` passed to a user parameter declared `$handle` checked clean, and the runtime read handle 1. `false` is refused too: the null handle is spelled `0`. **No `fix`**. Measured before landing (`--check` with this checker against the same tree without the rule, every `.tk` file): no diagnostic changes in the toke tree (695), ooke `main` (31; `make check-toke-candidate` passes), the website (25; `make check-toke` passes) or toke-test-programs (3,573). The corpus was not measured by this batch. | 138.55 | pass the handle, or the literal `0` for the null handle |
 | 9 | **The element type of an array argument to a std call is judged.** `csv.serialize(@("a";"b"))` and `http.postheaders(url;body;@("a";"b"))` checked clean where the interface declares `[[str]]`, and the glue read each string as a row array (an out-of-bounds read); a user call already refused the same argument. Elements are compared by the representation class a scalar argument is judged by (a number, a str, a float, an array, a map, a record), so element width is still not judged and an integer stays accepted where a record is declared. **E4031 with no `fix`** (`argument 1 of 'csv.serialize' is declared '@(@(str))' (csv.tki), got '@(str)'`). Measured before landing (`--check` with this checker against the same tree without the rule, every `.tk` file): no diagnostic changes in the toke tree (695), ooke `main` (31; `make check-toke-candidate` passes), the website (25; `make check-toke` passes) or toke-test-programs (3,573). The corpus was not measured by this batch. | 127.497 | pass the declared shape: `@(@("a";"b"))` for one row or one header pair |
 | 10 | **A field read on an unimported module's record is E4034 at `--check` in every shape the compile refuses** (extends 138.40). An element of an array or map a user-module call returns (`rs.get(0).text`, in place, bound, or in a loop), the `$ok`/`$err` payload of its `T!E`, a sum type's variant payload bound by `mt`, and a field of an imported record whose type is such a record (`wr.r.text`) passed `--check` and failed the compile with E4034; with another struct in scope declaring a field of the same name, codegen took that struct's offset and the read built and printed the wrong slot. **E4034, no `fix`**. As a consequence `--lint` no longer reports an import that only such a read needs as unused, so `--lint --fix` no longer deletes it into an E4034 compile. Measured before landing (`--check` with this checker against the same tree without the rule, every `.tk` file): no diagnostic changes in the toke tree (695), ooke `main` (31; `make check-toke-candidate` passes), the website (25; `make check-toke` passes) or toke-test-programs (3,573). The corpus was not measured by this batch. | 138.58 | import the module that declares the record (`i=p:proto;`) |
-
-| 8 | **An integer other than the literal `0` is E4031 where a std call declares a record with fields** (the T-67 class beyond opaque handles; extends row 5). `http.clientget(5;..)`, `tls.read(5)`, `tls.protocol(5)`, `svg.render(5)`, `image.fliph(5)`, `vecstore.flush(5)`, `vecstore.count(5)` checked clean and died with SIGSEGV: the runtime reads a std record through its address. Row 5 judged only records with no fields; every std record slot is now judged the same way -- an integer literal other than `0`, an `i64` local or parameter, arithmetic, `h as i64` -- **E4031 with no `fix`** (`... -- the runtime reads a std record through its address, so only the record itself or the literal 0 may be passed`). The literal `0` (the null record) and a value of the record's own type are unchanged. Not covered: std.db's `row.` calls (`row.str(5;"k")`), which the checker does not judge at all (138.62). Measured before landing (batch Z237, this checker on `ee27591c`, `--check`): no source in the toke tree (695), ooke `main` (32; `make check-toke-candidate` passes), the website (25; `make check-toke` passes), toke-test-programs (3,573) or the corpus library (1,583) draws it; the corpus regen set (23,382) none either. Three conformance scripts carried a record in an `i64` callback or helper parameter and were migrated: C022 and C575 (`f=onconn(conn:i64)` for `tls.listen` -> `conn:$tlsconn`) and C1830 case c7 (`c:i64` passed to `sse.emitdata` -> `c:$ssectx`); C295 case 10, which pinned the old exemption, and C707 case 7 (`let p:i64=json.parse(..); json.has(p;..)`), now assert the refusal; `docs/stdlib/tls.md` documented the `conn:i64` callback and now writes `conn:$tlsconn`. | 138.46 | declare the parameter that holds the record with its type (`conn:$tlsconn`, `c:$httpclient`, `ctx:$ssectx`, `img:$imgbuf`); keep `0` as the null record |
-| 11 | **std.db's `row.` calls are argument-checked** (extends row 8). `row.str`, `row.i64`, `row.u64`, `row.f64` and `row.bool` name no import (`row` is a sub-namespace std.db's interface exports), so the checker judged none of their arguments: `row.str(5;"k")` checked clean and died with SIGSEGV, and a number in the column-name slot or a str in the row slot passed too. They are now judged against std.db's records as any std call is: an integer other than `0` where `$dbrow` is declared, and a value of another kind in either slot, is **E4031 with no `fix`**. Measured before landing (`--check`, this checker against the same tree without it): every source that calls `row.*` -- the toke tree (`test/e2e/e2e_db_open.tk`), ooke `main` (`src/store.tk`, `test/store/test_store.tk`) and the corpus's doc examples (6 records) -- draws the same diagnostics as before; toke-test-programs and the website have none. | 138.62 | pass the `$dbrow` (or a `$dbrow{cols:..}` literal) and a `str` column name; keep `0` as the null row |
+| 11 | **std.db's `row.` calls are argument-checked** (extends row 28). `row.str`, `row.i64`, `row.u64`, `row.f64` and `row.bool` name no import (`row` is a sub-namespace std.db's interface exports), so the checker judged none of their arguments: `row.str(5;"k")` checked clean and died with SIGSEGV, and a number in the column-name slot or a str in the row slot passed too. They are now judged against std.db's records as any std call is: an integer other than `0` where `$dbrow` is declared, and a value of another kind in either slot, is **E4031 with no `fix`**. Measured before landing (`--check`, this checker against the same tree without it): every source that calls `row.*` -- the toke tree (`test/e2e/e2e_db_open.tk`), ooke `main` (`src/store.tk`, `test/store/test_store.tk`) and the corpus's doc examples (6 records) -- draws the same diagnostics as before; toke-test-programs and the website have none. | 138.62 | pass the `$dbrow` (or a `$dbrow{cols:..}` literal) and a `str` column name; keep `0` as the null row |
 | 12 | **A field read of an opaque std type is E4034 at `--check`** (138.65). A type its `.tki` marks `"opaque": true` -- `$csvreader`, `$csvwriter`, `$dataframe`, `$jsonstream`, `$router`, `$handler`, `$middleware`, `$modelhandle` -- declares fields that are no layout toke can read, and the flag was never read: `w.sep` on `csv.writer(44)` printed 0, `d.ncols` on a frame printed its column array's address (`d.nrows` the column count), `r.id` on a router its first route pointer, and `r.pos` on a `$csvreader` (a registry token since 138.63) died with SIGSEGV. The read is now refused, with no `fix`. `$dashboard`, `$htmldoc`, `$llmstream`, `$canvasop` and `$dtreemodel`, whose fields are their checked C layout, lose the flag and read as before; `make check-tki-layout` fails a `tki-record` that is marked opaque. Record literals of opaque types still build. | 138.65 | Use the module's functions: `df.shape(d).rows`/`.cols` for a frame's counts; the csv, json stream, router and infer handles expose nothing else. Measured over the toke tree, ooke main, the website and toke-test-programs: no source reads one of these fields. |
 | 13 | **E5001 is emitted: inside an `{arena}` block, a heap value assigned to a module-level `mut` is rejected** (127.526). The check walked the block's children, and the block's one child is its statement list, so no input ever drew E5001 (`m=test;let g=mut.0;f=bad():i64{{arena g=1}<g};` checked clean). Now, at any depth of the block (inside a nested `if` or `lp` too), assigning a `str`, array, map, struct or sum, closure, or an error union whose value is one of these to a module-level `mut` binding is **E5001, with no `fix`**; `got` is the value's type. Not rejected: a scalar (the rule memory-model §2.4 stated before this change also rejected `g=1`, which allocates nothing and cannot escape; §2.4 now states the narrower rule, the module-level-mut part of route E1 of the `{arena}` ADR, ADR-0016, still Proposed), a store to a binding of the enclosing function (the ADR's open question), a value whose type the checker leaves unresolved, a local that shadows the module name. `{arena}` still releases nothing. Measured before landing (`--check`, this checker against its base `3a8f0ae6`): no program newly refused in the toke tree (695 sources), ooke `main` (32), the website (26) or toke-test-programs (3,573); none of them assigns inside `{arena}`. Tests: D770-D773. | 127.526 | Bind the value inside the block, or move the store to the module-level binding out of the block. |
 | 14 | **What `task.spawn(s;f)` and `sc{ spawn f }` run must be a function value taking no parameters: E4081** (127.549). `task.tki` declares the parameter `i64`, so any integer checked clean and the pool thread called it as code; a function with parameters read garbage for them; and `task.spawn(s;w())` / `spawn w()` called `w` at once, on the spawning thread, and spawned its result. Each is now E4081 at `--check` (type_check, `expected` `():T`, `got` the operand's type), with no `fix`. `&w`, a bare function name, a closure and a call returning a `():T` closure are unchanged. Measured: no site in the toke tree (outside the parse-only grammar fragments and the python-view fixture, which are not type-checked), ooke main or the website calls task.spawn or `spawn`. | 127.549 | write `&w` (or a closure) for the function the task should run; to run a function with arguments, spawn a closure that calls it |
 | 15 | **A `.sort` comparator must return `i64`: a `bool`, `f64` or other non-`i64` comparator is E4031** (owner decision 2026-11-28; toke-spec-v0.4 §L). `tk_arr_sort` orders by the sign of the comparator's result, so a bool predicate (`f=gt(a:i64;b:i64):bool{<a>b}`) answers only two ways -- `gt(a;b)` is 1 and `gt(b;a)` is 0 -- which is not an order: `@(5;3;9;1;7;2;8;4;6;0;15;11;13;12;14;10;19;17;18;16;3;9;1).sort(&gt)` checked clean and printed `[11,3,9,1,7,2,8,4,6,0,5,10,...]`, while short inputs happened to come out sorted. 127.552 accepted a bool or any numeric return; the three-way `(T;T):i64` comparator is now the one accepted form, so `f64` and the other integer widths are refused with bool (an unsigned `a-b` wraps and never goes negative). **E4031 on the comparator argument, no `fix`**, `expected` `(T;T):i64`, `got` the value's signature, through `&f`, a closure literal, `let g=&f` and a function-typed parameter; a closure with no declared return is not judged, and `xs.sort()` stays E4026. No other combinator takes a comparator. Measured before landing (batch Z293, read-only): no `.sort` call with a non-`i64` comparator in the toke tree (8 `.tk` sources, the doc programs), ooke `main`, the website, toke-test-programs (0 files sort) or the corpus (0 of the regen shard records sort through `.sort(`; the 2,917 generation prompts and `regen/syntax_card.md` name only `xs.sort(&cmp)`). In the toke tree, C2314's two "clean" rows for a bool and an f64 comparator now expect E4031. | 127.557 | Return a three-way `i64`: `a-b` ascending, `b-a` descending; for a bool `gt`, write `f=cmp(a:i64;b:i64):i64{<a-b}`; over `f64` or another type, `f=cmpf(a:f64;b:f64):i64{if(a<b){<0-1};if(a>b){<1};<0}` (`s.compare(a;b)` for `str`). Conformance: C2314, C2315, C2316. |
-| 16 | **`toon.tojson` is `$str!$toonerr`, and `$toonerr` gains `$toolarge`** (127.546, owner decision 2026-11-28). The JSON is refused with `$toolarge`, never truncated, when it would exceed 1 MiB + 64 bytes per input byte or 256 MiB (see Security fixes). A use of the result as a plain `$str` is now **E4031** naming the union (`got 'str!$toonerr'`), no `fix`. A malformed schema header still converts to `[]`. Measured before landing: no `toon.tojson` call in ooke `main`, the website's sources, toke-test-programs, toke-mcp or toke-corpus; in the toke tree, conformance scripts C510, C1671 and C2290 and the examples in `docs/stdlib/toon.md` and `docs/reference/data-formats.md` were migrated. An existing match over `$toonerr` with the three old arms still compiles (the checker does not judge variant coverage of a std error sum, filed separately), and a `$toolarge` reaching it takes its last arm. | 127.546 | `mt toon.tojson(t){$ok:s s;$err:e <your value>}`, or `!` in a fallible function; add a `$toolarge:m ..` arm to a match over `$toonerr` |
+| 16 | **`toon.tojson` is `$str!$toonerr`, and `$toonerr` gains `$toolarge`** (127.546, owner decision 2026-11-28). The JSON is refused with `$toolarge`, never truncated, when it would exceed 1 MiB + 64 bytes per input byte or 256 MiB (see Security fixes). A use of the result as a plain `$str` is now **E4031** naming the union (`got 'str!$toonerr'`), no `fix`. A malformed schema header still converts to `[]`. Measured before landing: no `toon.tojson` call in ooke `main`, the website's sources, toke-test-programs, toke-mcp or toke-corpus; in the toke tree, conformance scripts C510, C1671 and C2290 and the examples in `docs/stdlib/toon.md` and `docs/reference/data-formats.md` were migrated. An existing match over `$toonerr` that lists only the three old arms is E4010 (row 17). | 127.546 | `mt toon.tojson(t){$ok:s s;$err:e <your value>}`, or `!` in a fallible function; add a `$toolarge:m ..` arm to a match over `$toonerr` |
+| 17 | **A match on the error sum of a fallible call must cover every variant: E4010** (127.581). A user `t=` sum missing a variant was E4010, but `mt file.read(p){$ok:v ..;$err:e mt e {$notfound:m ..}}` and `mt toon.dec(..){$ok:v ..;$err:e mt e {$parse:m m;$type:m m}}` checked clean: the `$err` binding was untyped, so the coverage judgement never saw the sum. At run time an unlisted variant took the match's last arm, so a std error sum gaining a variant (as `$toonerr` gains `$toolarge`) silently misrouted every old match. Now judged as a user sum is -- **E4010 `non-exhaustive match: missing variant(s) ...`, no `fix`** -- for the `$err:e` binding of any call whose error type is a sum (std, another user module, or a local `T!$e` function; direct or through an immutable `let`), a parameter or `let` annotated with an imported sum (`e:$fileerr`), and the flat form `mt f(..){$ok:v ..;$v1:m ..}`. The grammar has no wildcard arm; an `$err:e` arm that does not match on `e` still covers the whole error side. E4010 on a user sum drops its prose `fix` ("add the missing match arm(s)"; errors.md gives E4010 none). **Runtime:** the sum-tag dispatch tests every arm, and a tag no arm names -- including the payload-less box (tag -1) that `!` makes when it re-raises a std error into a user sum, and a flat match's nil payload -- traps **RT012** (`tk_match_trap`) instead of running the last arm. Measured before landing (`--check`, this checker against `0c36c323`, every source with an `$err:` arm): toke tree 133 `.tk` sources and 524/524 doc programs, 0 newly refused; conformance scripts C100 (three 3-of-10 `$fileerr` matches), C562 (a 6-of-10 `$fileerr` match) and C083 (two `!`-into-a-sum cases that asserted the last arm) were latent bugs and are fixed; ooke `main` 0 of 24, the website 0 of 2, the corpus 0 of 2,159 (1,886 regen records, 163 regen `.tk`, 110 phase-2 records). | 127.581 | list every variant of the error sum (`$fileerr` has ten: see `docs/stdlib/file.md`), or handle the error side with `$err:e <value>` without matching on `e`; for a `!` re-raise into your own sum, match the std error and return one of your variants |
+| 18 | **`$tmplerr` gains a `kind` field, and `tpl.render` / `tpl.renderfile` refuse a render past their bound with kind `toolarge`** (127.579). `kind` is the stable token to branch on: `compile`, `file` or `toolarge`. A render whose output would exceed 1 MiB + 64 bytes per input byte (template, registered partials, every var's key and value) or 256 MiB, or whose steps (nodes rendered and `{{#each}}` items visited) would exceed that number, returns the error and no output, never a truncated one (see Security fixes). The signatures do not change. A `$tmplerr{msg:..;pos:..}` record literal is now **E4077** (`leaves out field 'kind'`), no `fix`. Measured before landing: no `$tmplerr` literal and no `{{#each}}` template in the toke tree, ooke `main`, the website's sources, toke-test-programs or toke-mcp; each of the website's 29 templates renders byte for byte as before through `tpl.renderfile` (with its largest docs page, 153 KB, as the body). | 127.579 | add `kind:""` (or the kind you mean) to a `$tmplerr` literal; branch on `e.kind=="toolarge"` in a `$err` arm to tell the bound from a compile failure |
+| 19 | **`yaml.fromjson` is `$str!$yamlerr`, and `$yamlerr` gains `$toolarge`** (127.577, the owner policy of 127.546 applied to std.yaml). The YAML is refused with `$toolarge`, never truncated, when it would exceed 1 MiB + 64 bytes per input byte or 256 MiB, and when a value is nested more than 256 levels deep, which until now returned the document with its deeper levels silently dropped (see Security fixes). A use of the result as a plain `$str` argument is now **E4031** naming the union (`got 'str!$yamlerr'`), no `fix`. A malformed element still ends the conversion with the text before it, as before. Measured before landing: no `yaml.fromjson` call in ooke `main`, the website's own sources (its `content/docs` is the toke docs, synced), toke-test-programs or toke-mcp; toke-corpus holds the old signature only in data (5 lines of `data/tokenizer_training_pre131.txt`, 1 record of `exemplars/doc_examples.jsonl`), not migrated here; in the toke tree, conformance scripts C1652 and C2285 and the examples in `docs/stdlib/yaml.md` and `docs/reference/data-formats.md` were migrated. No source in those trees matches over `$yamlerr`'s variants; a match that lists only the three old arms is E4010 (row 17). | 127.577 | `mt yaml.fromjson(j){$ok:y y;$err:e <your value>}`, or `!` in a fallible function; add a `$toolarge:m ..` arm to a match over `$yamlerr` |
+| 20 | **The parser reads ADR-0017's `sc` forms; `spawn` is an ordinary identifier** (127.569, ADR-0017 stage S2). After `sc`, `{` opens the block and anything else is a task expression `sc f(x)` (one token of lookahead, no backtracking); the handle type `sc():T` (and `sc():T!E` for a fallible task) parses in a `let` annotation, in every other type position, and in typed-empty literals (`@(sc():i64)`, `@($str:sc():i64)`). `docs/spec/grammar.ebnf` gains `ScopeStmt`, `ScTaskExpr` and `ScType` (56 productions, was 53); `toke.gbnf` admits a task only as a call and leaves the withdrawn `spawn` form out; `toke.lark`, `toke-lexeme.lark` and `toke-xgr.gbnf` are regenerated. New AST kinds `SC_TASK_EXPR` and `SC_TYPE` (`--dump-ast`), printed by `--fmt`, `--python-view` (`task(f(x))`, `Task[T]`) and walked by `--lint`; `.tkir` is format 1.3. **Staging (choice):** the checker (127.570), lowering and runtime (127.571) are later merges, so until then each task expression and handle type is **E9036** (a construct the language specifies is not yet implemented by this compiler; new, at the end of the E9xxx series; no `fix`), the checker stops there, and no such program is lowered or run. E9036 rather than a borrowed type-checker code, because a valid program must not be reported ill-typed. The withdrawn form still parses into the old node inside an `sc` block wherever `spawn` is followed by `&` or an identifier (`spawn &f`, `spawn g`, `spawn fn():T{..}`, `spawn w()`, which stays E4081), so `std.task` programs compile and behave exactly as before; 127.572 turns these into E2038. ADR-0017 D7.2 names only `&` and `fn`; the recogniser also takes a value's name because semantics.md §7.1.10 gives `spawn g` a migration `fix`, and an identifier followed by an identifier is never valid otherwise. **Breaking:** every other `spawn` is now an identifier: `let spawn=3; sc{let x=spawn+1;}` checks (E2002 before), and `spawn(x)` inside `sc` calls a function named `spawn` (before, it spawned the parenthesised value). | 127.569 | Write `spawn g` for the old parenthesised `spawn(g)` until 127.572; the new form `sc g()` compiles from 127.571. |
+| 21 | **A field read or a subscript of an error union is E4031** (127.602, the position 127.323 left open). `let y=yaml.fromjson(s); y.len` checked clean and read `0` when the conversion was refused, and so did every other `T!E` read as the base of an access: a user `T!E` (`let y=g(); y.len`, `g().len`, a struct field `p.x` of a `$pt!$e`), a std `T!E` in place or through a `let` (`yaml.fromjson(s).len`, `toon.tojson(t).len`, `let ks=json.keys(o); ks.get(0)`) and the receiver slice (`let d=c.slice(1;3); d.len`). Each is now **E4031** through the 127.323 rule and message, naming the access (`the field read '.len'`, `the subscript`), `expected` the value type and `got` the union; **no `fix`**. A subscript of a user `T!E` was already E4031 ("cannot index into '@(i64)!$e'"); it now gives the union message. **Not yet judged:** a map lookup as the base (`m.get(k).len`, `mm.get(k).get(i)`; story 127.610) and a union as a method receiver (`y.upper()`). | 127.602 | Unwrap first: `mt y {$ok:v v.len;$err:e ..}`, or `g()!$e` in a fallible function. Measured before landing (`--check`, every `.tk`/`.toke` and every embedded test or docs program): toke tree 2 sources (the AIA-100 macro-bench pair, migrated with the `$err` arm keeping the old result; output identity re-proved) + 1 conform program (C736) + 1 docs example (`docs/compiler/lint-rules-v1.md`, whose `s.isErr` was never toke); ooke `main` 0; the website 0; toke-test-programs 18 `results/` files, 5 of which checked clean before (CRY-025, AIA-124, SYS-011, SYS-007 x2; not edited here). |
+| 22 | **`process.wait` is `i32!$waiterr`; `process.exitcode` is withdrawn** (127.596, decided by design.md principles). `process.wait` returned a bare `i32` with two sentinels: `-1` for a handle the runtime did not hand out or a failed wait, and `-N` for a child ended by signal `N` -- so a child killed by SIGHUP (`1`) answered exactly as a bad handle did, and a caller comparing with `0` read a signal as a failure code it could not name. Now `$ok` is always the child's real exit status (0..255), and the new sum `$waiterr` names the rest: `$signaled:i32` (the signal number), `$badhandle:$str`, `$io:$str`. It is its own sum, not `$processerr`, so a match over `process.spawn`'s errors gains no variant that cannot happen there. `process.exitcode` (a `"gen":"abi"` second name for the same call, with the same colliding sentinel) is withdrawn: one canonical form. A use of `process.wait`'s result as a plain `i32` (`==`, `as`, interpolation, a return) is now **E4031** naming the union, no `fix`; `process.exitcode` is E4027. The C API follows: `WaitResult` gains `sig`, `PROCESS_ERR_SIGNALED` is new, `process_timeout` returns `WaitResult`, `process_exit_code` and `I32ProcessResult` are withdrawn. Measured before landing: in the toke tree C087, C1000, C1850, C1905, C1906, C2060, C2230, C592, D625-D627, D700, D701, `test/stdlib/test_process.c` and `docs/stdlib/process.md` were migrated; ooke `main` (3095dfe) breaks at `src/repair.tk:34`, `src/run.tk:53` and `:82`, `src/main.tk:194` and `:207`, and its `childstatus`/`childfailed` decoding of `-1`/`-N` (`src/main.tk` ~45-91) is superseded (story 127.599); the website has no caller; toke-test-programs has 5 `results/solutions` files that call it (SYS-029, -076, -085, -097, -098). | 127.596 | `mt process.wait(h){$ok:c ..;$err:e mt e{$signaled:n ..;$badhandle:m ..;$io:m ..}}`, or `!` in a fallible function; replace `process.exitcode(h)` with the same `process.wait(h)` match (a waited handle answers again without blocking) |
+| 23 | **A value of a std error sum is typed as that sum, so E4010 coverage holds wherever it flows** (127.585). 127.581 judged a std sum only where a lookup local to the match check followed it (the `$err:e` binding, an annotated parameter or immutable `let`); the value itself stayed untyped, so `f=w(e:$fileerr):str{let x=mut.e;<mt x {$permission:m ..;$io:m ..}}`, a match on a user function's `$fileerr` result, a record field or array element of a std sum all checked clean and trapped RT012 at run time. Now a std sum name resolves to the sum (as a user-module sum has since 127.385) and the `$err` binding of a call whose error type is a sum is that sum: each of those is **E4010**, no `fix`, and the binding and its variant payloads carry their types -- an `$err:e e` arm beside a `str` arm is **E4011**, and a narrow payload is that width (`$waiterr`'s `$signaled` is `i32`). Measured before landing (`--check`, this checker against `fddf326b`, every diagnostic compared): the toke tree 720 `.tk`, ooke `main` 34, the website 26, toke-corpus 4,614 `.tk` + 1,996 records, toke-test-programs 3,573 -- 0 new diagnostics; the LLVM IR of all 2,472 of those that build and mention an error type is byte-identical. Conformance C1000 (an `i32` payload beside `i64` arms) and C2450 (an `$err:q q` arm in a `$jsonval` match) were latent ill-typed programs, fixed in-branch. | 127.585 | list every variant wherever the value is matched; widen a narrow payload with `as` (`0-(n as i64)`); an `$err:e` arm must yield the match's type, not the error |
+| 24 | **`!` re-raising a std error into a user sum of another type is E4076** (127.587). `f=viasum(s:str):i64!$serr{let v=toml.load(s)!$serr;<1}` and `json.bool(o;k)!$s4` checked clean: E4076 (127.225) judged only user callees. Codegen passes a std error through `!` only into the same type or a same-layout record, so into a sum it re-raised a box with no variant (tag -1): a match on it took the last arm, and since 127.581 traps RT012. Now a std record, a `str` error, or a variant of another sum re-raised into a sum is **E4076**, expected the sum, got the std error type, no `fix` -- for a std call and for a value bound from one (`let r=toml.load(s); r!$serr`). Into a record target a std error is not judged (a same-layout record passes through). Measured before landing (`--check` against 127.585's checker, every diagnostic compared, the same set as row 23): 0 new diagnostics in ooke, the website and toke-corpus; in the toke tree the macro pair SOC-037 (three `j.dec`/`j.str` re-raises into `$apperr` on each side), migrated in-branch with output identity re-proved; toke-test-programs' source of that pair (3 sites). Six conformance scripts used the form as an idiom and were migrated in-branch: C001, C029 and C719 declare the callee's own error type, C051's `$storeerr` is a record (as in ooke), C083's two programs assert E4076 instead of RT012, and C019 reaches the propagated sum box through a map lookup. Not yet judged: `!` on a builtin lookup (`m.get(k)!$s`) into a sum, and a std error into a record of another layout (both 127.631). | 127.587 | declare the function with the std error type (`!$tomlerr`), or match the error and return one of your variants: `mt toml.load(s){$ok:v v;$err:e <$serr{$bad:"toml"}}` |
+| 25 | **`yaml.fromjson` of a string that is not JSON is `$yamlerr.$parse`** (127.600, design.md: no silent wrong answer). The converter was lenient: an element it could not read ended the conversion with the YAML written so far, returned as `$ok` (`[1@]` gave `- 1` and a dangling `- `; a 60 KiB sequence ending in `@` gave 120,002 bytes), elided elements converted as empty ones (`[1,,2]`, `{"a":,"b":1}`), a truncated literal as its prefix (`[t`), trailing bytes were dropped (`{"a":1} x`) and `""` gave `""`. The input is now checked against RFC 8259 first; the message names what is wrong and the byte offset (`yaml.fromjson: not valid JSON: expected ',' or ']' at byte 2`). The depth limit counts an empty innermost level: 257 nested arrays around nothing are `$toolarge`, as 257 around a value already were. C API: `yaml_from_json_at(json, &at)` reports the offset; `yaml_from_json_r` returns `YAML_ERR_PARSE` and `yaml_from_json` NULL for such input. Tests: C2465, C2285, C2286, C2361. | 127.600 | Send JSON. A program that relied on the lenient conversion now takes its `$err` arm; match `$parse` to report the message, which says where the input stops being JSON. |
+| 26 | **The result of a receiver `.append(e)` / `.push(e)` on an array of known type is that array type** (127.530). It was left unresolved, so it was judged nowhere: `{arena g=g.append(3)}` on a module-level `@i64` was not E5001 while `{arena g=@(3)}` was, `a.append(3)+1` added an integer to the array's address, `let s:str=a.append(3)` checked clean, and `a.append(3).concat(a)` was not E4036. Both members lower to `tk_array_append_w`, which returns the array, as `.slice`/`.sort`/`.filter` already are typed (127.364). Newly reported: E5001, E4031 and E4036 in those positions, and `b==@()` with `let b=a.append(..)` now carries the 138.20 `b.len==0` fix. Measured with `--check` against base `fddf326b`: 0 changed results in the toke tree (708 sources), ooke (34), the website (26) and toke-test-programs (3,573); emitted IR byte-identical for the 164 of them that use `.append`/`.push` and compile. | 127.530 | Store the appended array in a binding declared inside the `{arena}` block, or move the store out of the block; use `.len`/`.get` on the result, not arithmetic. |
+| 27 | **The checker types ADR-0017's `sc` forms and enforces their rules** (127.570, ADR-0017 stage S3; realises 127.554's typed result). `sc f(x)` has type `sc():T` for the call's type `T` (`sc():T!E` for a fallible call) and the read `h()` has type `T`, so a `let r=h()` is a `T` and a fallible read is unwrapped like any union (`h()!`, `mt h(){..}`). New rules, all **no `fix`**: **E4082** a task expression outside an `sc{...}` block of its own function body (a closure counts as its own function); **E4083** a handle, or an array or map holding handles, escapes the block that started its task (returned, passed as an argument other than to a collection method, assigned to a binding declared outside the block, captured by a closure, used as a map key, read by another task's call) or the handle type is written where it can only escape (parameter, return type, function type, record field, module-level binding, map key, pointer); **E4084** a fallible task's result is not read on every path through its block (owner resolution 5) -- the paths are cut by `<`, `br` and a propagating `!`, so `n=a()!; n=n+b()!` is E4084 at `b`'s task and the idiom is to read every handle first and unwrap after; a read inside a loop body counts only for a collection element; **E4085** the operand of `sc` is not a call (`sc &f`, `sc g`, a variant constructor); **E5003** a task inside an `{arena}` block belongs to an `sc` block outside it. A handle used as a value (an operand, an interpolation, `as`, `!`, an `if`/`lp` condition, an `mt` scrutinee) is **E4031**, and `h(x)` is **E4026**. **E9036 moves from `--check` to the build:** `--check` now judges a new-form program like any other, and a build, `--emit-llvm` or `--emit-tkir` stops before lowering with E9036 at each form, the message naming 127.571. The path analysis is generic (`FlowPath`/`fp_run` in `src/types.c`), for reuse by 127.575. No program without the new forms changes: every new check runs only when the source has an `sc` task or handle type. | 127.570 | Programs using `std.task` are unaffected. In a new-form program: read each fallible handle on every path before any `!` (`let ra=a(); let rb=b(); n=ra!$e+rb!$e;`), keep handles inside their block (read them and pass the values), and call the handle with no arguments. |
+| 28 | **An integer other than the literal `0` is E4031 where a std call declares a record with fields** (the T-67 class beyond opaque handles; extends row 5). `http.clientget(5;..)`, `tls.read(5)`, `tls.protocol(5)`, `svg.render(5)`, `image.fliph(5)`, `vecstore.flush(5)`, `vecstore.count(5)` checked clean and died with SIGSEGV: the runtime reads a std record through its address. Row 5 judged only records with no fields; every std record slot is now judged the same way -- an integer literal other than `0`, an `i64` local or parameter, arithmetic, `h as i64` -- **E4031 with no `fix`** (`... -- the runtime reads a std record through its address, so only the record itself or the literal 0 may be passed`). The literal `0` (the null record) and a value of the record's own type are unchanged. Not covered: std.db's `row.` calls (`row.str(5;"k")`), which the checker does not judge at all (138.62). Measured before landing (batch Z237, this checker on `ee27591c`, `--check`): no source in the toke tree (695), ooke `main` (32; `make check-toke-candidate` passes), the website (25; `make check-toke` passes), toke-test-programs (3,573) or the corpus library (1,583) draws it; the corpus regen set (23,382) none either. Three conformance scripts carried a record in an `i64` callback or helper parameter and were migrated: C022 and C575 (`f=onconn(conn:i64)` for `tls.listen` -> `conn:$tlsconn`) and C1830 case c7 (`c:i64` passed to `sse.emitdata` -> `c:$ssectx`); C295 case 10, which pinned the old exemption, and C707 case 7 (`let p:i64=json.parse(..); json.has(p;..)`), now assert the refusal; `docs/stdlib/tls.md` documented the `conn:i64` callback and now writes `conn:$tlsconn`. | 138.46 | declare the parameter that holds the record with its type (`conn:$tlsconn`, `c:$httpclient`, `ctx:$ssectx`, `img:$imgbuf`); keep `0` as the null record |
+| 29 | **The result of a receiver `.set(i;v)` / `.pop()` on an array, and of `.set(k;v)` on a map, of known type is that array or map type** (127.650, the members 127.530 left). They were left unresolved and judged nowhere: `{arena g=g.set(0;2)}`, `{arena g=g.pop()}` and, on a module-level map, `{arena g=g.set("b";2)}` were not E5001 while `{arena g=@(3)}` was, and `a.pop()+1` added an integer to an array's address. `tk_array_set_w` returns a new array with the element replaced, `tk_array_pop_w` a new array without its last element (the array, not the element), `tk_map_set_w` the map itself. Newly reported: E5001 and E4031 in those positions, and a `.get` on a `let m2=m.set(k;v)` binding is a map lookup `V!$err` (semantics.md 10.1) like one on `m`, so reading it as its value is E4031. A `mut` binding reassigned by `x=x.set(..)` / `x=x.pop()` stays untyped (127.371). Measured with `--check` against `ebde33c0`+127.625 over 4,353 sources (the toke tree, ooke, the website, toke-test-programs): 3 changed, the toke tree's `test/standalone/test_127_46.tk` and `test/codegen/cg_recv_dispatch.tk` (a `.get` on a `.set` result read as its value; migrated to `mt`, output identical) and toke-test-programs `results/solutions/games/GAM-118/solution.tk` (already E4031, one more; not edited); in the YAML conformance inputs T009 and T011 (the same `.get`, migrated). Emitted IR byte-identical for the 1,273 that compile except those 2 and `patterns/probe/pop_method.tk`, `test/codegen/cg_map_field_set.tk`, whose `.len` of the typed result now interpolates through the `u64` printer; their output is identical. | 127.650 | Store the result in a binding declared inside the `{arena}` block, or move the store out of it; unwrap a `.get` on the result with `mt` or use `getor`. |
+| 30 | **An error union as the receiver of a method call is E4031** (127.611, the position 127.602 left open). `let y=g(); let u=y.split("b")` with `g():$str!$e` checked clean and split the zero filler on a failure, and so did `g().upper()`, `str.slice(s;0;3).upper()` and `let u=str.slice(s;0;3); u.upper()`. Each is now **E4031** through the 127.323 rule and message, naming `the receiver of the method '.upper'`, `expected` the value type and `got` the union; **no `fix`**. **Not yet judged:** a map lookup as the receiver (`m.get(k).upper()`; story 127.610, with the map lookup as a field-read base). | 127.611 | Unwrap first: `mt g(){$ok:v v.upper();$err:e ..}`, or `g()!$e` in a fallible function. Measured with `--check` against `ebde33c0`+127.625+127.650 over 4,353 sources: 0 changed results in the toke tree, ooke and the website; toke-test-programs 15 `results/` files, each already failing with E4031 and now drawing more (DAT-104, CRY-108, CRY-025, CRY-022, AIA-100, AIA-124, SYS-011, SYS-027, SYS-035, SYS-079, SYS-014, SYS-007 x2, SYS-030, MSG-083; not edited here). Emitted IR byte-identical for the 1,273 that compile. |
+| 31 | **An empty answer from std.analytics is `$ok` with zero elements, not `$dferr`** (127.635, design.md: errors are values for failures). The C cores return no array for an empty result and the glue read that as failure: `analytics.anomalies` with no row past the threshold, on a constant column (standard deviation 0) or on an empty column was `$dferr` (`no row reaches the threshold in column: v`, `empty column: v`); `analytics.describe` of a frame with no numeric column was `$dferr` (`no numeric column`); `analytics.groupstats` and `analytics.timeseries` on a frame with no rows were `$dferr` (`empty dataframe`). So a program could not tell "nothing matched" from "the call failed". Each is now `$ok @()`. `$dferr` is kept for a null dataframe, an absent column, a column of the wrong type, a `window` that is not positive and allocation failure; the anomalies core flags its allocation failure (`AnomalyResult.oom`), which it returned as the same empty result before. docs/stdlib/analytics.md said `anomalies` fails only for an absent or non-numeric column and `describe` only when allocation fails, and now says what an empty answer is. Measured: no source in the toke tree, ooke (127.599 branch), the website or toke-test-programs calls std.analytics; the corpus was not measured. Tests: C2597, C2588 case 1. | 127.635 | Read an empty result in the `$ok` arm (`r.len==0`); the `$err` arm now means the call failed. |
 
 Measured before the flip with this checker against main `685aa852` (rows 127.319, 127.323
 and 127.462, batch Z211): 92 of 695 toke-tree sources and 15 of 509 documentation programs;
@@ -288,6 +301,41 @@ programs only, never a recommendation, a `--fix` rule or a diagnostic `fix`.
 
 ### Security fixes
 
+- **`tpl.render` no longer turns 64 KB of data into hundreds of megabytes**
+  (127.579). An `{{#each}}` writes its body once per item, so the output grows
+  with (body + values) x items while the input grows with body + items:
+  `{{#each xs}}{{big}}{{/each}}` with a 32 KiB `big` and a 32 KiB list of
+  10,922 empty strings rendered 357,892,096 bytes at 718 MB max RSS, and an
+  `{{#each}}` inside an `{{#each}}` of the same list squares the items. The
+  output may now be at most 1 MiB + 64 bytes per input byte and never more than
+  256 MiB, and the render's steps are held to the same number (so a nest that
+  writes nothing still ends); past either, `tpl.render`, `tpl.renderfile` and
+  the C render functions return `$tmplerr` kind `toolarge` (C: NULL,
+  `TMPL_ST_TOOLARGE` from the new `_st` forms) and no output, never a truncated
+  page: that render now fails in 0.01 s at 9 MB RSS. Each `{{#each}}` list is
+  parsed once per render; an inner `{{#each}}` re-parsed it for every outer
+  item, so a nest over a 5,000-item list took 1.5 s of CPU before writing
+  anything (now refused in 0.1 s; a 1,000-item nest renders in 0.04 s). No
+  template in ooke or the website uses `{{#each}}`; any render under 1 MiB
+  of output always succeeds. Breaking changes row 18 (the `kind` field).
+  C2392 and C2393 test the error, the exact output and step boundaries and
+  the ceiling.
+- **`csv` `opts.ragged` `"pad"` no longer turns a small file into hundreds of
+  millions of fields** (127.578). Padding writes a `""` field for every
+  missing column of every short row, so its fields grow with width x rows while
+  the input grows with width + rows: a 65,536-byte input (a 10,000-column
+  header, then 22,768 rows `x`) made 227,690,000 fields, 5.0 s of CPU and
+  950 MB max RSS; 1,000 columns x 31,768 rows made 779 MB. Over a reader's
+  life `"pad"` now adds at most 1 Mi + 8 empty fields per input byte, and never
+  more than 32 Mi; the row that would pass the bound is refused with `$csverr`
+  kind `toolarge` (a new kind; the type is unchanged) on its line and the
+  reader ends, as after every other refusal, so no row is handed out
+  half-padded. Both inputs are now refused in under 0.05 s of CPU at 16 MB
+  RSS. Every CSV measured in the workspace pads under 0.01 fields per byte, and
+  a reader that pads fewer than 1 Mi fields is never refused. Every empty field
+  `csv.next`/`csv.parse` return is now one shared sealed `""` rather than a copy
+  each (1,000 x 1,000 padded: 26 MB to 10 MB RSS, same rows). C2390 and C2391
+  test the error, the exact boundary and the 32 Mi ceiling.
 - **`toon.tojson` no longer turns a small document into gigabytes of JSON**
   (127.546). It writes every schema field for every row, so its output grows
   with fields x rows while its input grows with fields + rows: a 65,517-byte
@@ -304,6 +352,26 @@ programs only, never a recommendation, a `--fix` rule or a diagnostic `fix`.
   input is kept as
   `test/fuzz/corpus-adversarial/toon_tojson_fields_x_rows_127546.toon`;
   C2340 and C2341 test the error, the exact boundary and the ceiling.
+- **`yaml.fromjson` no longer turns a small document into a gigabyte of YAML**
+  (127.577). It indents every block element two columns per level, so an
+  element d arrays deep costs 2d + 1 bytes besides its own text: a
+  60,511-byte array nested 256 deep around 30,000 one-byte elements made
+  15,485,534 bytes of YAML (255.9x, 35 MB max RSS), linear in the input, so a
+  4 MiB request body would make about 1 GB. The depth cap of 127.542 bounded
+  the depth, not the output. The YAML may now be at most 1 MiB + 64 bytes per
+  input byte, and never more than 256 MiB; past that `yaml.fromjson` returns
+  `$yamlerr.$toolarge` and no document (never a truncated one). The length is
+  measured before any output is allocated: that input now returns the error
+  at 1.6 MB RSS. A value nested more than 256 levels deep is the same error
+  (the depth limit's own message) instead of a document with its deeper
+  levels dropped. Every JSON document measured in the workspace, as found and
+  minified, converts at 2.13 bytes of YAML per byte or less and nests at most
+  9 levels deep, so the bound leaves about 30x headroom; ordinary documents
+  convert byte for byte as before. This is a signature change (Breaking
+  changes, row 19). The input is kept as
+  `test/fuzz/corpus-adversarial/yaml_fromjson_indent_amplification_127577.json`,
+  and fuzz-yaml now fails on any document longer than the bound; C2360 and
+  C2361 test the error, the depth limit, the exact boundary and the ceiling.
 - **The security nightly's `fuzz-yaml` run no longer dies of out-of-memory**
   (127.555). It failed every night from 2026-11-24 with `libFuzzer:
   out-of-memory (used: ~2060Mb; limit: 2048Mb)`. The cause was the fuzz
@@ -400,6 +468,45 @@ programs only, never a recommendation, a `--fix` rule or a diagnostic `fix`.
   `test/fuzz/corpus-adversarial/toon_from_json_stray_close_127543.json`.
 
 ### Build and CI gates
+
+- **No test script ends a pipe in `grep -q` under `pipefail`** (127.673).
+  C037 failed now and then under load with every output correct. Its checks
+  were `printf '%s' "${out}" | grep -q PAT` under `set -uo pipefail`: `grep -q`
+  exits at its first match, the writer still holding bytes gets SIGPIPE and
+  exits 141, and pipefail makes that the pipeline's status, so a match read
+  as a failure. Measured on macOS: with a 70 KB value whose first line
+  matches, the pipe form fails 98 times in 100 and a here-string 0. The same
+  shape was in 96 scripts under `test/` (207 sites). Each now reads a value
+  through a here-string (`grep -q PAT <<<"${out}"`) or, where a command
+  writes the input, lets grep read to the end (`cmd | grep PAT >/dev/null`).
+  New guard C2598 runs `scripts/check_test_pipes.py`, which fails any other
+  `| grep -q` in a tracked test script that sets pipefail.
+- **C2140 no longer fails when two conform runs overlap** (127.584). Its router served
+  on a fixed port, 48247, and the machine-wide gate runs two suites at once. When both
+  reached C2140 together, the later server could not bind, so it exited 7 after its
+  registration diagnostics, and the other run's server answered its requests. The case
+  then reported `kept req: ... |000` and "the server died", and the last stderr line
+  it quoted was the forged route's expected `router_register_failed ... "the handler is
+  not a function"`. That looked like a genuine handler refused at run time. It was not:
+  the runtime and its handle registry were not at fault (`router.serve` is a
+  single-threaded accept loop). The case now serves on port 0 and reads the port from
+  the server's `server_listening` line. When the server stops, the case reports its
+  exit status. New guard C2380 fails any conformance script that assigns a fixed
+  number to a `*PORT` variable. C1887 is listed as an exception until its own story,
+  127.589, lands. With three copies run at once, the old case failed 4 of 15 runs and
+  the fixed case failed 0 of 60. With another listener holding port 48247, the old case
+  failed every time with the Z296 signature, and the fixed case passed.
+
+- **C1887 serves on a kernel-chosen port, and C2380 has no exceptions left**
+  (127.589). C1887's pages server listened on a fixed port, 48215, which two
+  overlapping conform runs would both bind, as C2140 did (127.584); a port already
+  taken failed the case as "5c port 48215 is in use". It now serves on port 0, reads
+  the port from the server's `server_listening` line, and reports the server's
+  stderr if it never listens. C2380's `ALLOWED` list is empty and it also checks
+  that C1887 serves on port 0; with C1887 as it was, C2380 fails two checks.
+- **The ASAN+UBSAN CI job is gating** (127.449). It was `continue-on-error` from
+  123.9 until its findings reached zero; Z222 fixed the last three, and ci.yml run
+  46160442350 passed every step of it, the sanitized conformance run included.
 
 - **C663 and C850 no longer fail because the host is busy** (127.558). At load
   averages of 60-250, 4 of C850's 17 checks failed because a compile ran past its 20 s
@@ -749,7 +856,295 @@ One spec amendment, decided by the owner on 2026-11-15 (register 2.1 (a), 2.2, 2
 
 Tests: `C1860`–`C1866`, `D605`–`D608` (`6055e9ca`, `c79119a7`, `e5678505`, `e25bbd7d`, `c44d48a4`). Open: the response header block is not capped (138.49).
 
+### Fixed — `tkc --min` and `tkc --fmt` keep the program (131.157)
+
+- **`--min` never writes two tokens together that the lexer reads as one.** It
+  put a space only between two word-like tokens, so `@( *i64)` minified to
+  `@(*i64)`, where `(*` opens a comment that swallows the rest of the program
+  (test/gbnf/extra/x16, x83, x91), and `a.0 .1` minified to `a.0.1`, which
+  lexes `a` `.` `0.1` (x02, x03, x89, x90). It now keeps one space wherever
+  the pair would fuse: `( *`, `= =`, `/ /`, `< =`, `< <`, `> =`, `> >`,
+  `! =`, `| |`, `& &`, and an integer before `.` and a number. Nothing else
+  changes: of the 708 tracked `.tk` files outside test/fuzz, only those seven
+  minify differently, no pattern fixture among them (the must-merge inputs'
+  `--min` text is unchanged), and none of the 105 toke-corpus sources whose
+  text holds such a pair minifies differently.
+- **`--fmt` changes layout, never tokens.** `tkc --min(tkc --fmt(x))` is now
+  `tkc --min(x)` byte for byte for every tracked program. Before, --fmt
+  dropped a top-level `let` (examples/bookmarks-api/api.tk lost its store),
+  printed `&idx.handler` as `&idx` (examples/mortgage-web/pages/app.tk: a
+  reference to something else), rewrote `a.0` as `a.get(0)`, dropped `mut`
+  from `let mut x` (W2021) and the `:` of `if(a):{`, wrote `mut 0` as
+  `mut.0`, lost the parentheses of `rt(1)`, `mt(x){..}` and an arm body
+  `$a:v(1)`, doubled a closure call's `(7)` to `((7))`, wrote `@( *i64)` as
+  `@(*i64)`, and dropped or added every optional `;`. **Output change:** an
+  optional `;` -- before `}`, after a block statement, after the last
+  declaration, after a list's last item -- is now written exactly when the
+  source wrote it, so formatted files usually end `};` where they ended `}`.
+  Which spelling of the optional `;` is canonical is a separate, open
+  decision (131.159); --fmt no longer takes it.
+- **`--fmt` declines rather than print another program (new E9037).** It
+  checks its output: if the formatted text would lex to other tokens than
+  the source, it prints the source unchanged, emits one E9037 record at the
+  first differing token (no `fix`) and exits 4, as `--migrate` declines with
+  E9026. The playground's `tkc_format_source` returns the same record. Today
+  this happens for `--legacy --fmt`, which wrote the default syntax (a
+  conversion that is `--migrate`'s job); it exited 0 before.
+- **A gate over the tree:** `make check-min-fmt` (in `make ci`) runs
+  scripts/check_min_fmt.py, which checks min(min(x)) == min(x),
+  min(fmt(x)) == min(x), fmt(fmt(x)) == fmt(x), no E9037, and that --min and
+  --fmt parse to the same AST as the source, for every tracked `.tk`.
+  Conformance: C2630 (--min), C2631 (--fmt), C2632 (E9037); F003 now compares
+  `--min(fmt)` exactly; C2350 and C135 expect the kept `;`.
+
+### Fixed — type checker
+
+- **A closure parameter is the parameter inside the closure, whatever the
+  enclosing function binds to the same name** (127.625). The checker typed a
+  name in a closure body from the enclosing function's nearest `let` of that
+  name, before or after the closure, so `let fv=fn(a:i64):i64{<a}; let
+  a="x"` was a false E4031 ("expected 'i64', got 'str'"), and in an `sc`
+  block a later `let a=sc w(1)` made the closure's `<a` a false E4083. The
+  binding search now asks the lexical binder first (the walk name resolution
+  follows), and a closure parameter answers with its declared type. A real
+  mismatch on the parameter is now reported where it was hidden:
+  `fn(a:str):i64{<a}` beside `let a=1` is E4031 (it checked clean). Measured
+  with `--check` against base `ebde33c0`: 0 changed results over 4,353
+  sources (the toke tree, ooke, the website, toke-test-programs); emitted IR
+  byte-identical for the 1,273 that compile. Tests: T041, T042, T043.
+
+### Fixed — parser
+
+- **`spawn&x`, the bitwise and of a binding named `spawn`, is the bitwise and
+  inside an `sc` block too** (127.603). Since 127.569 the parser read the
+  tokens `spawn &` inside `sc` as the withdrawn `spawn &f` form (ADR-0017
+  D7.2), whatever `spawn` named, so `let spawn=6; let x=3; sc{let y=spawn&x;}`
+  took `x` for a function and failed in clang (E9003, "use of undefined value
+  '@x'"); outside `sc` it was 2. D7.2's premise, that `spawn` followed by `&`
+  is never valid otherwise, does not hold while `&` is an operator (114.8).
+  The parser now recognises the withdrawn form only where `spawn` is followed
+  by an identifier, and name resolution takes `spawn &w` / `spawn &alias.f`
+  for it when no declaration named `spawn` is in scope (inside `sc`, as a
+  whole expression), so the staged std.task path is unchanged. `spawn &w|1`
+  inside `sc` is E3011 for `spawn` (E4031 before). Tests: G114, C2466.
+
+### Fixed — code generation
+
+- **`!` on a `void!E` std call propagates the failure** (127.637).
+  `sse.emit`, `sse.emitdata`, `ws.send`, `ws.sendbytes`, `router.serve` and
+  `dashboard.serve` return a status word (0 for success, -1 for failure,
+  127.95), and `!` tested it as a value, so both directions were wrong:
+  `f=go(c:$ssectx):i64!$sseerr{sse.emitdata(c;"x")!$sseerr;<1}` on a closed
+  context took `$ok` with 1, and on an open context wrote the event and then
+  returned a payload-less error (the caller's `e.msg` died `RT005`). `!` now
+  tests the status and passes the `{msg}` box the glue raised through to the
+  caller, so `e.msg` reads `sse.emitdata: context is closed`. (The seventh
+  `void!E` export, `json.streamemit`, is quarantined.) A program that does
+  not use `!` on these calls is unchanged. Tests: C2594.
+- **`!` on a call of a user `void!$E` function propagates its error**
+  (127.664). The lowering treated every call of type `void` as always
+  succeeding, so `f=go(n:i64):i64!$e{chk(n)!$e;<n}` returned `$ok` when
+  `chk` failed. It now reads the error slot, as for any `T!$E` callee.
+  Tests: C2595.
+
 ### Fixed — standard library
+
+- **A std module's declared std imports are registered with it, so their
+  records read** (127.636). std.llmtool's interface imports std.llm and
+  declares `llmtool.parsetoolcalls(str):toolcall!llm.llmerr`, but record
+  layouts were registered only from the interfaces the program itself
+  imports: in a program importing std.llmtool alone, `$err:e e.msg` passed
+  `--check` and the compile failed with E4034 ("no struct in scope declares a
+  field 'msg'"), unless the program also imported std.llm, a module it never
+  names. Codegen now reads the program's std imports first, in import order,
+  then every std module their `.tki` files list under `"imports"`,
+  transitively (today: analytics, dashboard, dataframe, llm, llmtool, ml and
+  router declare some); a name already registered keeps its layout, so a
+  program's own type or a direct import wins. The E9010 struct-cap count
+  counts the same modules, so its `fix` value stays exact (a program
+  importing std.llmtool alone needs 25 struct types, up from 6). Measured
+  with `--emit-llvm` against the same tree without the change: the six
+  toke-tree sources that import one of those modules draw the same
+  diagnostics; ooke (127.599 branch), the website and toke-test-programs
+  import none. Test: C2596.
+- **Every std function whose interface declares `T!E` now binds a real
+  payload in the `$err` arm** (127.588, the class behind 127.601). The audit
+  (C375 over every `.tki` export and its glue) found 23 more that took the
+  `$err` arm with nothing to bind, so any read of `e` -- `e.msg`, or a match
+  on its variant -- compiled clean and died `RT005: nil dereference`:
+  `analytics.describe`/`corr`/`anomalies`/`groupstats`/`pivot`/`timeseries`
+  (`$dferr`), `i18n.load` (`$i18nerr`), `llm.chat`/`chatstream`/`streamnext`/
+  `complete` and `llmtool.chatwithtools`/`submitresult`/`parsetoolcalls`
+  (`$llmerr`) stored a payload-less flag; `db.open` (`$dberr`) and
+  `vecstore.open`/`collection` (`$vecerr`) stored nothing (the bare-glue
+  list, now empty); and `sse.emit`/`emitdata`, `ws.send`/`sendbytes`,
+  `router.serve` and `dashboard.serve` (`void!E`) bound no payload at all,
+  because the compiler bound one only for a slot wrapper. Each now raises
+  the declared shape with a message naming the call and the reason
+  (`analytics.corr: no such column: zz`, `db.open: unable to open database
+  file: x.db`, `llm.complete: TCP connect failed`); `$llmerr.code` carries
+  the provider's HTTP status. Compiler half: std.llmtool's `llm.llmerr` is
+  now looked up without its module qualifier, and a `void!E` std call binds
+  its payload from the error slot. An `$err` arm that does not read `e` is
+  unchanged. Tests: C2588-C2592, C375 check 6.
+- **A server out of file descriptors refuses, reports and recovers instead
+  of spinning or stopping** (127.597). `accept()` failing `EMFILE`/`ENFILE`
+  leaves the connection queued on Linux, so the listener stayed ready: the
+  `http.serve*` accept loop and `router.serve` retried at 100% CPU and
+  answered nothing until a descriptor freed, and `tls.listen` returned and
+  stopped listening, silently. All three now hold a reserve descriptor
+  (`src/stdlib/tk_accept.h`): each connection they cannot take is accepted
+  into the reserve's slot and answered `503` with `Connection: close` (TLS:
+  closed), and the episode is reported once at each end,
+  `DIAGNOSTIC: kind=accept_fd_exhausted server=S errno=E limit=N` and
+  `DIAGNOSTIC: kind=accept_resumed server=S refused=K`. `tls.listen` now
+  retries transient accept failures and, on one it cannot recover from,
+  says so on stderr before returning. Docs: `docs/stdlib/http.md`,
+  `router.md`, `tls.md`. Test: C2423 (RLIMIT_NOFILE 64 in a child, table
+  filled exactly; no timer in the verdict).
+
+- **A `std.csv` or `std.ocr` failure belongs to the call that failed, in
+  every task** (127.598; the 127.594 rule for `std.file`). `csv.c` kept one
+  process-wide last-error record (`g_csv_err` / `g_csv_kind` /
+  `g_csv_errline`) and `ocr.c` another (`g_err_code` / `g_err_msg`); every
+  call cleared it, every refusal wrote it, and the glue read it back to
+  build the `$err` box. Two `sc` tasks calling at once were a data race, and
+  one task's `$err` arm could bind another task's line, kind or message.
+  Both records are now thread-local, read in the same C frame as the call
+  that set them, so the error travels in the result. The C accessors
+  (`csv_lasterr*`, `ocr_lasterr*`) report the calling thread's last call,
+  like `errno`. No toke-visible signature changes. Test: C2422 (TSan-clean;
+  every case fails on the base).
+
+- **`yaml.dec`, `yaml.str`, `yaml.i64`, `yaml.f64`, `yaml.bool` and
+  `yaml.arr` bind their `$yamlerr` variant in the `$err` arm** (127.601).
+  They stored the payload-less error flag, so `$err:e` bound nil and a match
+  over `$parse`/`$type`/`$missing`/`$toolarge`, as `docs/stdlib/yaml.md`
+  documents it, compiled clean and died `RT005: nil dereference`; std.toon
+  had the same defect and fixed it in 127.241/127.246. Each now raises the
+  variant with a message naming the call and the key (`yaml.str: missing
+  key: host`, `yaml.i64: not an i64: port`, `yaml.dec: empty input`), as
+  `yaml.fromjson` has since 127.577. An `$err` arm that does not read `e` is
+  unchanged. Test: C2430.
+- **The C core's `json_pretty` is deleted** (127.580). It wrote into a fixed
+  buffer of 8 bytes per input byte + 64 and dropped every byte past it while
+  reporting success: `[` x 100 then `]` x 100 came back as 1,663 bytes that
+  stop before the first `]`. It was not reachable from toke (`std.json` exports
+  no `json.pretty`; `docs/stdlib/json.md`), and nothing but its unit test and
+  C1600 called it (none in ooke, the website, toke-test-programs or toke-mcp),
+  so it was removed rather than bounded. C API: `json_pretty` is gone from
+  `json.h`. C2394 keeps it gone; exporting `json.pretty` is a story of its own,
+  with an output bound and an error.
+
+- **A pre-fork HTTP supervisor reports when its pool is up and when it had to
+  kill workers** (127.583). `http_serve_workers` and `http_serve_tls_workers` wrote
+  nothing when their initial fork loop finished or when the 10 s drain deadline
+  passed and they SIGKILLed the workers still running, so a caller could tell a
+  clean shutdown from a timed-out one only by how long it took, and could not know
+  the pool was complete when it counted processes. Each supervisor now writes
+  `DIAGNOSTIC: kind=workers_started n=N` to stderr once its initial forks are done
+  (N is the count actually forked), and `DIAGNOSTIC: kind=drain_timeout killed=N`
+  when a shutdown drain (or the plain supervisor's `SIGHUP` reload drain) runs out
+  and kills N workers. The single-process path writes neither. Documented in
+  `docs/stdlib/http.md` ("What a pre-fork supervisor reports"). S002's verdict is
+  now "exit 0 and no `drain_timeout` line" instead of an 8 s budget (with the
+  handler put back on `signal()`/`SA_RESTART` it reads `drain_timeout killed=4`),
+  and C081 waits for `workers_started` and asserts `n=3` before counting children
+  (with the program falling back to `TK_HTTP_WORKERS=5` it reads `n=5`).
+
+- **A pre-fork HTTP worker no longer misses a `SIGTERM` that arrives before it is
+  waiting for a connection** (127.591). `worker_loop()` and `tls_worker_loop()`
+  blocked in `accept()` and tested the shutdown flag only when `accept()` came back
+  `EINTR`, so a signal that reached a worker still starting (or between one
+  connection and the next) set the flag and was lost: the worker blocked until the
+  next connection, and the supervisor waited the 10 s drain, SIGKILLed it and wrote
+  `drain_timeout`. Measured with a SIGTERM sent as `workers_started` was read: 7 of
+  20 and 79 of 100 pools before (the 100 under heavier load); 0 of 1,000 after. The three accept loops
+  (`http_serve`, the plain and TLS workers, single-process paths included) are now
+  one, `serve_accept_loop()`: a per-process self-pipe that the shutdown and
+  log-reopen handlers write to, the flags tested before every wait, and `poll()` on
+  the listener and the pipe with a non-blocking listener (a worker that loses a
+  connection to another goes back to `poll()`); the accepted socket is set blocking
+  explicitly, since macOS `accept()` copies `O_NONBLOCK`. No timer, and no
+  `select()` `FD_SETSIZE` limit. Every serving entry point also holds `SIGTERM`
+  and `SIGINT` blocked from before its bind until its handler is installed, so a
+  signal sent as `server_listening` is read is delivered to the handler (exit 0)
+  instead of taking the default action (it was status 0 or death by SIGTERM
+  depending on timing: 1 of 300 single-process runs before the hold, 0 of 1,000
+  with it); a failed start releases it
+  first. With workers that now stop at their first flag test, a SIGTERM during
+  start exposed a supervisor defect: a worker the supervision loop's
+  `waitpid(-1)` reaped in the same iteration as the signal stayed in the drain's
+  table, so the drain waited the full 10 s and then SIGKILLed that pid (by then
+  possibly another process's) and wrote `drain_timeout killed=1` (3 of 3 SIGTERMs
+  at `server_listening`). The drains now forget the reaped pid before signalling
+  and treat `ECHILD` as gone, and the TLS supervisor's `SIGHUP` forward skips it;
+  0 of 300 after. A `SIGHUP` log reopen in an idle worker now happens
+  at once instead of at the next connection, and `http_shutdown()` wakes an idle
+  loop. A worker that cannot create its pipe prints an `error:` line and exits 1
+  (respawned on the 121.29 backoff); the single-process path returns a start
+  failure. New conformance case C2400 (SIGTERM at `workers_started`, 8 plain and 4
+  TLS pools, 4 of 12 rounds `drain_timeout` on the old loops; and at
+  `server_listening`, a plain pool and a single process, 4 rounds each); S002
+  drops its 0.5 s settle.
+
+- **A `std.vecstore` handle shared between tasks is defined, and concurrent
+  saves of one collection file leave one save's whole content** (127.595).
+  A collection had no lock: `vecstore.upsert`, `vecstore.delete`,
+  `vecstore.deletebefore`, `vecstore.search` and `vecstore.count` touched the
+  entry array while a flush wrote it, so a handle shared between `sc` tasks
+  was a data race (a growth under a concurrent search read freed memory).
+  And every save wrote the fixed temporary `{name}.vecs.tmp`, so two saves of
+  one file at once (two stores opened on one directory) wrote into the same
+  temporary, could install a mix of both, and the second save's rename
+  failed (`vecstore.flush` returned `false`). Each collection now has its own
+  lock, held by every operation and by its save, and each save creates its
+  own temporary (`{name}.vecs.tmp.{pid}.{n}`, exclusive create, the file mode
+  unchanged) before the atomic rename. No toke-visible signature changes.
+  Tests: C2421 (TSan-clean; every case fails on the base), C435 updated.
+
+- **A `std.file` failure belongs to the call that failed, in every task**
+  (127.594). The byte calls (`file.readbytes`, `file.writebytes`,
+  `file.readrange`, `file.size`) still wrote a process-wide last-error slot
+  in the C runtime (`g_file_err_kind` / `g_file_err_msg`, left over from the
+  `file.lasterr` accessors 127.102b retired), on success and on failure, and
+  a failing call's message pointed into it. Two `sc` tasks calling them at
+  once were a data race, and the message one task's `$err` arm bound could
+  name another task's path and reason. The slot and its C accessors
+  (`file_lasterr`, `file_lasterrkind`, `file_setlasterr`) are withdrawn; a
+  failure's message is formatted into storage owned by the calling thread
+  and travels in the result. No toke-visible signature changes. Test: C2420
+  (TSan-clean; every case fails on the base).
+
+- **One output call is one unit: concurrent writers no longer tear lines**
+  (127.576; `docs/spec/semantics.md` 7.1.8 now states the guarantee per
+  writer class). The audit of every stdlib writer found `io.print`,
+  `io.println`, `io.eprint`, `io.eprintln` and the single-call printers
+  already atomic (one stdio call, which holds the stream's lock), and five
+  classes that were not. (1) `os.write` looped over write(2) with no lock,
+  so a long buffer to a pipe or socket was split by another thread's write;
+  on fd 1 / fd 2 it also wrote past stdio's buffer, into the middle of a line
+  `io.print` had half flushed. (2) `json.print` of a string or an array
+  (`tk_json_print_str`/`_arr`/`_arr_bool`/`_arr_str`), `db.print` and the
+  `CAPnnn` runtime diagnostics made one stdio call per piece. (3)
+  `file.write` / `file.append` (and `appendline`, `writelines`, `copy`'s
+  destination) wrote through stdio in buffer-sized pieces after an `O_TRUNC`
+  open, so two appenders tore lines and two writers of one path left a mix
+  of both; `file.writebytes` had the same truncate race. (4) `net.write` was
+  one write(2) that could return a short count (and raised `SIGPIPE` on a
+  closed peer); `sse.emit` likewise; `tk_send_all` (ws frames, router
+  replies) looped with no lock. Now: a per-descriptor mutex
+  (`src/stdlib/tk_fdlock.h`) is held across every descriptor writer's loop,
+  and on fd 1 / fd 2 it also holds the stdio lock and flushes first; the
+  multi-call printers hold `flockfile` for the whole value; the file writers
+  take `flock(LOCK_EX)` on a regular file for the whole write, truncate under
+  it, and write with direct write(2) calls; `net.write` and `sse` send every
+  byte through `tk_send_all` (`MSG_NOSIGNAL`). `net.write` now returns the
+  full length or `0`, never a short count. HTTP server responses are written
+  by the connection's own thread and were not changed.
+  `test/conform/C2410_output_write_atomicity.sh` (8 threads, 20 KB lines;
+  12 of its 16 cases fail on the previous tree; all pass now, the mixed
+  stdout case also under TSan).
 
 - **`df.filter(d;col;op;val)` reads its `op` and `val` strings** (138.66). The
   glue passed `op`'s pointer to the C filter as its operator code and `val`'s
@@ -877,6 +1272,28 @@ Tests: `C1860`–`C1866`, `D605`–`D608` (`6055e9ca`, `c79119a7`, `e5678505`, `
   and the candidate. Format and recipe: `docs/runtime-abi.md` §10.1. Test:
   C2260.
 
+### Changed — code generation: struct and sum returns use a return slot (127.236)
+
+- **A struct or sum box built by a `<$T{..}` return lives in the caller's
+  frame when the caller cannot let it escape** (127.236). A same-module,
+  non-fallible function that returns a struct or sum is now emitted as two
+  functions: `@f.rs(i8* slot, ...)`, which holds the body, and `@f(...)`, a
+  wrapper that passes a null slot and keeps the old signature. So function
+  values, closures, `std.task`, other modules and C still reach `@f` and get a
+  `malloc`'d box as before. A call site passes a slot (an `alloca` of its own
+  frame) only when the result is read by field, passed to a parameter that
+  only reads it, used as an `mt` scrutinee (sums), or returned on (`<g(..)`
+  forwards the caller's slot). Anything else, such as a return, a copy into
+  another name, a store into a literal or array, a capture, or a task or stdlib
+  argument, keeps the heap box. Nothing a program can see changes:
+  `make diff-codegen` reports no behaviour change. On `bench/programs/struct_ops.tk`
+  (`-O2`), mallocs went from 3,000,004 to 3, peak RSS from 98.0 MB to 1.6 MB, and
+  instructions retired from 1.36 G to 0.08 G, with the same exit status.
+  Fallible (`T!$E`) functions and cross-module calls are unchanged. Design:
+  `docs/runtime-abi.md` §5.1. Tests: C2610 (which sites get a slot), C2611
+  (every call form at `-O0`/`-O2`, across modules, under ASan+UBSan with
+  `detect_stack_use_after_return`, and the allocation count).
+
 ### Changed — code generation: interpolation frees its number conversions (127.299)
 
 - **A string interpolation frees the number conversions it made** (127.299).
@@ -917,6 +1334,18 @@ Tests: D730–D734, C2101 (a differential of each fix over every sign combinatio
 `-O0`/`-O2`, and the two traps). Reference: `docs/compiler/lint-rules-v1.md`
 "Page-shape rules".
 
+### Added — the toke edit format and its benchmark (131.57)
+
+A proposed canonical diff/patch dialect for toke, `docs/spec/edit-format-v0.4.md`: SEARCH/REPLACE blocks
+applied in order and matched over toke tokens (whitespace and comments ignored), so an edit written against
+source as written applies to its `tkc --min` form and back; a block that matches nowhere or more than once is
+refused, never applied at a guess. Chosen by `bench/edit/run_edit_bench.py` over 2,636 edits of this
+repository's own programs against eight other dialects (unified diff, the `apply_patch` envelope, byte spans,
+exact-text search/replace, whole file): the only one with no wrong result in any crossing of the as-written,
+`--fmt` and `--min` layouts, at the size of the smallest. Reference implementation
+`scripts/edit/toke_edit.py` (including `tkc --lint` fix objects to edits), test C2451, result
+`bench/edit/results/20261223.json`. toke-mcp gains a `toke_edit` tool. No compiler change.
+
 ### Notes for downstream builds
 
 - **Which stdlib C sources a program links is documented** (138.42): what `tkc
@@ -938,6 +1367,10 @@ Tests: D730–D734, C2101 (a differential of each fix over every sign combinatio
 
 ### Changed — diagnostics
 
+- **E4010 on a match over a `bool` has no `fix` field** (127.586, AGENTS.md §6).
+  "add a match arm for 'true'" / "... 'false'" was advice, not a repair, and
+  errors.md gives E4010 none; 127.581 dropped the same prose fix from the sum
+  path. The diagnostics are otherwise unchanged. Test: D799.
 - **`{arena ...};` parses** (127.527). An arena block now takes one optional
   trailing `;`, as an `if` or `lp` block does; it was E2002 ("unexpected token in
   expression, got ';'"), so every documented example written with the `;` failed
@@ -963,6 +1396,13 @@ Tests: D730–D734, C2101 (a differential of each fix over every sign combinatio
   C1884 case 8.
 
 ### Documentation and claim gates
+
+- **The v0.4 sample pairs are re-cut** (127.473). `docs/about/samples-v04/vowels.tk` read
+  each character with `t.slice(i;i+1)`, which is now `str!$sliceerr` (127.462), and failed
+  `--check`; it reads the byte with `t.charat(i)` instead. Under cl100k_base the four pairs
+  are now toke 338 vs Python 264 (1.28x, was 344 vs 264, 1.30x; N = 4, a cross-language
+  density ratio under one shared tokenizer, TEMSpec §2.3), o200k 1.30x, bytes 689 vs 753
+  (0.92x). Source: `docs/metrics-baseline.md`, 2026-12-23 row.
 
 - **The memory model describes the allocation model that ships** (127.524, owner answer
   1.13 (b)). `docs/spec/memory-model.md` promised a per-function arena freed at scope exit

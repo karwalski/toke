@@ -198,15 +198,20 @@ int main(void)
         }
     }
 
-    /* --- Test 13: process_exit_code returns the correct code ------------- */
+    /* --- Test 13: a child ended by a signal is the SIGNALED error ------
+     * (127.596; process_exit_code, a second name for process_wait, is
+     * withdrawn).  SIGHUP is 1: until 127.596 wait answered it as -1, the
+     * same value as "no handle". */
     {
-        const char *cmd[] = {"sh", "-c", "exit 42", NULL};
+        const char *cmd[] = {"sh", "-c", "kill -HUP $$", NULL};
         SpawnResult sr = process_spawn(cmd);
-        ASSERT(!sr.is_err, "28.5.2 spawn(sh exit 42) succeeds");
+        ASSERT(!sr.is_err, "127.596 spawn(sh kill -HUP $$) succeeds");
         if (!sr.is_err) {
-            I32ProcessResult er = process_exit_code(sr.ok);
-            ASSERT(!er.is_err, "28.5.2 exit_code no error");
-            ASSERT(er.ok == 42, "28.5.2 exit_code == 42");
+            WaitResult er = process_wait(sr.ok);
+            ASSERT(er.is_err && er.err_kind == PROCESS_ERR_SIGNALED, "127.596 wait: SIGNALED error");
+            ASSERT(er.sig == SIGHUP, "127.596 wait: sig == SIGHUP");
+            WaitResult again = process_wait(sr.ok);
+            ASSERT(again.is_err && again.sig == SIGHUP, "127.596 wait again: the cached answer");
             process_handle_free(sr.ok);
         }
     }
@@ -233,10 +238,11 @@ int main(void)
         SpawnResult sr = process_spawn(cmd);
         ASSERT(!sr.is_err, "28.5.2 spawn(sleep 10) for timeout");
         if (!sr.is_err) {
-            I32ProcessResult tr = process_timeout(sr.ok, 50);
-            ASSERT(!tr.is_err, "28.5.2 timeout no error");
-            /* Process was killed — exit code should be non-zero (negative = signal) */
-            ASSERT(tr.ok != 0, "28.5.2 timeout exit code non-zero after kill");
+            WaitResult tr = process_timeout(sr.ok, 50);
+            /* 127.596: the killed child is the SIGNALED error, sig SIGKILL
+             * (it was a negative exit code) */
+            ASSERT(tr.is_err && tr.err_kind == PROCESS_ERR_SIGNALED, "28.5.2 timeout: killed child is SIGNALED");
+            ASSERT(tr.sig == SIGKILL, "28.5.2 timeout: sig == SIGKILL");
             process_handle_free(sr.ok);
         }
     }

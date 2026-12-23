@@ -67,7 +67,7 @@ reject_build() {
     local out rc=0
     rm -f case_bin
     out="$("${TKC}" --allow-all --out case_bin "case.tk" 2>&1)" || rc=$?
-    if [ "${rc}" -ne 0 ] && [ ! -x case_bin ] && printf '%s' "${out}" | grep -q 'E4035'; then
+    if [ "${rc}" -ne 0 ] && [ ! -x case_bin ] && grep -q 'E4035' <<<"${out}"; then
         echo "  PASS: ${name} refused with E4035"
         PASS=$((PASS + 1))
     else
@@ -91,17 +91,14 @@ reject_build() {
 # bool-valued `m.get` a bool, which rejected test_127_8 and test_127_27, both
 # correct programs.  See C028.)
 #
-# The `.set`-derived map is still --check-clean and stays a reject_build:
-# bind_init_type's NODE_CALL_EXPR case resolves user functions only, so a
-# method call on a map is still TY_UNKNOWN and only the backend's 127.46 map
-# tag knows `m2` is a map.  It is covered by reject_build above, so it does
-# not miscompile; it is merely diagnosed one stage later than ideal.
+# The `.set`-derived map was --check-clean until 127.650 typed the result of
+# `m.set(k;v)` as the map; it is now asserted at --check too (127.680).
 reject_check() {
     local name="$1" src="$2"
     printf '%s\n' "${src}" > "chk.tk"
     local out rc=0
     out="$("${TKC}" --check "chk.tk" 2>&1)" || rc=$?
-    if [ "${rc}" -ne 0 ] && printf '%s' "${out}" | grep -q 'E4035'; then
+    if [ "${rc}" -ne 0 ] && grep -q 'E4035' <<<"${out}"; then
         echo "  PASS: ${name} rejected by --check with E4035"
         PASS=$((PASS + 1))
     else
@@ -187,10 +184,8 @@ i=io:std.io;
 f=main():i64{let m=mut.@("a":1);io.println("\(m.values)");<0};'
 
 # ── Case 5: a map derived through .set ───────────────────────────────────
-# The shape the checker still cannot type, even after 127.114: `bind_init_type`
-# has no case for a method call on a map (its NODE_CALL_EXPR case resolves user
-# functions only), so only the backend's 127.46 map tag knows m2 is a map.
-# Without the llvm.c half of the fix this one keeps the defect.
+# Until 127.650 the checker could not type this one, and only the backend's
+# 127.46 map tag knew m2 was a map.
 reject_build "m2 = m.set(k;v) then m2.values" \
 'm=main;
 i=io:std.io;
@@ -232,6 +227,10 @@ reject_check "a mut.@() map literal" \
 'm=main;
 i=io:std.io;
 f=main():i64{let m=mut.@("a":1);io.println("\(m.values)");<0};'
+reject_check "m2 = m.set(k;v) then m2.values" \
+'m=main;
+i=io:std.io;
+f=main():i64{let m=@("a":1);let m2=m.set("b";2);io.println("\(m2.values)");<0};'
 reject_check "annotated map binding" \
 'm=main;
 i=io:std.io;
@@ -274,6 +273,8 @@ f=main():i64{
 # CHANGED 2026-09-25 (Batch Y1, 127.194): the three m.contains results render
 # as true/false (owner decision 127.15); they printed 1/0 while receiver
 # predicates were invisible to 127.94.  The values asserted are unchanged.
+# 127.680: `m2.get` is unwrapped with mt; since 127.650 (CHANGELOG breaking row
+# 29) it is a map lookup `i64!$err`, like `m.get`.
 run_case "map methods still work" "1 2 true false 2 9 false" \
 'm=main;
 i=io:std.io;
@@ -281,7 +282,7 @@ f=main():i64{
   let m=@("a":1;"b":2);
   let m2=m.set("c";3);
   let k=m.keys();
-  io.println("\(mt m.get("a"){$ok:v v;$err:e 0}) \(m2.get("b")) \(m.contains("a")) \(m.contains("z")) \(k.len) \(m.getor("zz";9)) \(m.contains("c"))");
+  io.println("\(mt m.get("a"){$ok:v v;$err:e 0}) \(mt m2.get("b"){$ok:v v;$err:e 0}) \(m.contains("a")) \(m.contains("z")) \(k.len) \(m.getor("zz";9)) \(m.contains("c"))");
   <0
 };'
 

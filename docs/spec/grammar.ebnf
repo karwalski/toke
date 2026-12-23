@@ -1,6 +1,8 @@
 (* toke v0.4 Formal Grammar — EBNF *)
 (* Normative per toke-spec-v0.3.md §10 as amended by toke-spec-v0.4.md. *)
-(* Matches the reference compiler (toke src/parser.c) as of 2026-07-03. *)
+(* Matches the reference compiler (toke src/parser.c) as of 2026-07-03; *)
+(* the `sc` forms of ADR-0017 (ScopeStmt, ScTaskExpr, ScType) added by  *)
+(* story 127.569 on 2026-11-28.                                          *)
 (*                                                                        *)
 (* Notation:                                                              *)
 (*   =   definition          ;   termination                              *)
@@ -90,6 +92,7 @@ Stmt         = BindStmt
              | LoopStmt
              | BreakStmt
              | ArenaStmt
+             | ScopeStmt
              | ExprStmt
              ;
 
@@ -122,6 +125,13 @@ ArenaStmt    = '{' 'arena' StmtList '}' ;
 (* 127.527: like IfStmt and LoopStmt, an ArenaStmt may be followed by one   *)
 (* ';', which the parser consumes; `{arena ...}` and `{arena ...};` are the  *)
 (* same statement.                                                           *)
+
+(* Structured concurrency (ADR-0017 D1, semantics.md §7.1; 127.569).    *)
+(* `sc` followed by '{' opens a block; `sc` followed by anything else    *)
+(* starts a task expression (ScTaskExpr below), so an `sc f(x);`         *)
+(* statement is an ExprStmt.  The block has no value; like IfStmt and    *)
+(* LoopStmt it may be followed by one ';'.                               *)
+ScopeStmt    = 'sc' '{' StmtList '}' ;
 
 ExprStmt     = Expr ';' ;
 
@@ -184,7 +194,21 @@ PrimaryExpr  = IDENT
              | ArrayLit
              | MapLit
              | FuncRef
+             | ScTaskExpr
              ;
+
+(* A task expression starts its call as a task in the innermost `sc`     *)
+(* block of its own function body and yields a handle of type sc():T     *)
+(* (semantics.md §7.1.3).  The operand is parsed at the CallExpr level,  *)
+(* so `sc f(x)+1` is `(sc f(x))+1`.  That it is a call, and that it is   *)
+(* inside a block, are the type checker's rules (E4085, E4082), which    *)
+(* keeps this grammar context-free.  The withdrawn `spawn` form is not   *)
+(* part of the grammar: until story 127.572 makes it E2038 the parser    *)
+(* still reads `spawn g` / `spawn fn..` inside an `sc` block (`spawn`    *)
+(* followed by an IDENT), and everywhere else `spawn` is an ordinary     *)
+(* IDENT: `spawn&x` is a BitAnd (127.603).  Name resolution takes        *)
+(* `spawn &f` for the withdrawn form only when no `spawn` is declared.   *)
+ScTaskExpr   = 'sc' CallExpr ;
 
 
 (* ================================================================== *)
@@ -203,10 +227,10 @@ StructLit    = '$' IDENT '{' FieldInit { ';' FieldInit } '}' ;
 FieldInit    = IDENT ':' Expr ;
 
 ArrayLit     = '@' '(' [ Expr { ';' Expr } ] ')'
-             | '@' '(' '$' IDENT ')' ;                  (* typed-empty array *)
+             | '@' '(' ( '$' IDENT | ScType ) ')' ;     (* typed-empty array *)
 
 MapLit       = '@' '(' Expr ':' Expr { ';' Expr ':' Expr } ')'
-             | '@' '(' '$' IDENT ':' ( '$' IDENT | ArrayLit | MapLit ) ')' ;
+             | '@' '(' '$' IDENT ':' ( '$' IDENT | ScType | ArrayLit | MapLit ) ')' ;
                                                         (* typed-empty map  *)
 
 (* Typed-empty literals (semantics.md §2.1, story 127.227): `@($t)` is an  *)
@@ -218,6 +242,11 @@ MapLit       = '@' '(' Expr ':' Expr { ';' Expr ':' Expr } ')'
 (* typed-empty map, only the typed-empty alternatives type-check. No new   *)
 (* lookahead: the parser reads `'$' IDENT` not followed by '{' as a type   *)
 (* reference, and the type checker accepts one only in these positions.    *)
+(* The same holds for the task handle type (127.569): `@(sc():i64)` is an  *)
+(* empty array of handles and `@($str:sc():i64)` an empty map of them; the *)
+(* parser reads `sc` '(' ')' in an expression as an ScType (an empty `()`  *)
+(* is never an expression, so no task operand starts that way), and the    *)
+(* type checker accepts one only here and in a `let` annotation (E4083).   *)
 
 
 (* ================================================================== *)
@@ -243,6 +272,7 @@ TypeExpr     = ScalarType
              | ArrayTypeExpr
              | MapTypeExpr
              | FuncTypeExpr
+             | ScType
              ;
 
 ScalarType   = 'u8'  | 'u16' | 'u32' | 'u64'
@@ -258,6 +288,14 @@ ArrayTypeExpr = '@' TypeExpr ;
 MapTypeExpr  = '@' '(' TypeExpr ':' TypeExpr ')' ;
 
 FuncTypeExpr = '(' TypeExpr { ';' TypeExpr } ')' ':' TypeExpr ;
+
+(* The task handle type (ADR-0017 D4.1): `sc():T` is the type of `sc E`  *)
+(* where the call E has type T; reading a handle `h()` yields T.  T is   *)
+(* written as a function's result is (ReturnSpec), so the handle of a    *)
+(* fallible task is spelled `sc():$doc!$ioerr` (D3.1).  A handle takes   *)
+(* no parameters.  It is not a FuncTypeExpr and neither converts to the  *)
+(* other (semantics.md §1.3, §3.1 item 7).                               *)
+ScType       = 'sc' '(' ')' ':' ReturnSpec ;
 
 
 (* ================================================================== *)
@@ -302,12 +340,14 @@ LiteralExpr  = INT_LIT | FLOAT_LIT | STR_LIT | BOOL_LIT ;
 (*                                                                        *)
 (*   Stmt        FIRST: let→Bind/MutBind ; '<'|rt→Return ; br→Break ;      *)
 (*               if→IfStmt ; lp→LoopStmt ; '{'→Arena ; IDENT→Assign|Expr ; *)
+(*               sc→ScopeStmt|ExprStmt (E6) ;                             *)
 (*               '$'|'@'|'&'|'('|'-'|'!'|mt|LITERAL→ExprStmt.              *)
 (*   Expr        FIRST: if→IfExpr ; mt→MatchExpr ; else→LogOrExpr.         *)
 (*   PrimaryExpr FIRST: IDENT→ident|call ; '$'→StructLit ; '@'→Array|Map ; *)
-(*               '&'→FuncRef ; '('→paren ; LITERAL→literal.               *)
+(*               '&'→FuncRef ; '('→paren ; LITERAL→literal ;              *)
+(*               sc→ScTaskExpr|ScType (E6).                               *)
 (*   TypeExpr    FIRST: u8..f64|bool|str|byte→Scalar ; '$'→named ;         *)
-(*               '@'→Array|Map ; '('→FuncType.                            *)
+(*               '@'→Array|Map ; '('→FuncType ; sc→ScType.                *)
 (*   UnaryExpr   FIRST: '-'|'!'→unary ; else→PropagateExpr.               *)
 (*                                                                        *)
 (* The bounded-lookahead exceptions (all deterministic, no backtracking):  *)
@@ -327,6 +367,14 @@ LiteralExpr  = INT_LIT | FLOAT_LIT | STR_LIT | BOOL_LIT ;
 (*   (E5) Cross-module type reference `IDENT '.' '$' TypeName` (3-token,     *)
 (*        parser.c:410); function reference `'&' IDENT` (2-token, :510);     *)
 (*        closure `IDENT '(' ... 'fn'` (:527); `'mut' IDENT` (:1285).       *)
+(*   (E6) `sc` (127.569): the token after `sc` decides.  A statement that   *)
+(*        starts `sc` '{' is a ScopeStmt, and any other `sc` statement is   *)
+(*        an ExprStmt (2-token).  In an expression, `sc` '(' ')' is an      *)
+(*        ScType (an empty `()` is never an expression; 3-token) and `sc`   *)
+(*        followed by anything else is a ScTaskExpr; `sc` '{' there is an   *)
+(*        error, since a block has no value.  Inside an `sc` block the      *)
+(*        withdrawn `spawn` form is recognised by IDENT `spawn` followed by *)
+(*        an IDENT (2-token), until 127.572; not by '&' (127.603).          *)
 (*                                                                        *)
 (* FOLLOW is governed by the universal separators: every list (params,     *)
 (* args, fields, array/map elements, match arms, StmtList) uses ';' as the *)

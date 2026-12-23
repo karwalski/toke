@@ -112,9 +112,10 @@ that one task (Section 7.1). A handle type may be written only in a local
 `let` annotation and in a typed-empty literal (`@(sc():i64)`,
 `@($str:sc():i64)`); written anywhere else it is `[errors.md E4083]`
 (Section 7.1.6). A handle is not a `():T` function value, and neither
-converts to the other. *Implemented by 127.569 (parser) and 127.570
-(checker); until they land the reference compiler has no handle type
-(Section 7.1, status note).*
+converts to the other. The result is written as a function's is, so a
+fallible task's handle is `sc():$doc!$ioerr`. *Parsed since 127.569 and
+typed since 127.570; until 127.571 lowers it, a build stops at a handle type
+with `[errors.md E9036]` (Section 7.1, status note).*
 
 ### 1.4 The Unknown Type
 
@@ -364,8 +365,8 @@ Two types are *equal* according to the following rules:
 6. **Maps:** `@($k1:$v1) == @($k2:$v2)` iff `K1 == K2` and `V1 == V2`, or if either
    key or value type is `unknown`.
 7. **Task handles:** `sc():T == sc():U` iff `T == U`. A handle type is never
-   equal to a function type: `sc():T != ():T` (ADR-0017 D4.1; implemented
-   by 127.570).
+   equal to a function type: `sc():T != ():T` (ADR-0017 D4.1; checked
+   since 127.570).
 8. **Error unions:** `T1!E1 == T2!E2` iff `T1 == T2`, or if either inner type
    is `unknown`.
 9. **Functions:** Two function types are equal iff their return types are equal.
@@ -445,11 +446,17 @@ in inner scopes.
 `spawn`, `await` and `Task` are not predefined (ADR-0017, 2026-11-28). The
 concurrency construct is spelled with the keyword `sc` (Section 7.1), so
 `spawn` is an ordinary identifier. The only exception is the withdrawal
-diagnostic: `spawn` followed by `&` or `fn` is `[errors.md E2038]`, a
-spelling that is never valid otherwise (ADR-0017 D7.2). *Implemented by
-127.569 and 127.572; until they land, the reference compiler treats `spawn`
-at the start of an expression inside an `sc` block as the retired spawn
-form.*
+diagnostic: `spawn` followed by `&` or by an identifier (`fn` of a
+closure, or the name of a `():T` value, the cases Section 7.1.10 gives a
+`fix`) is `[errors.md E2038]` (ADR-0017 D7.2). An identifier followed by an
+identifier is never valid otherwise, so the parser recognises that spelling
+alone. `spawn&x` is the bitwise and of `spawn` and `x` whenever a
+declaration named `spawn` is in scope; only when none is does name
+resolution take `spawn &name` (or `spawn &alias.f`), as a whole expression,
+for the withdrawn form (127.603). *Implemented by 127.569, 127.603 and
+127.572: `spawn` is an ordinary identifier everywhere except that, inside an
+`sc` block, those spellings still compile as the retired spawn form (the
+`std.task` path, unchanged), and 127.572 makes them E2038.*
 
 ### 4.4 Forward Declaration
 
@@ -525,7 +532,7 @@ A value of an error union type is read only after it is unwrapped -- by an
 `mt` with `$ok`/`$err` arms, by `!` (5.2), or by `getor` for a map lookup
 (10.1). Using it where its `T` is read is `[errors.md E4031]`, with no `fix`
 (owner decision 127.30; register 1.1, 2026-11-15; stories 127.244, 127.319,
-127.323, 127.462):
+127.323, 127.462, 127.602):
 
 - as the operand of an arithmetic, bitwise, logical or unary operator;
 - as either operand of a comparison (`==`, `!=`, `<`, `<=`, `>`, `>=`): each
@@ -539,6 +546,15 @@ A value of an error union type is read only after it is unwrapped -- by an
   `let` (or `let ..=mut.`) that binds the union and is read later;
 - as an `if` or `lp` condition, as the operand of `!`, in a string
   interpolation, or as a field of a record literal;
+- as the base of a field read or a subscript, in place or through a `let`
+  (`let y=yaml.fromjson(s); y.len`, `g().len`, `p.x` of a `$pt!$e`,
+  `let ks=json.keys(o); ks.get(0)`, `let d=c.slice(1;3); d.len`; story
+  127.602) -- except a map lookup, below;
+- as the receiver of a method call, in place or through a `let`
+  (`let y=g(); y.upper()`, `g().split(",")`, `str.slice(s;0;3).upper()`,
+  `let u=str.slice(s;0;3); u.upper()`; story 127.611): the method's glue
+  reads the value, the zero filler on a failure -- except a map lookup,
+  below;
 - assigned to an untyped `mut` binding, unless the binding is consumed as a
   union somewhere in the function: as an `mt` scrutinee, as the operand of a
   postfix `!`, or as the value of `<` in a function (or closure) whose return
@@ -560,9 +576,9 @@ all (a statement) is not a use.
 Not judged; each of these reads the value as `T`, the zero filler on a
 failure:
 
-- an error union as the base of a field read or a subscript (`m.get(k).len`,
-  `mm.get(k).get(i)`, `str.slice(s;0;1).len`), or as the receiver of a method
-  call (`str.slice(s;0;3).upper()`, or `let u=str.slice(s;0;3); u.upper()`);
+- a map lookup as the base of a field read or a subscript, or as the
+  receiver of a method call (`m.get(k).len`, `mm.get(k).get(i)`,
+  `let v=m.get(k); v.len`, `m.get(k).upper()`; story 127.610);
 - the other reads of a `mut` binding that is consumed as a union, as above:
   a read before the assignment is the binding's plain value, so a
   flow-insensitive rule would reject correct programs (story 127.323);
@@ -594,8 +610,10 @@ error union type. Its semantics are:
    or record types is a check-time error `[errors.md E4076]`. A re-raise
    the checker cannot judge, between two types whose layouts differ, traps
    `RT010` when the error occurs (memory-model §6.6). An error from a
-   `std.*` call is re-raised without its payload when its type is not the
-   enclosing function's.
+   `std.*` call, or from a value bound from one, cannot be re-raised into a
+   sum of another type: a std record, a `str` error, or another sum's
+   variant is not one of that sum's variants `[errors.md E4076]` (127.587).
+   Into a record whose layout differs, it is re-raised without its payload.
 6. A call through a function value (a `let` bound to a function, a copy of
    `&f`, a closure, an array element, an immediately applied closure) is a
    call of that value's signature, and the error type is part of the
@@ -609,8 +627,9 @@ error union type. Its semantics are:
 ### 5.3 Match on Error Types
 
 STUB: Matching on error union variants (e.g., `mt result { $ok:v expr; $err:e expr }`)
-is planned but not yet formalized. The current type checker validates match
-exhaustiveness only for `bool` scrutinees.
+is planned but not yet formalized. The type checker validates exhaustiveness
+for `bool` scrutinees and, since 127.581, for sum scrutinees including the
+error sum bound by an `$err` arm (§8.2).
 
 ---
 
@@ -677,14 +696,21 @@ body where they differ). It replaces the `spawn(f)` / `Task<T>` / `await`
 text that stood here, which no compiler has implemented since D4=B (story
 10.3.11).
 
-> **Implementation status (2026-11-28).** The rules below are not yet
+> **Implementation status (2026-12-23).** The rules below are not yet all
 > implemented by the reference compiler. Each is marked with the story that
 > implements it: **127.569** (parser), **127.570** (checker), **127.571**
-> (lowering and runtime) and **127.572** (withdrawal of `std.task`). Until
-> those stories land, the shipped compiler accepts the earlier form instead
-> (an `sc{ }` block holding `spawn` of a `():T` function value, results read
-> through `std.task`), which 127.572 withdraws. The productions below move
-> into `docs/spec/grammar.ebnf` and the GBNF grammars with 127.569. The
+> (lowering and runtime) and **127.572** (withdrawal of `std.task`). The
+> parser has landed (127.569): the forms of Section 7.1.1 parse, the
+> productions are in `docs/spec/grammar.ebnf` and the GBNF grammars, and
+> `spawn` is an ordinary identifier. The checker has landed (127.570):
+> `--check` types the forms and reports E4082-E4085, E5003, and E4031 /
+> E4026 for a misused handle. Until lowering lands, a build stops before
+> code generation with `[errors.md E9036]` (not yet implemented by this
+> compiler) at each task expression and handle type, with no `fix`, so
+> such a program is never compiled.
+> Meanwhile the shipped compiler accepts the earlier form instead (an
+> `sc{ }` block holding `spawn &f`, `spawn g` or `spawn fn..` of a `():T` function
+> value, results read through `std.task`), which 127.572 withdraws. The
 > examples in this section are therefore fenced as `text`, not as compiled
 > toke.
 
@@ -695,13 +721,17 @@ One keyword spells the block, the task and the handle type:
 ```text
 ScopeStmt  = 'sc' '{' StmtList '}' ;          (* statement: opens a scope   *)
 ScTaskExpr = 'sc' CallExpr ;                  (* expression: starts a task  *)
-ScType     = 'sc' '(' ')' ':' Type ;          (* the handle's type          *)
+ScType     = 'sc' '(' ')' ':' ReturnSpec ;    (* the handle's type          *)
 ```
 
 The parser tells the block from a task by the token after `sc`: `{` opens a
 block, anything else starts a task expression. That is one token of
-lookahead, so the grammar stays backtrack-free and context-free. *Parser:
-127.569.*
+lookahead, so the grammar stays backtrack-free and context-free. In an
+expression, `sc ( )` is the handle type (in a typed-empty literal): an empty
+`()` is never an expression, so no task operand starts that way. The result
+type is written as a function's result is (`ReturnSpec`, a type with an
+optional `!` error type), so the handle of a fallible task is spelled
+`sc():$doc!$ioerr` (Section 7.1.7). *Parser: 127.569 (landed).*
 
 #### 7.1.2 The block
 
@@ -718,17 +748,17 @@ For `sc E`:
 1. `E` must be a call: a call of a named function, of a function value, a
    receiver method call, or a call of an immediately applied closure
    (`sc work(x)`, `sc g()`, `sc fn():i64{<a+b}()`). Otherwise it is
-   `[errors.md E4085]`, with no `fix`. *Checker: 127.570.*
+   `[errors.md E4085]`, with no `fix`. *Checker: 127.570 (landed).*
 2. The callee and the arguments are evaluated on the starting thread, left to
    right, exactly as for an ordinary call. Only the call itself runs on the
    task. *Lowering: 127.571.*
 3. The type of `sc E` is `sc():T`, where `T` is the type `E` would have as a
-   call (Section 1.3). *Checker: 127.570.*
+   call (Section 1.3). *Checker: 127.570 (landed).*
 4. A task belongs to the innermost `sc` block **of its own function body**. A
    task expression that is not inside an `sc` block of its own function body
    is `[errors.md E4082]`. A closure's body is a function body, so a task
    expression in a closure needs an `sc` block in that closure. The checker
-   decides this, not the parser. *Checker: 127.570.*
+   decides this, not the parser. *Checker: 127.570 (landed).*
 5. A task started only for its effect may stand as a statement (`sc log(x);`)
    and is still joined (Section 7.1.5). A fallible one may not
    (Section 7.1.7).
@@ -745,7 +775,7 @@ A handle `h : sc():T` is read by calling it: `h()` has type `T`.
 - `h(x)` is `[errors.md E4026]` (wrong argument count). A handle used as an
   operand of an arithmetic or comparison operator, in a string
   interpolation, or with `as` is `[errors.md E4031]`: a handle has no value
-  but its result. *Checker: 127.570.*
+  but its result. *Checker: 127.570 (landed).*
 - A result crosses back to the reader under the return rule
   (`memory-model.md` §2.3): a scalar by value, a heap value by reference to
   the same allocation.
@@ -775,7 +805,7 @@ A handle `h : sc():T` is read by calling it: `h()` has type `T`.
 A value whose type contains a handle type (a handle, or an array or map
 holding handles) may not outlive the innermost `sc` block that started its
 task. Every route out is `[errors.md E4083]`, with no `fix`
-(*checker: 127.570*):
+(*checker: 127.570, landed*):
 
 - writing `sc():T` in a function parameter, a return type, a record field, a
   function type, a map key, or a module-level binding (it may be written only
@@ -799,7 +829,7 @@ first and passes the value: `let a=h(); let k=sc next(a);`.
    is unwrapped like any union (Section 5): `h()!`, `mt h(){..}`, or a
    `let r=h();` that is later matched. Using it as a `$doc` is
    `[errors.md E4031]`. The error reaches the reader with its payload, as if
-   the reader had made the call. *Checker: 127.570; error state carried
+   the reader had made the call. *Checker: 127.570 (landed); error state carried
    across threads: 127.571.*
 2. **A fallible task's result must be read on every path.** When `sc` starts a
    call whose type is an error union, the handle must be read (`h()`, or a
@@ -808,7 +838,7 @@ first and passes the value: `let a=h(); let k=sc next(a);`.
    read, and a handle read on some paths only are `[errors.md E4084]`, with
    no `fix`: whether the read should be `!` or `mt` is the program's choice
    (ADR-0017 owner resolution 5, which replaces the flow-insensitive rule of
-   ADR D3.2). *Checker: 127.570.*
+   ADR D3.2). *Checker: 127.570 (landed).*
 3. **The block does not fail by itself.** No error is raised implicitly at
    the block's `}`. E4084 makes an unread error a compile error instead.
 4. **`!` inside the block** returns the error after the join
@@ -825,8 +855,62 @@ unspecified order. This is an unspecified order among defined outcomes, not
 undefined behaviour. Each single output write is atomic: the text of one
 write (one `io.println`, for example) is never interleaved with another
 task's output, so no line is torn (ADR-0017 owner resolution 7). The compiler
-emits no lint for output from tasks. *Runtime: 127.571; the atomicity of
-every output function is audited by story 127.576.*
+emits no lint for output from tasks. *Runtime: 127.571.*
+
+"Atomic" means: the bytes of one call reach the stream or file contiguously,
+with no byte of another task's call between them. It does not order the calls
+(which of two tasks writes first is unspecified), and it does not make a
+call all-or-nothing (a call that fails partway has written part of its text).
+What it is atomic against depends on the writer class. Audited by story
+127.576; `test/conform/C2410_output_write_atomicity.sh` checks every class.
+
+1. **The standard streams.** `io.print`, `io.println`, `io.eprint`,
+   `io.eprintln`, `io.printf`, `str.print`, `fmt.print`, `i18n.print`,
+   `http.print`, `process.print`, `json.print` (every typed form),
+   `json.printarr`, `json.printval`, `yaml.print`, `toon.print`, `db.print`,
+   `log.*` (on stderr or on the file `log` was pointed at: one stdio stream
+   either way), and the runtime's own diagnostics (`RTnnn`, `CAPnnn`). One call holds the stream's stdio lock for its whole text, so
+   its bytes are contiguous in stdout (or stderr) whatever stdout is: a
+   terminal, a pipe, a regular file or a socket. This holds against every
+   other call in the program, including `os.write` to descriptor 1 or 2
+   (item 2). stdout and stderr are separate streams; their relative order is
+   unspecified.
+2. **Descriptors.** `os.write`, `net.write`, `sse.emit`, `sse.emitdata`,
+   `ws.send`, `ws.sendbytes`, `ws.close`, `ws.broadcast` (per connection) and
+   `tls.write`. One call writes every byte in a loop of write(2) / send(2)
+   calls under a lock on the descriptor (`tls.write`: on the connection,
+   with one `SSL_write`), so its bytes are contiguous against every other
+   such call on the same descriptor in the program. On descriptor 1 or 2 the
+   call also holds the stdio lock and flushes the stream first, so it lands
+   between two whole item-1 calls. The lock is per descriptor number: two
+   descriptors that share one pipe or socket (a `dup`, or a second
+   `os.open` of a FIFO) are not ordered against each other.
+3. **Files named by path.** `file.write`, `file.append`, `file.appendline`,
+   `file.writelines`, `file.writebytes` and the destination of `file.copy`.
+   On a regular file the call holds an exclusive `flock` on it for its whole
+   write, and a call that replaces the contents truncates under that lock,
+   not at open. So `file.append` adds one contiguous run of bytes at the end
+   of the file, and after concurrent `file.write` calls to one path the file
+   holds one call's whole content, never a mix. Because `flock` is a lock on
+   the file, this holds across toke processes too. It is advisory: a
+   program that writes the file without `flock` is not held back, and on a
+   filesystem without `flock` (some network mounts) the write goes ahead
+   unlocked. Readers take no lock: a `file.read` during a `file.write` can
+   see the file empty or part written. For an atomic replace, write a
+   temporary file and `file.move` it into place.
+4. **Server responses.** `http` and `router` responses, and their streamed
+   bodies, are written by the thread that serves the connection. A program
+   cannot reach one connection from two tasks, so none of its bytes can be
+   interleaved by another task.
+
+**Other processes.** Only items 1 to 3 order the writers of *this*
+program, plus item 3's file lock. Bytes from another process on the same
+pipe or socket are ordered only by the kernel: a pipe or FIFO write is atomic
+up to `PIPE_BUF` bytes (512 on Darwin, 4096 on Linux) and a stream socket
+promises nothing; on a regular file opened with `O_APPEND`, each write(2)
+lands whole at the end on a local filesystem. A program whose output is
+shared with another process must keep each line within `PIPE_BUF` to rely
+on the pipe.
 
 #### 7.1.9 Tasks and `{arena}` blocks
 
@@ -834,7 +918,7 @@ A task expression inside an `{arena}` block (Section 7.3) must belong to an
 `sc` block that is also inside that `{arena}` block. Otherwise it is
 `[errors.md E5003]`, with no `fix`: the region would be released at the
 `{arena}` exit while the task could still read values captured from it
-(ADR-0017 D5.4, ADR-0016 D4 E5). *Checker: 127.570.*
+(ADR-0017 D5.4, ADR-0016 D4 E5). *Checker: 127.570 (landed).*
 
 #### 7.1.10 The withdrawn surface
 
@@ -942,9 +1026,31 @@ The `mt` keyword introduces a match expression. It is a reserved keyword (Sectio
 **Bool scrutinee:** Both `true` and `false` arms must be present.
 Missing either arm: `[errors.md E4010]`.
 
-STUB: Exhaustiveness checking for struct types, error union types, and
-integer ranges is not yet implemented. A future profile will formalize
-pattern coverage for all scrutinee types.
+**Sum scrutinee (127.581):** a match whose scrutinee is a value of a sum type
+must have an arm for every variant. Missing any: `[errors.md E4010]`, naming
+the missing variants, with no `fix`. The rule is the same for every sum whose
+variants the checker establishes -- declared in this module, in another user
+module, or in a std interface -- and it covers the error sum of a fallible
+call: in `mt f(..){$ok:v ..;$err:e mt e {..}}` the inner match must list every
+variant of `f`'s error sum, as must the flat form `mt f(..){$ok:v ..;$v1:m ..;..}`
+(127.231). The grammar has no wildcard arm. An `$err:e` arm that does not
+match on `e` covers the whole error side, and is how a program handles "any
+failure" without listing variants.
+
+A std sum is a type like any other (127.585): `e:$fileerr`, a `let` or `mut.`
+copy of such a value, a record field or array element of the type, and a user
+function returning it are all values of that sum, and so is the `$err` binding
+of a call whose error type is a sum. The rule above holds wherever the value
+flows, and the binding and its variant payloads carry their types (an `$err:e e`
+arm beside a `str` arm is `[errors.md E4011]`).
+
+A sum value the checker could not follow that reaches a match with a variant
+no arm names stops with `RT012` (runtime-abi.md
+§9); no arm is taken in its place. A well-typed program whose matches are
+judged by the rule above never reaches it.
+
+STUB: Exhaustiveness checking for record types, `$ok`/`$err` result matches
+beyond 127.249's both-sides rule, and integer ranges is not yet implemented.
 
 ---
 
@@ -1000,7 +1106,9 @@ passing it to a stdlib call, testing it as a condition or with `!`, comparing
 it (`m.get(a)==m.get(b)`), casting it with `as`, and assigning it to an
 untyped `mut` binding that is not consumed as a union are E4031 as well
 (story 127.323, 5.1). Not judged yet: a lookup used as the base of a field
-read or a subscript (`mm.get(k).get(i)`), as listed in 5.1. Its repairs
+read or a subscript (`mm.get(k).get(i)`) or as a method receiver
+(`m.get(k).upper()`), as listed in 5.1 (story 127.610; every other `T!E`
+base is E4031 since 127.602, and every other `T!E` receiver since 127.611). Its repairs
 carry the value type `$v` when it is a `str`, `bool`, `f64`, a map, or an
 array of those: `m.getor(k;d)` (story 127.320) and the `$ok` binding of
 `mt m.get(k){…}` (story 127.322), so `mm.getor(k;d).get(i)` and
@@ -1061,17 +1169,18 @@ The following error codes are referenced by this specification:
 | E4052 | 7.1.10     | Retired (D4=B): spawned function has parameters; never reused |
 | E4080 | 8.1        | Match on a record value names variants      |
 | E4081 | 7.1.10     | task.spawn / spawn operand not a `():T` value; retired with `std.task` (127.572), number and meaning kept |
-| E4082 | 7.1.3      | Task expression `sc E` not inside an `sc` block of its own function body (planned: 127.570) |
-| E4083 | 1.3, 7.1.6 | Task handle escapes the `sc` block that started it (planned: 127.570) |
-| E4084 | 7.1.7      | Fallible task's result not read on every path through its block (planned: 127.570) |
-| E4085 | 7.1.3      | Operand of an `sc` task is not a call (planned: 127.570) |
+| E4082 | 7.1.3      | Task expression `sc E` not inside an `sc` block of its own function body (127.570) |
+| E4083 | 1.3, 7.1.6 | Task handle escapes the `sc` block that started it (127.570) |
+| E4084 | 7.1.7      | Fallible task's result not read on every path through its block (127.570) |
+| E4085 | 7.1.3      | Operand of an `sc` task is not a call (127.570) |
 | E5001 | 7.3        | Value escapes arena scope                   |
-| E5003 | 7.1.9      | Task inside an `{arena}` block belongs to an `sc` block outside it (planned: 127.570) |
+| E5003 | 7.1.9      | Task inside an `{arena}` block belongs to an `sc` block outside it (127.570) |
+| E9036 | 7.1        | Construct specified but not yet implemented by this compiler: the `sc` task expression and handle type at build, until 127.571 lowers them |
 
 Codes marked *planned* are specified here before the compiler defines them.
 Their `docs/reference/errors.md` and `docs/spec/errors.md` entries land with
-the story that defines them in `src/` (127.570 for E4082-E4085 and E5003,
-127.572 for E2038), because `make check-error-codes` rejects a documented code
+the story that defines them in `src/` (127.570 defined E4082-E4085 and E5003;
+127.572 will define E2038), because `make check-error-codes` rejects a documented code
 that `src/` does not define. RT011 (a task descriptor could not be allocated,
 Section 7.1.5) is a run-time trap and lands with 127.571.
 

@@ -1,0 +1,23 @@
+id: D797
+series: D
+description: "E4031 and E4026: a task handle used as a value (an operand, an interpolation, an 'as' cast, an 'if' condition) is E4031, and a handle read with arguments, h(x), is E4026; no fix (127.570, semantics.md 7.1.4)"
+input: |
+  m=test;
+  f=w(x:i64):i64{<x};
+  f=main():i64{
+    let n=mut.0;
+    sc{
+      let h=sc w(1);
+      let a=h+1;
+      let s="\(h)";
+      let c=h as i64;
+      if(h){ n=1; };
+      let d=h(2);
+      n=n+h();
+    };
+    <n
+  };
+expected_exit_code: 1
+expected_error_codes: ["E4031", "E4026"]
+expected_absent_codes: ["E3020", "E9036"]
+expected_fix_absent: true

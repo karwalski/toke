@@ -179,7 +179,7 @@ int main(void) {
      * not exit at all (blocked on the full pipe), so any limit shows it: the
      * limit is now the hang guard, and the watchdog sits past it. */
     watch("timeout() on a child printing 300 KB", 2 * TK_GUARD_SECS);
-    I32ProcessResult t = process_timeout(h, (uint64_t)TK_GUARD_SECS * 1000);
+    WaitResult t = process_timeout(h, (uint64_t)TK_GUARD_SECS * 1000);   /* 127.596 */
     alarm(0);
     CHECK(!t.is_err && t.ok == 3, "REL-03: timeout(hang guard): the child exits on its own (code 3, not killed)");
     o = process_stdout(h);

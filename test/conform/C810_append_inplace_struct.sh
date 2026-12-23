@@ -46,8 +46,10 @@ ok()  { echo "PASS: $1"; PASS=$((PASS + 1)); }
 bad() { echo "FAIL: $1"; FAIL=$((FAIL + 1)); }
 
 # count <ll> <fn-symbol>  ->  "<inplace> <copying>" appends in that function
+# (127.236: a struct/sum-returning function's body is @<fn>.rs, and @<fn> is
+# its null-slot wrapper, so both define lines are matched)
 count() {
-    awk -v fn="@$2(" 'index($0, "define ") == 1 && index($0, fn) {f=1}
+    awk -v fn="@$2(" -v fr="@$2.rs(" 'index($0, "define ") == 1 && (index($0, fn) || index($0, fr)) {f=1}
         f && /call i64 @tk_array_append_inplace_w/ {i++}
         f && /call i64 @tk_array_append_w/ {c++}
         f && /^}/ {f=0}

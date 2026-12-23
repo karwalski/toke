@@ -1,0 +1,19 @@
+id: D795
+series: D
+description: "E4085: the operand of an sc task must be a call: sc &f, sc g (a function value not called) and sc 3 are each E4085, no fix (127.570, ADR-0017 D1)"
+input: |
+  m=test;
+  f=w():i64{<1};
+  f=main():i64{
+    sc{
+      let a=sc &w;
+      let g=fn():i64{<2};
+      let b=sc g;
+      let c=sc 3;
+    };
+    <0
+  };
+expected_exit_code: 1
+expected_error_codes: ["E4085"]
+expected_absent_codes: ["E4082", "E9036"]
+expected_fix_absent: true

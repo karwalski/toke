@@ -374,14 +374,33 @@ static void mark_reaped(ProcessHandle *h)
     }
 }
 
+/* 127.596: the exit status and the terminating signal are stored apart;
+ * see ProcessHandle. */
 static void record_status(ProcessHandle *h, int status)
 {
     mark_reaped(h);
     if (WIFEXITED(status)) {
-        h->exit_code = (int32_t)WEXITSTATUS(status);
+        h->exit_code   = (int32_t)WEXITSTATUS(status);
+        h->term_signal = 0;
     } else if (WIFSIGNALED(status)) {
-        h->exit_code = (int32_t)(-WTERMSIG(status));
+        h->exit_code   = 0;
+        h->term_signal = (int32_t)WTERMSIG(status);
     }
+}
+
+/* 127.596: the answer for a reaped child -- its exit status, or the
+ * signal that ended it as the SIGNALED error. */
+static WaitResult reaped_result(const ProcessHandle *h)
+{
+    WaitResult r = {0, 0, PROCESS_ERR_NONE, NULL, 0};
+    if (h->term_signal) {
+        r.is_err   = 1;
+        r.err_kind = PROCESS_ERR_SIGNALED;
+        r.sig      = h->term_signal;
+        return r;
+    }
+    r.ok = h->exit_code;
+    return r;
 }
 
 /* wait_draining -- reap the child, draining its output meanwhile so a child
@@ -426,17 +445,14 @@ static int wait_draining(ProcessHandle *h, int64_t timeout_ms, const char **err_
 
 WaitResult process_wait(ProcessHandle *h)
 {
-    WaitResult r = {0, 0, PROCESS_ERR_NONE, NULL};
+    WaitResult r = {0, 0, PROCESS_ERR_NONE, NULL, 0};
     if (!h) {
         r.is_err   = 1;
         r.err_kind = PROCESS_ERR_IO;
         r.err_msg  = "null handle";
         return r;
     }
-    if (h->exited) {
-        r.ok = h->exit_code;
-        return r;
-    }
+    if (h->exited) return reaped_result(h);
 
     const char *em = NULL;
     if (wait_draining(h, -1, &em) < 0) {
@@ -445,8 +461,7 @@ WaitResult process_wait(ProcessHandle *h)
         r.err_msg  = em;
         return r;
     }
-    r.ok = h->exit_code;
-    return r;
+    return reaped_result(h);
 }
 
 /* take_stream -- pump until `fd` reaches EOF (draining the other stream
@@ -563,13 +578,8 @@ StrProcessResult process_stderr(ProcessHandle *h)
     return take_stream(h, 1);
 }
 
-I32ProcessResult process_exit_code(ProcessHandle *h)
-{
-    I32ProcessResult r = {0, 0, PROCESS_ERR_NONE, NULL};
-    WaitResult w = process_wait(h);
-    r.ok = w.ok; r.is_err = w.is_err; r.err_kind = w.err_kind; r.err_msg = w.err_msg;
-    return r;
-}
+/* process_exit_code: withdrawn (127.596) -- process_wait under a second
+ * name; toke's process.exitcode went with it. */
 
 int process_is_running(ProcessHandle *h)
 {
@@ -596,9 +606,9 @@ int process_is_running(ProcessHandle *h)
  * reached it.  A working-directory option belongs in spawn's own arguments,
  * gated like spawn; git history holds the code. */
 
-I32ProcessResult process_timeout(ProcessHandle *h, uint64_t timeout_ms)
+WaitResult process_timeout(ProcessHandle *h, uint64_t timeout_ms)
 {
-    I32ProcessResult r = {0, 0, PROCESS_ERR_NONE, NULL};
+    WaitResult r = {0, 0, PROCESS_ERR_NONE, NULL, 0};
     if (!h) {
         r.is_err   = 1;
         r.err_kind = PROCESS_ERR_IO;
@@ -606,16 +616,13 @@ I32ProcessResult process_timeout(ProcessHandle *h, uint64_t timeout_ms)
         return r;
     }
 
-    /* If already exited, return cached code immediately */
-    if (h->exited) {
-        r.ok = h->exit_code;
-        return r;
-    }
+    /* If already exited, return the cached answer immediately */
+    if (h->exited) return reaped_result(h);
 
     /* 121.29 (REL-03): wait, draining output, until the deadline. */
     const char *em = NULL;
     int wr = wait_draining(h, (int64_t)(timeout_ms > INT64_MAX ? INT64_MAX : timeout_ms), &em);
-    if (wr == 1) { r.ok = h->exit_code; return r; }
+    if (wr == 1) return reaped_result(h);
     if (wr < 0) {
         r.is_err   = 1;
         r.err_kind = PROCESS_ERR_IO;
@@ -631,14 +638,13 @@ I32ProcessResult process_timeout(ProcessHandle *h, uint64_t timeout_ms)
         waited = waitpid(h->pid, &status, 0);
     } while (waited == -1 && errno == EINTR);
 
-    mark_reaped(h);   /* 138.48 */
-    if (waited == h->pid) {
-        if (WIFEXITED(status)) {
-            h->exit_code = (int32_t)WEXITSTATUS(status);
-        } else if (WIFSIGNALED(status)) {
-            h->exit_code = (int32_t)(-WTERMSIG(status));
-        }
+    if (waited != h->pid) {
+        mark_reaped(h);   /* 138.48 */
+        r.is_err   = 1;
+        r.err_kind = PROCESS_ERR_IO;
+        r.err_msg  = "waitpid() failed";
+        return r;
     }
-    r.ok = h->exit_code;
-    return r;
+    record_status(h, status);   /* 127.596: one place stores how it ended */
+    return reaped_result(h);
 }

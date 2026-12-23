@@ -82,7 +82,7 @@ EOF
 # ── the field is judged as the type it now has ──────────────────────────
 printf 'm=n1;i=io:std.io;i=ml:std.ml;\nf=main():i64{let km=$kmeansmodel{centroids:@($centroid{id:1;center:@(1.5)});k:1};let x:str=km.centroids.get(0).center;<0};\n' > n1.tk
 out="$("${TKC}" --check n1.tk 2>&1)"; rc=$?
-if [ "${rc}" -eq 1 ] && printf '%s' "${out}" | grep -q '"error_code":"E4031".*"expected":"str","got":"@(f64)"'; then
+if [ "${rc}" -eq 1 ] && grep -q '"error_code":"E4031".*"expected":"str","got":"@(f64)"' <<<"${out}"; then
     pass "let x:str= a centroid's center is E4031 (expected str, got @(f64))"
 else fail "n1: want exit 1 and E4031 str vs @(f64), got exit ${rc}: ${out}"; fi
 

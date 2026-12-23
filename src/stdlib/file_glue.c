@@ -35,8 +35,9 @@
  * "is a directory", "is a symlink" and "over the cap" were reachable only
  * through the accessor.  Keep the enum and the .tki in step.
  *
- * THE MESSAGE OUTLIVES THE NEXT CALL.  file.c formats its messages into one
- * static buffer that the next failure overwrites, but a `let`-bound error
+ * THE MESSAGE OUTLIVES THE NEXT CALL.  file.c formats its messages into a
+ * small per-thread ring that later failures overwrite (127.594: it was one
+ * process-wide buffer, which concurrent tasks raced on), but a `let`-bound error
  * keeps a copy of its BOX (127.103), and the box holds a pointer — so every
  * raise copies its message through tk_err_msg() (tk_runtime.c), whose
  * per-thread ring keeps it exact across the next seven raises, with no
@@ -65,7 +66,6 @@ static int64_t file_raise_op(const char *op, FileErr e, int64_t path) {
 }
 
 static int64_t file_badarg(const char *msg) {
-    file_setlasterr(FILE_ERR_BAD_ARG, msg);
     return file_raise(FILE_ERR_BAD_ARG, msg);
 }
 
@@ -501,9 +501,8 @@ int64_t tk_file_readbytes_w(int64_t path) {
     if (!h) {
         /* tk_arr_alloc failed: 8 bytes per byte, so this is reachable for a
          * file that passed the cap.  Do not return an empty array for it. */
-        file_setlasterr(FILE_ERR_NO_MEM,
-                        "file.readbytes: byte array allocation failed");
-        return file_raise(FILE_ERR_NO_MEM, file_lasterr());
+        return file_raise(FILE_ERR_NO_MEM,
+                          "file.readbytes: byte array allocation failed");
     }
     return file_ok(h);
 }
@@ -521,8 +520,7 @@ int64_t tk_file_writebytes_w(int64_t path, int64_t data) {
     uint8_t *buf = NULL;
     uint64_t n = tk_bytes_unpack(data, &buf);
     if (!buf) {
-        file_setlasterr(FILE_ERR_NO_MEM, "file.writebytes: staging buffer allocation failed");
-        return file_raise(FILE_ERR_NO_MEM, file_lasterr());
+        return file_raise(FILE_ERR_NO_MEM, "file.writebytes: staging buffer allocation failed");
     }
     BoolFileResult r = file_writebytes((const char *)(intptr_t)path, buf, n);
     free(buf);
@@ -552,9 +550,8 @@ int64_t tk_file_readrange_w(int64_t path, int64_t offset, int64_t len) {
     if (!h) {
         /* tk_arr_alloc failed: 8 bytes per byte, so this is reachable for a
          * window that passed the cap.  Do not return an empty array for it. */
-        file_setlasterr(FILE_ERR_NO_MEM,
-                        "file.readrange: byte array allocation failed");
-        return file_raise(FILE_ERR_NO_MEM, file_lasterr());
+        return file_raise(FILE_ERR_NO_MEM,
+                          "file.readrange: byte array allocation failed");
     }
     return file_ok(h);
 }

@@ -89,16 +89,16 @@ Every `tk_*` function defined in `src/stdlib/*.c` that no `.tki` export resolves
 
 | Class | Meaning | Symbols |
 |---|---|---|
-| `emitted` | the compiler emits a call to it by name: a lowering target | 74 |
+| `emitted` | the compiler emits a call to it by name: a lowering target | 75 |
 | `c-internal` | called only from other C in `src/stdlib/` | 173 |
 | `alias` | reachable from toke only under a spelling generation will not publish -- a legacy alias of a published name | 9 |
 | `c-api` | a documented C entry point: no toke spelling and no caller in `src/`, but a header, doc page or test names it as API (`scripts/stdlib_c_api.txt` cites which) | 29 |
 | `dead` | nothing in `src/` calls it, no toke spelling reaches it and it is not a documented C API (a unit test under `test/` may call it); each is acknowledged in `scripts/stdlib_c_api.txt` with the reason | 1 |
-| | **total** | **286** |
+| | **total** | **287** |
 
 A `c-api` symbol is kept for C callers -- an embedder, a C unit test, the conformance harness -- and is listed with the file that documents it. A `dead` symbol is finished or half-finished code with no way in: wiring it up is an interface decision, and deleting it is a glue decision. Neither is made by this page.
 
-### `emitted` (74)
+### `emitted` (75)
 
 | Symbol | Defined in | Detail |
 |---|---|---|
@@ -153,6 +153,7 @@ A `c-api` symbol is kept for C callers -- an embedder, a C unit test, the confor
 | `tk_map_put` | `collections_glue.c` | - |
 | `tk_map_set_inplace_w` | `collections_glue.c` | - |
 | `tk_map_set_w` | `collections_glue.c` | - |
+| `tk_match_trap` | `tk_runtime.c` | - |
 | `tk_nil_trap` | `tk_runtime.c` | - |
 | `tk_os_o_append` | `os.c` | - |
 | `tk_os_o_creat` | `os.c` | - |
@@ -205,7 +206,7 @@ A `c-api` symbol is kept for C callers -- an embedder, a C unit test, the confor
 | `tk_clos_base` | `tk_runtime.c` | tk_runtime.c |
 | `tk_delegate_class` | `webview.c` | webview.c |
 | `tk_delete_handler_dispatch` | `tk_web_glue.c` | tk_web_glue.c |
-| `tk_err_msg` | `tk_runtime.c` | args_glue.c, csv_glue.c, file_glue.c, md_glue.c, net_glue.c, ocr_glue.c, os_glue.c, pdf_glue.c, str_glue.c, toml_glue.c, toon_glue.c |
+| `tk_err_msg` | `tk_runtime.c` | analytics_glue.c, args_glue.c, csv_glue.c, dashboard_glue.c, db_glue.c, file_glue.c, i18n_glue.c, llm_glue.c, llm_tool_glue.c, md_glue.c, net_glue.c, ocr_glue.c, os_glue.c, pdf_glue.c, router_glue.c, sse_glue.c, str_glue.c, toml_glue.c, toon_glue.c, vecstore_glue.c, ws_glue.c, yaml_glue.c |
 | `tk_err_release` | `tk_runtime.c` | tk_runtime.c |
 | `tk_error_log_close` | `log.c` | log.c |
 | `tk_error_log_close_global` | `log.c` | log_glue.c |

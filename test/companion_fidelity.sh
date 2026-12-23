@@ -205,7 +205,7 @@ fi
 # Verify hash matches current source via tkc --verify-companion
 VERIFY_OUT=$("$TKC" --verify-companion "$COMPANION_PATH" 2>&1)
 VERIFY_RC=$?
-if [[ $VERIFY_RC -eq 0 ]] && echo "$VERIFY_OUT" | grep -q "^MATCH:"; then
+if [[ $VERIFY_RC -eq 0 ]] && grep -q "^MATCH:" <<<"$VERIFY_OUT"; then
     log_ok "Hash verification: $VERIFY_OUT"
     PASS=$((PASS+1))
 else

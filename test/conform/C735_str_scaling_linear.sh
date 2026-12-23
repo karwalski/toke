@@ -80,7 +80,7 @@ f=main():i64{
 EOF
 cp "${REPO_ROOT}/test/perf/strlen/scaling.sh" "${WORK}/perf/strlen/"
 ctl="$(PROGS=len_loop TOKE="${TKC}" sh "${WORK}/perf/strlen/scaling.sh" 2>&1)"
-if echo "${ctl}" | grep -q '^FAIL len_loop: .*(quadratic)'; then
+if grep -q '^FAIL len_loop: .*(quadratic)' <<<"${ctl}"; then
     echo "  PASS: control: the charat loop over an unconverted producer is still quadratic — $(echo "${ctl}" | sed -n 's/^FAIL len_loop: //p')"
     PASS=$((PASS + 1))
 else

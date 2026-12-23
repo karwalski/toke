@@ -60,6 +60,8 @@ f=main():i64{
 EOF
 expect "2-field-keys-call" "$(runs "${WORK}/p2.tk")" "2 "
 
+# 127.680: m2.get is unwrapped; since 127.650 a .set result is typed, so its
+# .get is a map lookup V!$err (CHANGELOG breaking row 29).
 cat > "${WORK}/p3.tk" <<'EOF'
 m=t;i=io:std.io;
 t=$bag{idx:@(str:i64)};
@@ -67,7 +69,7 @@ f=main():i64{
   let b=$bag{idx:@("a":1)};
   let m=b.idx;
   let m2=m.set("j";3);
-  io.println("\(m2.len) \(m2.contains("j")) \(m2.get("j")) \(b.idx.len)");
+  io.println("\(m2.len) \(m2.contains("j")) \(mt m2.get("j"){$ok:v v;$err:e 0}) \(b.idx.len)");
   <0
 };
 EOF

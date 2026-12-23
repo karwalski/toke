@@ -40,7 +40,7 @@ A sum type representing database operation failures.
 
 ### db.open(path: $str): u64!$dberr
 
-Opens (creating if needed) the SQLite database at `path` — `":memory:"` for a private in-memory one — and returns its handle. Needs the `fs.read` and `fs.write` capabilities. Returns `$dberr.$connection`'s arm if the database cannot be opened.
+Opens (creating if needed) the SQLite database at `path` — `":memory:"` for a private in-memory one — and returns its handle. Needs the `fs.read` and `fs.write` capabilities. Returns `$dberr.$connection`'s arm if the database cannot be opened. The message names the reason, sqlite's own when sqlite refused the file: `db.open: unable to open database file: <path>` (127.588; until then the `$err` arm bound nothing).
 
 ```toke
 m=app;
@@ -200,6 +200,13 @@ f=isactive():bool{
   < active
 };
 ```
+
+### Printing rows from concurrent tasks
+
+`db.print(rows)` writes each row to stdout as one line of tab-separated
+`name=value` pairs. The whole call holds stdout's stdio lock, so the rows
+of one `db.print` are contiguous and never interleaved with another task's
+output (127.576; `docs/spec/semantics.md` 7.1.8).
 
 ## Usage Example
 

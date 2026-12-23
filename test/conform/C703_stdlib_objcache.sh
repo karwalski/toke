@@ -28,7 +28,9 @@
 #  10  TKC_STDLIB_OBJCACHE=off prints the sources, exactly the plain set
 #  11  misuse fails loudly: --objects without `--`, flags without --objects
 #  12  every stdlib_link_set.sh call in test/conform uses --objects, outside
-#      the commented allowlist (calls whose flags change every run)
+#      the commented allowlist (calls whose flags change every run); a
+#      --flags call prints link flags and compiles nothing, and --objects
+#      and --flags do not mix, so it is not a sources call (127.675)
 #
 # Negative control: on main ce75d43c the --objects mode does not exist, so
 # cases 1-11 fail; case 12 lists the 47 converted harnesses.
@@ -98,7 +100,7 @@ expect "4 editing args.c rebuilds args.c only; only its path changes" \
 # 5: edit a header -> exactly its includers
 H="${T}/encoding.h"
 while IFS= read -r f; do
-    "${CC}" "${CF[@]}" -M "${f}" 2>/dev/null | tr ' \\' '\n\n' | grep -qxF "${H}" && echo "${f}"
+    "${CC}" "${CF[@]}" -M "${f}" 2>/dev/null | tr ' \\' '\n\n' | grep -xF "${H}" >/dev/null && echo "${f}"
 done < "${WORK}/srcs" | sort > "${WORK}/want5"
 printf '\n/* c703: a header edit */\n#define C703_HEADER_EDIT 1\n' >> "${H}"
 objs "${WORK}/o5" "${WORK}/l5"
@@ -164,8 +166,8 @@ C703_stdlib_objcache.sh	this file
 C704_diag_utf8_cut_db_time_summary.sh	reads the db set's source order; links nothing
 T004_stdlib_link_set.sh	pins the sources mode itself
 ALLOW
-python3 - "${REPO_ROOT}/test/conform" "${WORK}/allow" > "${WORK}/srcmode" <<'PY'
-import glob, os, sys
+cat > "${WORK}/scan.py" <<'PY'
+import glob, os, re, sys
 d, allow = sys.argv[1], {l.split('\t')[0] for l in open(sys.argv[2]) if l.strip()}
 for f in sorted(glob.glob(os.path.join(d, '*.sh'))):
     lines = open(f, errors='replace').read().split('\n')
@@ -175,10 +177,26 @@ for f in sorted(glob.glob(os.path.join(d, '*.sh'))):
         while buf.endswith('\\') and i + 1 < len(lines):
             i += 1; buf = buf[:-1] + ' ' + lines[i].strip()
         if 'stdlib_link_set.sh' in buf and not buf.lstrip().startswith('#') \
-                and '--objects' not in buf and os.path.basename(f) not in allow:
+                and '--objects' not in buf and not re.search(r'(^|\s)--flags(\s|$)', buf) \
+                and os.path.basename(f) not in allow:
             print('%s:%d' % (os.path.basename(f), start + 1))
         i += 1
 PY
+python3 "${WORK}/scan.py" "${REPO_ROOT}/test/conform" "${WORK}/allow" > "${WORK}/srcmode"
+# 12a: the scan still flags a sources call, joined over a continuation, and
+# passes only the --objects and --flags forms (127.675).
+mkdir -p "${WORK}/scan12"
+cat > "${WORK}/scan12/X1_probe.sh" <<'SH'
+A="$(scripts/stdlib_link_set.sh --tkc t \
+        file 2>/dev/null)"
+B="$(scripts/stdlib_link_set.sh --tkc t --cc cc \
+        --objects file -- -O1 2>/dev/null)"
+C="$(scripts/stdlib_link_set.sh --tkc t --flags file 2>/dev/null)"
+D="$(scripts/stdlib_link_set.sh --tkc t --flagsx file 2>/dev/null)"
+SH
+python3 "${WORK}/scan.py" "${WORK}/scan12" "${WORK}/allow" > "${WORK}/scan12.out"
+expect "12a the scan flags sources calls, not --objects or --flags ones" \
+    "$(tr '\n' ' ' < "${WORK}/scan12.out")" "X1_probe.sh:1 X1_probe.sh:6 "
 expect "12 every stdlib_link_set.sh call in test/conform links --objects (outside the allowlist)" \
     "$(cat "${WORK}/srcmode")" ""
 

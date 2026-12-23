@@ -296,6 +296,8 @@ struct TkCsvReader {
     char      **ragged_msgs;   /* "report" policy: one line per ragged row  */
     uint64_t    ragged_len;
     uint64_t    ragged_cap;
+    uint64_t    in_len;        /* 127.578: bytes csv_reader_open was given  */
+    uint64_t    padded;        /* 127.578: empty fields "pad" has added     */
     TkCsvDialect dialect;      /* what this reader is actually using        */
 };
 
@@ -323,6 +325,8 @@ TkCsvReader *csv_reader_new(const char *data, uint64_t len)
     r->ragged_msgs  = NULL;
     r->ragged_len   = 0;
     r->ragged_cap   = 0;
+    r->in_len       = len;
+    r->padded       = 0;
     r->dialect.delim      = ',';
     r->dialect.quote      = '"';
     r->dialect.has_header = 0;
@@ -567,14 +571,28 @@ StrArray *csv_parse(const char *data, uint64_t len, uint64_t *nrows_out)
 
 
 /* ── last-error state ───────────────────────────────────────────────────
- * The compiled T!E ABI carries no payload (127.97), so the $err arm binds
- * nothing and these three values ARE the error.  Process-wide, like
- * zip_lasterr and file_lasterr: std.csv has no thread story yet, and a
- * per-reader slot would not cover csv_sniff, which has no reader. */
+ * What the last refusal on THIS THREAD was: csv_glue.c reads it in the same
+ * C frame as the call that set it and copies it into the csverr record the
+ * $err arm binds (127.102a), so the error travels in the result and nothing
+ * else reads it.
+ *
+ * THREAD-LOCAL (127.598).  It was one process-wide slot, like file.c's until
+ * 127.594: with ADR-0017's tasks on pool threads, two tasks calling std.csv
+ * at once raced on it (TSan: write-write in csv_err_clear / csv_fail), and
+ * one task's $err arm could bind another task's message, line and kind.  A
+ * C call never yields, so the thread that set the state is the thread that
+ * reads it.  Per thread rather than per reader because csv_sniff and
+ * csv_reader_open have no reader to keep it in -- the same errno-style
+ * contract keychain.c keeps (KC_TLS). */
+#if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L
+#  define CSV_TLS _Thread_local
+#else
+#  define CSV_TLS __thread
+#endif
 
-static char     g_csv_err[512] = "";
-static const char *g_csv_kind  = "ok";
-static uint64_t g_csv_errline  = 0;
+static CSV_TLS char        g_csv_err[512];
+static CSV_TLS const char *g_csv_kind = "ok";
+static CSV_TLS uint64_t    g_csv_errline;
 
 static void csv_err_clear(void)
 {
@@ -949,6 +967,41 @@ int csv_sniff(const char *data, uint64_t len, TkCsvDialect *out)
 
 enum { RAGGED_ERROR = 0, RAGGED_PAD, RAGGED_REPORT };
 
+/*
+ * 127.578: the bound on what opts.ragged "pad" may add.  Padding lengthens
+ * every short row to the first row's width, so the fields it makes grow with
+ * width x rows while the input grows with width + rows: a 65,536-byte input
+ * (a 10,000-column header, then 22,768 rows "x") made 227,690,000 fields,
+ * 5 s of CPU and 950 MB RSS.  Over a reader's life "pad" may add at most
+ * CSV_PAD_FLOOR + CSV_PAD_RATIO x the input length empty fields, and never
+ * more than CSV_PAD_CEIL; the row that would pass the bound is refused with
+ * kind "toolarge" and the reader ends (like every other refusal), so the
+ * rows are never silently cut short or handed out half-padded.
+ *
+ * Why these numbers: every CSV measured in the workspace pads at most
+ * 0.0075 fields per input byte (most pad none); a padded field costs toke
+ * one 8-byte array slot, so 8 per byte is the 64 bytes per input byte of
+ * toon.tojson's bound (127.546), and the 32 Mi ceiling its 256 MiB.  A
+ * short row "k\n" of a 17-column table pads 8 per byte, so even a table of
+ * one-character keys and nothing else reads whole; and the floor means no
+ * reader that pads fewer than 1 Mi fields is ever refused.
+ */
+#define CSV_PAD_RATIO 8u
+#define CSV_PAD_FLOOR ((uint64_t)1 << 20)   /* 1 Mi fields */
+#define CSV_PAD_CEIL  ((uint64_t)1 << 25)   /* 32 Mi fields */
+
+static const char CSV_PAD_TOOLARGE[] =
+    "opts.ragged \"pad\" would add more empty fields than its bound "
+    "(1 Mi + 8 per input byte, at most 32 Mi)";
+
+/* The most empty fields "pad" may add over a reader of `inlen` bytes. */
+static uint64_t csv_pad_bound(uint64_t inlen)
+{
+    if (inlen > (CSV_PAD_CEIL - CSV_PAD_FLOOR) / CSV_PAD_RATIO)
+        return CSV_PAD_CEIL;
+    return CSV_PAD_FLOOR + inlen * CSV_PAD_RATIO;
+}
+
 void csv_opts_defaults(TkCsvOpts *opts)
 {
     if (!opts) return;
@@ -1106,6 +1159,7 @@ TkCsvReader *csv_reader_open(const char *data, uint64_t len,
     r->quote_char    = d.quote;
     r->lazyquotes    = 0;
     r->ragged_policy = ragged;
+    r->in_len        = len;   /* 127.578: the caller's length, before BOM/transcoding */
     r->dialect       = d;
     r->phys_line     = 1;
     return r;
@@ -1237,6 +1291,16 @@ static StrArray csv_reader_next_strict(TkCsvReader *r)
     }
 
     if (r->ragged_policy == RAGGED_PAD && row.len < r->width) {
+        /* 127.578: the bound, checked before this row's padding is made. */
+        uint64_t need  = r->width - row.len;
+        uint64_t limit = csv_pad_bound(r->in_len);
+        if (r->padded > limit || need > limit - r->padded) {
+            rowbuf_free_fields(&row);
+            r->at_end = 1;
+            csv_fail("toolarge", start, "%s", CSV_PAD_TOOLARGE);
+            return empty;
+        }
+        r->padded += need;
         while (row.len < r->width && !row.oom) {
             char *e = (char *)malloc(1);
             if (e) e[0] = '\0';

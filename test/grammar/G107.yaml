@@ -1,0 +1,13 @@
+id: G107
+series: G
+description: "let spawn=3; sc{let x=spawn+1;} parses and checks: a binding named spawn is read inside an sc block (127.569; E2002 before)"
+input: |
+  m=test;
+  f=main():i64{
+    let spawn=3;
+    sc{let x=spawn+1;};
+    <spawn
+  };
+expected_exit_code: 0
+expected_error_codes: []
+expected_absent_codes: ["E2002", "E2003"]

@@ -323,7 +323,7 @@ hyg() {
         inb && /^}/ { exit }' "${S}/${file}")"
     if [ -z "${body}" ]; then
         fail "HYG-01: ${file}: ${fn} not found"
-    elif printf '%s\n' "${body}" | grep -a -q 'tk_secure_zero('; then
+    elif grep -a -q 'tk_secure_zero(' <<<"${body}"; then
         pass "HYG-01: ${file}: ${fn} wipes its key material"
     else
         fail "HYG-01: ${file}: ${fn} does not call tk_secure_zero"

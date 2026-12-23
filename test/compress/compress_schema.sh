@@ -31,7 +31,7 @@ check_output_contains() {
         FAIL=$((FAIL+1))
         return
     fi
-    if printf '%s' "$out" | grep -qF "$expected"; then
+    if grep -qF "$expected" <<<"$out"; then
         echo "PASS [$desc] output contains '$expected'"
         PASS=$((PASS+1))
     else
@@ -47,7 +47,7 @@ check_output_not_contains() {
     local unexpected="$3"
 
     out=$(printf '%s' "$input" | "$TKC" --compress 2>/dev/null)
-    if printf '%s' "$out" | grep -qF "$unexpected"; then
+    if grep -qF "$unexpected" <<<"$out"; then
         echo "FAIL [$desc] output unexpectedly contains '$unexpected'"
         echo "  OUTPUT: $(printf '%s' "$out" | head -c 300)"
         FAIL=$((FAIL+1))

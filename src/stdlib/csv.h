@@ -144,6 +144,7 @@ typedef struct {
  *            or "binary" (no validation, bytes pass through unchanged)
  *   bom      "strip" (default) | "keep" | "error"
  *   ragged   "error" (default) | "pad" | "report"
+ *            ("pad" is bounded: kind "toolarge" below, 127.578)
  *   has_header  whether row 0 is a header.  NEVER guessed by the reader:
  *            csv_sniff reports a guess, the caller decides.
  */
@@ -194,6 +195,10 @@ const char  *csv_reader_ragged_at(const TkCsvReader *r, uint64_t i);
  * record {msg, line, kind} the $err arm binds (127.102a), which is why the
  * toke accessors csv.lasterr / lasterrkind / lasterrline could retire.
  *
+ * It belongs to the CALLING THREAD (127.598; it was process-wide): these
+ * report the last csv call made on this thread, like errno, and a call on
+ * another thread never changes them.
+ *
  * csv_lasterrkind returns one stable token:
  *   "ok"        nothing has failed
  *   "eof"       csv_reader_next returned empty because the data ran out
@@ -204,6 +209,9 @@ const char  *csv_reader_ragged_at(const TkCsvReader *r, uint64_t i);
  *   "delimiter" no delimiter fits, or two fit equally well
  *   "quote"     an unterminated quoted field, or text after a closing quote
  *   "ragged"    a row's field count disagrees with the header's
+ *   "toolarge"  127.578: opts.ragged "pad" would add more empty fields than
+ *               its bound, 1 Mi + 8 per input byte (at most 32 Mi) over the
+ *               reader's life; the row is refused and the reader ends
  *
  * csv_lasterr returns the full message, which NAMES THE LINE.  Its exact
  * wording is not interface; the kind and the line number are.

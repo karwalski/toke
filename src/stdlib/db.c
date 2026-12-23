@@ -87,6 +87,14 @@ static int db_authorize(void *u, int action, const char *a1, const char *a2,
 
 int64_t db_connect(const char *dsn)
 {
+    char why[1];
+    return db_connect_why(dsn, why, sizeof why);
+}
+
+int64_t db_connect_why(const char *dsn, char *why, size_t whysz)
+{
+    if (why && whysz) why[0] = '\0';
+#define DB_WHY(...) do { if (why && whysz) snprintf(why, whysz, __VA_ARGS__); } while (0)
     /* 138.19: the database file (sqlite3_open may create it); ":memory:"
      * is checked as a path like any other name, so a scoped grant must
      * cover it (docs/spec/capabilities.md §1.2).  A URI filename is refused
@@ -95,22 +103,25 @@ int64_t db_connect(const char *dsn)
         tk_cap_require_whole(TK_CAP_FS_READ | TK_CAP_FS_WRITE, dsn, k_uri_why);
     TK_REQUIRE_PATH(TK_CAP_FS_READ, dsn);
     TK_REQUIRE_PATH(TK_CAP_FS_WRITE, dsn);
-    if (!dsn) return -1;
+    if (!dsn) { DB_WHY("null dsn"); return -1; }
     if (g_nconns == g_capconns) {
         int nc = g_capconns ? g_capconns * 2 : 8;
         DbSlot *n = realloc(g_conns, (size_t)nc * sizeof(DbSlot));
-        if (!n) return -1;
+        if (!n) { DB_WHY("out of memory"); return -1; }
         g_conns = n; g_capconns = nc;
     }
     sqlite3 *db = NULL;
     if (sqlite3_open(dsn, &db) != SQLITE_OK) {
+        DB_WHY("%s: %s", db ? sqlite3_errmsg(db) : "out of memory", dsn);
         sqlite3_close(db); return -1;
     }
     /* Under the whole classes nothing a statement opens needs a check. */
     if (!tk_cap_check(TK_CAP_FS_READ | TK_CAP_FS_WRITE) &&
         sqlite3_set_authorizer(db, db_authorize, NULL) != SQLITE_OK) {
+        DB_WHY("cannot install the capability authorizer: %s", sqlite3_errmsg(db));
         sqlite3_close(db); return -1;
     }
+#undef DB_WHY
     g_conns[g_nconns].id = g_next_id++;
     g_conns[g_nconns].db = db;
     g_nconns++;

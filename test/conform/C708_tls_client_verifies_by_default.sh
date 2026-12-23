@@ -56,7 +56,7 @@ expect() {
 }
 
 if ! command -v openssl >/dev/null 2>&1 || ! command -v python3 >/dev/null 2>&1 ||
-   ! openssl x509 -help 2>&1 | grep -q -- '-not_after'; then
+   ! openssl x509 -help 2>&1 | grep -- '-not_after' >/dev/null; then
     echo "  SKIP: needs python3 and an OpenSSL 3.4+ CLI (x509 -not_after)"
     echo "C708: 0 passed, 0 failed (skipped)"
     exit 0

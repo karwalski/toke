@@ -32,6 +32,9 @@
 #        callee -- is on PAYLOADLESS below: its $err arm binds nil (RT005 on
 #        `mt e {...}`).  Fix the glue to raise a box, or list it, dated;
 #     5. every PAYLOADLESS entry still raises a bare flag (the list shrinks).
+#     6. (127.588) every `void!E` export with a C body raises a box on
+#        failure and never a bare flag, clears the slot on success, and has
+#        no bare `return -1;`: the $err arm binds its payload from the slot.
 #   It is a static lower bound: "assigns on some path", not "on every
 #   path".  It cannot see a glue that raises on one failure path and returns
 #   bare 0 on another; the per-module conform suites carry that.
@@ -46,7 +49,11 @@
 # 4 red naming tk_toon_{arr,bool,f64,i64,str}_w; adding tk_toon_str_w to
 # PAYLOADLESS on the fixed tree -> check 5 red naming it.
 #
-# Story: 127.238, 127.241, 127.246
+# 127.588 control: fddf326b's ws_glue.c, sse_glue.c, router_glue.c and
+# dashboard_glue.c (C375_ROOT=<that tree>) -> check 6 red naming all six
+# void!E wrappers.
+#
+# Story: 127.238, 127.241, 127.246, 127.588
 
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -141,26 +148,10 @@ for w in ['tk_json_getbool_w', 'tk_json_getint_w', 'tk_json_geti64_w',
 FLAG = re.compile(r'tk_current_error\s*=(?!=)\s*(?:\(?\s*[1-9]\d*\s*\)?|[^;]*\?\s*[1-9]\d*\s*:\s*0)\s*;')
 flags = closure({n for n, b in bodies.items() if FLAG.search(b)})
 PAYLOADLESS = [  # 2026-09-30, 127.246 (2): measured on main at cde89021
-    'tk_analytics_anomalies_w',
-    'tk_analytics_corr_w',
-    'tk_analytics_describe_w',
-    'tk_analytics_groupstats_w',
-    'tk_analytics_pivot_w',
-    'tk_analytics_timeseries_w',
-    'tk_i18n_load_w',
-    'tk_llm_chat_w',
-    'tk_llm_chatstream_w',
-    'tk_llm_complete_w',
-    'tk_llm_streamnext_w',
-    'tk_llmtool_chatwithtools_w',
-    'tk_llmtool_parsetoolcalls_w',
-    'tk_llmtool_submitresult_w',
-    'tk_yaml_arr_w',
-    'tk_yaml_bool_w',
-    'tk_yaml_dec_w',
-    'tk_yaml_f64_w',
-    'tk_yaml_i64_w',
-    'tk_yaml_str_w',
+    # (the six tk_yaml_* entries left 2026-12-23: 127.601 fixed them)
+    # (127.588, 2026-12-23: tk_analytics_* left -- they raise $dferr)
+    # (127.588: tk_i18n_load_w left -- it raises $i18nerr)
+    # (127.588: tk_llm_* and tk_llmtool_* left -- they raise $llmerr)
 ]
 for w, (f, ret) in sorted(te.items()):
     if w in bodies and w in fills and w in flags and w not in PAYLOADLESS:
@@ -168,10 +159,35 @@ for w, (f, ret) in sorted(te.items()):
 for w in PAYLOADLESS:
     if w not in te or w not in flags:
         print(f'FAIL 5: {w} no longer raises a payload-less flag: delete its PAYLOADLESS entry'); fail += 1
+# 6. (127.588) a `void!E` export binds its payload from the slot on the $err
+# arm (llvm.c stdlib_err_payload_type), though the arm is chosen on the
+# status word (127.95).  So its glue must raise on every failure, and never
+# a bare flag: it raises (in its body or a callee), raises no bare flag,
+# clears the slot on success, and returns -1 only through a raising call --
+# no bare `return -1;` and no `? -1 :` status computed past the raise.
+vte = {}
+for t in sorted(glob.glob(os.path.join(root, 'stdlib', '*.tki'))):
+    for e in json.load(open(t)).get('exports', []):
+        ret, name = e.get('return', ''), e.get('name', '')
+        if '!' not in ret or '.' not in name or ret.split('!')[0] != 'void': continue
+        mod, meth = name.split('.', 1)
+        w = e['c_name'] if e.get('kind') == 'extern_c' and e.get('c_name') else f'tk_{mod}_{meth}_w'
+        vte[w] = (os.path.basename(t), ret)
+BARE_FAIL = re.compile(r'\breturn\s*\(?\s*-\s*1\s*\)?\s*;|\breturn[^;]*(?:\?\s*-\s*1\s*:|\?\s*0\s*:\s*-\s*1\s*;)')
+for w, (f, ret) in sorted(vte.items()):
+    if w not in bodies: continue
+    why = []
+    if w not in raises: why.append('raises nothing')
+    if w in flags: why.append('raises a bare flag')
+    if w not in clears: why.append('never clears the slot')
+    if BARE_FAIL.search(bodies[w]): why.append('has a bare -1 return')
+    if why:
+        print(f'FAIL 6: {w} ({f}: {ret}) {", ".join(why)}: its $err payload is nil'); fail += 1
 nofn = sorted(w for w in te if w not in bodies)
 derived = sorted(w for w in te if w in fills)
 print(f'C375: {len(te)} T!E exports; {len(derived)} fill the slot (derived slot wrappers); '
       f'{len(listed)} listed bare; {len(nofn)} resolve to another symbol (not checked: {", ".join(nofn)})')
+print(f'C375: {len(vte)} void!E exports; {sum(1 for w in vte if w in bodies)} checked (6)')
 print(f'C375: {"FAIL" if fail else "OK"} ({fail} problem(s))')
 sys.exit(1 if fail else 0)
 PYEOF

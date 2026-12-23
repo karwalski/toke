@@ -269,7 +269,7 @@ f=example():void{
 
 ### json.pretty(j: $jsonval): $str!$jsonerr
 
-> **Not exported.** `std.json`'s interface declares no `json.pretty`, so `tkc --check` rejects a call to it (E4027). The C core has `json_pretty` (`src/stdlib/json.c`), but no toke glue or interface entry reaches it; this section records the intended design.
+> **Not exported.** `std.json`'s interface declares no `json.pretty`, so `tkc --check` rejects a call to it (E4027), and no toke glue or interface entry implements it; this section records the intended design. The C core's `json_pretty` was deleted by 127.580: nothing outside its own tests called it, and it cut its output off at 8 bytes per input byte + 64 and still reported success (`[` x 100 then `]` x 100 came back as 1,663 bytes that stop before the first `]`), a silent wrong answer. Exporting `json.pretty` needs its own story, with an output bound and an error, as `toon.tojson` has.
 
 Returns a new string containing the JSON value re-serialised with 2-space indentation. Useful for logging and debugging; the output is valid JSON that can be round-tripped through `json.dec`.
 
@@ -508,6 +508,15 @@ f=example():void{
   let bytes=json.writerbytes(w);
 };
 ```
+
+### Printing from concurrent tasks
+
+`json.print` (in each typed form), `json.printarr` and `json.printval` write
+one line to stdout per call, and that line is one unit: the printers that
+write a value in pieces (a string, an array) hold stdout's stdio lock for the
+whole line, so another task's output cannot land inside it (127.576; before
+it, an array printed one element per call and two tasks' arrays were mixed).
+See `docs/spec/semantics.md` 7.1.8.
 
 ## Usage Examples
 

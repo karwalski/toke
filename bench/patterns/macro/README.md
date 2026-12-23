@@ -111,6 +111,21 @@ fallback, because toke-corpus no longer has `regen/validate.py`. The wall, RSS a
 token results below (`results/20260919-*.json`) predate the migration and were not
 re-run, so their `src_sha256` fields name the pre-migration files.
 
+127.602 (2026-12-23) made a field read or subscript of a `T!E` value E4031,
+`let ks=json.keys(o); ks.get(i)` included. AIA-100 was the one pair that did
+that (two `json.keys` bindings, read with `.get`): both sides now bind
+`mt json.keys(..){$ok:v v;$err:e @()}`, so a failure still iterates zero
+times (the failed call returned a null array handle, whose `.len()` is 0). Output identity re-proved for that pair:
+`results/verify_20261223-160413.json` (1/1 identical).
+
+127.587 (2026-12-23) made `!` re-raising a std error into a user sum E4076: the
+std error cannot become one of the sum's variants, and was re-raised as a box
+with no variant. SOC-037 was the one pair that did that (`j.dec(..)!$apperr`,
+`j.str(..)!$apperr` twice, on both sides); each is now
+`mt j.str(..){$ok:v v;$err:e <$apperr{$bad:"json"}}`. `main` matches `$apperr`
+without reading its variant, so the output is unchanged:
+`results/verify_20261223-194759.json` (1/1 identical).
+
 ## Results
 
 Run: **2026-09-19T10:56:18**, toke 2.8.0 @ tkc sha256 `fe380d8d660d5eeb…` (toke HEAD `c22edaa000d9`,

@@ -177,9 +177,9 @@ chk "inside an interpolation" "E4034 " interp.tk
 # 3. shape: one record, no fix, names the field
 out="$("${TKC}" --check lit.tk 2>&1)"
 n="$(printf '%s\n' "${out}" | grep -c '"error_code":"E4034"')"
-if [ "${n}" = "1" ] && ! printf '%s' "${out}" | grep -q '"fix"' \
-   && printf '%s' "${out}" | grep -q '"got":"nosuch"' \
-   && printf '%s' "${out}" | grep -q "a str has no field 'nosuch'"; then
+if [ "${n}" = "1" ] && ! grep -q '"fix"' <<<"${out}" \
+   && grep -q '"got":"nosuch"' <<<"${out}" \
+   && grep -q "a str has no field 'nosuch'" <<<"${out}"; then
     pass "one E4034 record, no fix, got=nosuch"
 else
     fail "diagnostic shape: ${out:0:400}"

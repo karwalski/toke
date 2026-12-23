@@ -88,7 +88,7 @@ for want in \
     "names declared under two kinds in one file: 0" \
     "g_stdlib_decls entries disagreeing with the C definition: 0"
 do
-    if printf '%s' "${GATE_OUT}" | grep -q "${want}"; then
+    if grep -q "${want}" <<<"${GATE_OUT}"; then
         ok "${want}"
     else
         bad "${want}"
@@ -124,7 +124,7 @@ if [ "${STRIPPED_RC}" -ne 0 ]; then
 else
     bad "the gate stayed green with std.csv's interface deleted"
 fi
-if printf '%s' "${STRIPPED}" | grep -q "^  std\.csv$"; then
+if grep -q "^  std\.csv$" <<<"${STRIPPED}"; then
     ok "the failure names std.csv"
 else
     bad "the failure did not name std.csv"
@@ -208,7 +208,7 @@ UNMARKED=""
 for c in ${COMBINATORS}; do
     ROW="$(grep -F "\`arr.${c}(" "${CS}" || true)"
     [ -z "${ROW}" ] && continue
-    printf '%s' "${ROW}" | grep -q "WITHDRAWN 136.47" || UNMARKED="${UNMARKED} ${c}"
+    grep -q "WITHDRAWN 136.47" <<<"${ROW}" || UNMARKED="${UNMARKED} ${c}"
 done
 if [ -z "${UNMARKED}" ]; then
     ok "every module-style arr.* row in combinator-status.md is marked WITHDRAWN 136.47"

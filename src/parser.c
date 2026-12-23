@@ -387,6 +387,7 @@ static int kw_alias_use(Parser *p) {
 static Node *parse_expr(Parser *p);
 static Node *parse_stmt_list(Parser *p, Token *ref);
 static Node *parse_type_expr(Parser *p);
+static Node *parse_sc_type(Parser *p);
 static void  parse_one_param(Parser *p, Node *fn);
 static Node *parse_if_expr(Parser *p);   /* A1: `if` in expression position */
 
@@ -434,6 +435,37 @@ static Node *parse_func_type(Parser *p) {
 }
 
 /*
+ * parse_sc_type — 127.569 (ADR-0017 D4.1): the task handle type.
+ *
+ * Grammar:
+ *   ScType = 'sc' '(' ')' ':' ReturnSpec      ReturnSpec = TypeExpr ['!' TypeExpr]
+ *
+ * AST node: NODE_SC_TYPE, children[0] = T (the result type), children[1] =
+ * E when the task is fallible: `sc():$doc!$ioerr` (D3.1), the type of
+ * `sc load(p)` for `f=load(p:str):$doc!$ioerr`, read as a `$doc!$ioerr`.
+ * The result is written as a function's is, so a handle of every task's
+ * type can be spelled.  A handle takes no parameters, so anything between
+ * the parentheses is E2002 naming the form.  Where the type may be written (a local `let` annotation and a
+ * typed-empty literal) is the checker's rule (confinement, 127.570), as for every
+ * other type; the parser accepts it in every type position.
+ */
+static Node *parse_sc_type(Parser *p) {
+    Token *t=adv(p);   /* 'sc' */
+    Node *n=mk(p,NODE_SC_TYPE,t);
+    if(!xp(p,TK_LPAREN,"'(' after 'sc' in a task handle type sc():T")) return n;
+    if(peek(p)!=TK_RPAREN){
+        Token *bad=cur(p);
+        eerr_got(p,E2002,bad,"a task handle type takes no parameters: write sc():T, where T is the task's result type");
+        while(peek(p)!=TK_RPAREN&&peek(p)!=TK_EOF&&peek(p)!=TK_SEMICOLON&&peek(p)!=TK_RBRACE) adv(p);
+    }
+    if(!xp(p,TK_RPAREN,"')'")) return n;
+    if(!xp(p,TK_COLON,"':' and the result type after sc()")) return n;
+    ch(p,n,parse_type_expr(p));
+    if(peek(p)==TK_BANG){adv(p);ch(p,n,parse_type_expr(p));}   /* sc():T!E */
+    return n;
+}
+
+/*
  * parse_type_expr — parse a type expression (recursive).
  *
  * Grammar:
@@ -463,6 +495,7 @@ static Node *parse_func_type(Parser *p) {
  *          | '@' TypeExpr (default mode: array type)
  *          | '@' '(' TypeExpr ':' TypeExpr ')' (default mode: map type) */
 static Node *parse_type_expr(Parser *p) {
+    if(peek(p)==TK_KW_SC) return parse_sc_type(p);   /* 127.569: sc():T */
     if(peek(p)==TK_STAR){Token *t=adv(p);Node *n=mk(p,NODE_PTR_TYPE,t);ch(p,n,parse_type_expr(p));return n;}
     /* Qualified type: module.$typename (e.g., db.$conn, http.$req) */
     if(peek(p)==TK_IDENT&&peek_at(p,1)==TK_DOT&&peek_at(p,2)==TK_DOLLAR){
@@ -698,6 +731,37 @@ static Node *parse_literal(Parser *p) {
  * unexpected tokens; sync() is called within struct field parsing.
  * Unclosed delimiters emit E2004.
  */
+/*
+ * spawn_form — 127.569: the current token starts the withdrawn `spawn X`
+ * form (ADR-0017 D7.2): an identifier spelled `spawn`, inside an `sc` block,
+ * followed by an identifier (`fn` of a closure, or the name of a `():T`
+ * value: `spawn g`, `spawn mk(4)`, which semantics.md §7.1.10 gives a
+ * migration fix, so the recogniser has to see them).  An identifier is never
+ * followed by an identifier otherwise, so this needs no context to be safe.
+ * Anywhere else `spawn` is an ordinary identifier (`let spawn=3;
+ * sc{let x=spawn+1;}`, `spawn(x)` a call).
+ *
+ * 127.603: `spawn` followed by `&` is NOT recognised here.  `&` is the
+ * bitwise and (114.8), so `spawn&x` with a binding named `spawn` is a valid
+ * expression, and since 127.569 the parser read it inside `sc` as the spawn
+ * form (`let spawn=6; sc{let y=spawn&x;}` died in clang, E9003).  Which of
+ * the two `spawn & name` is depends on whether `spawn` names a declaration,
+ * which only name resolution knows, so the parser reads it as the bitwise
+ * and it is, and names.c (respawn_form) takes the withdrawn form `spawn &w`
+ * from there when no declaration named `spawn` is in scope.
+ *
+ * Staging (ADR-0017 S2 of S5): the form still parses into NODE_SPAWN_EXPR,
+ * which the shipped checker (E4081) and lowering handle, so programs that
+ * use it keep compiling and behaving as before.  127.572 withdraws it: the
+ * recogniser then reports the withdrawal.  Until then it stays limited to `sc` bodies,
+ * where the old node is the only form the old lowering supports.
+ */
+static int spawn_form(Parser *p) {
+    if(!p->in_sc||peek(p)!=TK_IDENT||!teq(p,cur(p),"spawn")) return 0;
+    return peek_at(p,1)==TK_IDENT;   /* 127.603: not '&' (bitwise and) */
+}
+
+static Node *parse_call(Parser *p);   /* 127.569: the operand of `sc E` */
 static Node *parse_primary(Parser *p) {
     Token *t=cur(p);
     if(kw_alias_use(p)){adv(p);return mk(p,NODE_IDENT,t);}   /* 138.10 */
@@ -743,10 +807,34 @@ static Node *parse_primary(Parser *p) {
         if(!xp(p,TK_RBRACE,"'}'"))eerr(p,E2004,cur(p),"unclosed delimiter");
         return n;
     }
-    /* spawn context keyword inside sc block: spawn expr */
-    if(p->in_sc&&peek(p)==TK_IDENT&&teq(p,cur(p),"spawn")){
+    /* The withdrawn `spawn` form (ADR-0017 D7.2), recognised here only where
+     * `spawn` is followed by an identifier: see spawn_form() (127.603). */
+    if(spawn_form(p)){
         Token *st=cur(p);adv(p);
         Node *sp=mk(p,NODE_SPAWN_EXPR,st);ch(p,sp,parse_expr(p));return sp;
+    }
+    /* 127.569 (ADR-0017 D1): `sc` in an expression.  The token after it
+     * decides, with no backtracking:
+     *   `sc` '(' ')'  the handle type sc():T, written in a typed-empty literal
+     *                 (`@(sc():i64)`); `()` is never an expression, so no task
+     *                 operand starts that way;
+     *   `sc` '{'      a block, which is a statement: E2002 naming that;
+     *   otherwise     a task expression `sc E`, E a CallExpr (operand at the
+     *                 call level, so `sc f(x)+1` is `(sc f(x))+1`).  That E is
+     *                 a call is the checker's rule (ADR-0017 D4.2, 127.570), so the
+     *                 grammar stays context-free. */
+    if(peek(p)==TK_KW_SC){
+        if(peek_at(p,1)==TK_LPAREN&&peek_at(p,2)==TK_RPAREN) return parse_sc_type(p);
+        if(peek_at(p,1)==TK_LBRACE){
+            eerr_got(p,E2002,t,"an sc{...} block is a statement and has no value; "
+                     "start a task with sc f(x) or bind a result inside the block");
+            return NULL;
+        }
+        adv(p);
+        Node *n=mk(p,NODE_SC_TASK_EXPR,t);
+        Node *e=parse_call(p);
+        if(e) ch(p,n,e);
+        return n;
     }
     if(peek(p)==TK_IDENT){adv(p);return mk(p,NODE_IDENT,t);}
     if(peek(p)==TK_TYPE_IDENT){
@@ -1530,8 +1618,9 @@ static Node *parse_stmt(Parser *p) {
                 /* auto-correct: skip the missing dot and continue */
             } else {if(!xp(p,TK_DOT,"'.'")){ sync(p);return n;}}
         }
-        /* spawn context keyword inside sc block: let x = spawn expr */
-        if(p->in_sc&&peek(p)==TK_IDENT&&teq(p,cur(p),"spawn")){
+        /* the withdrawn form inside sc block: let x = spawn g (ADR-0017 D7.2;
+         * `spawn &f` is taken by name resolution, 127.603) */
+        if(spawn_form(p)){
             Token *st=cur(p);adv(p);
             Node *sp=mk(p,NODE_SPAWN_EXPR,st);ch(p,sp,parse_expr(p));
             ch(p,n,sp);
@@ -1552,6 +1641,9 @@ static Node *parse_stmt(Parser *p) {
         }
         opt_semi(p);return n;}
     case TK_KW_SC:{
+        /* 127.569: `sc` then anything but '{' starts a task expression, so the
+         * statement is an ExprStmt (`sc log(x);`).  One token of lookahead. */
+        if(peek_at(p,1)!=TK_LBRACE) goto expr_stmt;
         /* ScopeStmt: 'sc' '{' StmtList '}' — structured concurrency block */
         adv(p);
         if(!xp(p,TK_LBRACE,"'{'")){sync(p);return NULL;}
@@ -1583,7 +1675,7 @@ static Node *parse_stmt(Parser *p) {
             if(val) ch(p,n,val); else { sync(p); return n; }
             opt_semi(p);return n;}
         __attribute__((fallthrough));
-    default:{Node *n=mk(p,NODE_EXPR_STMT,t);
+    default: expr_stmt: {Node *n=mk(p,NODE_EXPR_STMT,t);
         int prev_head=p->stmt_head; p->stmt_head=p->pos;   /* 138.10 */
         Node *val=parse_expr(p);
         p->stmt_head=prev_head;

@@ -247,7 +247,7 @@ for c in curl /opt/homebrew/opt/curl/bin/curl /usr/local/opt/curl/bin/curl; do
     v="$("${c}" -V 2>/dev/null)"
     case "${v}" in *SecureTransport*) continue ;; esac
     case "${v}" in *OpenSSL*|*LibreSSL*|*BoringSSL*|*quictls*) ;; *) continue ;; esac
-    if printf '%s\n' "${v}" | grep -q '^Features:.*HTTP2'; then H2CURL="${c}"; break; fi
+    if grep -q '^Features:.*HTTP2' <<<"${v}"; then H2CURL="${c}"; break; fi
 done
 hdr() { tr -d '\r' < "$1" | grep -i "^$2:" | head -1 | sed 's/^[^:]*: *//'; }
 

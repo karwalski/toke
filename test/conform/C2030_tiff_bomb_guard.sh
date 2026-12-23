@@ -221,7 +221,7 @@ fi
 # Under ASan the CPU bound is not meaningful; every other check must hold
 # and no sanitizer report may appear.
 ASAN_OPTIONS="detect_leaks=0:abort_on_error=0" "${WORK}/ts" "${SLOW}" "${SEEDS}" >"${WORK}/asan.log" 2>&1
-if ! grep -a 'FAIL' "${WORK}/asan.log" | grep -v -q 'in < 0.1 s CPU' \
+if ! grep -a 'FAIL' "${WORK}/asan.log" | grep -v 'in < 0.1 s CPU' >/dev/null \
    && ! grep -a -q -E 'runtime error|ERROR: AddressSanitizer' "${WORK}/asan.log" \
    && grep -a -q '^Results:' "${WORK}/asan.log"; then
     echo "  PASS: the same checks run clean under ASan+UBSan (no sanitizer report)"

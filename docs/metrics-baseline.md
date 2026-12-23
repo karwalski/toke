@@ -53,13 +53,13 @@ sheet, `--probe` to re-derive the character set against the built compiler).
 | `charset_total` | **59** | `python3 scripts/verify_project_facts.py --probe` — 26 lowercase + 10 digits + 23 symbols, from `src/lexer.c` |
 | `charset_symbols` | **23** | `!"$%&()*+-./:;<=>@^{|}~` — the `case` arms of the symbol switch in `src/lexer.c` that do not emit E1003 in `PROFILE_DEFAULT`, plus `"` |
 | `keywords` | **14** | `sed -n '/KEYWORDS_DEFAULT/,/};/p' src/lexer.c` — 10 reserved words (`if el lp br let mut as rt sc mt`) plus the 4 declaration heads `m= i= t= f=` |
-| `grammar_productions` | **53** | `grep -cE '^[A-Za-z][A-Za-z0-9_]*[[:space:]]*=' docs/spec/grammar.ebnf` |
+| `grammar_productions` | **56** | `grep -cE '^[A-Za-z][A-Za-z0-9_]*[[:space:]]*=' docs/spec/grammar.ebnf` |
 | `stdlib_modules` | **67** | `ls stdlib/*.tki \| wc -l` |
-| `conformance_cases_yaml` | **426** | `find test -name '*.yaml' \| wc -l` (grammar 98, diagnostics 252, lexical 37) |
-| `conformance_cases_shell` | **686** | `ls test/conform/*.sh \| wc -l` |
-| `conformance_cases_total` | **1,112** | the two rows above; `make conform` runs both |
-| `diagnostic_codes_documented` | **93** | `grep -cE '^### [EW][0-9]{4}' docs/reference/errors.md` |
-| `diagnostic_codes_in_src` | **93** | `python3 scripts/check_error_codes.py --list` — codes `src/` defines or emits; the gate fails on any divergence from the documented set |
+| `conformance_cases_yaml` | **459** | `find test -name '*.yaml' \| wc -l` (grammar 108, diagnostics 271, lexical 37) |
+| `conformance_cases_shell` | **726** | `ls test/conform/*.sh \| wc -l` |
+| `conformance_cases_total` | **1,185** | the two rows above; `make conform` runs both |
+| `diagnostic_codes_documented` | **100** | `grep -cE '^### [EW][0-9]{4}' docs/reference/errors.md` |
+| `diagnostic_codes_in_src` | **100** | `python3 scripts/check_error_codes.py --list` — codes `src/` defines or emits; the gate fails on any divergence from the documented set |
 | `corpus_records_v04_frozen` | **23,382** | `jq .total ../toke-corpus/regen/freeze/freeze_129_summary.json` — freeze `129-freeze-2026-08-19`, reopened by Epic 131 |
 | `corpus_records_v02_2026_04` | **46,754** | `jq .total_entries ../toke-corpus/corpus/manifest.json` — the **v0.2-era** corpus of 2026-04-01, historical |
 | `patterns_catalogue_entries` | **47** | `jq '.entries \| length' patterns/catalogue.json` — the pattern catalogue the canonical paragraph names ("a 47-pattern catalogue"; story 131.145) |
@@ -210,8 +210,8 @@ baseline, and N.
 > - **Cross-language density — one shared tokenizer, two languages (TEMSpec §2.3,
 >   informational).** On the 60 Gate-1 tasks, hand-written v0.4 toke costs **1.34×
 >   [1.22, 1.48]** the cl100k_base tokens of equivalent Python (4,787 vs 3,565; N = 60,
->   2026-09-19); on the four execution-verified v0.4 sample pairs it is **1.30×** under
->   cl100k_base and 1.32× under o200k (N = 4). **toke currently costs about 30% more tokens
+>   2026-09-19); on the four execution-verified v0.4 sample pairs it is **1.28×** under
+>   cl100k_base and 1.30× under o200k (N = 4, re-cut 2026-12-23). **toke currently costs about 30% more tokens
 >   than Python under the tokenizers models actually use**, not fewer. The v0.3-era text
 >   measured 1.76×.
 > - **Never cross the lanes.** `proxy8k` and `tokenizer_v03` are trained on toke text;
@@ -471,7 +471,8 @@ measurements under tkc **toke 2.8.0**; none is a model evaluation.
 | 2026-09-19 | **A-ERR error-union gaming scan** (131.42) | 576 A-ERR / error-union single_function records, `regen/err_union_check.py`, verdicts from the driver run | **429 records across 69 bases are gamed** (175 more than a text search found): 389 `target_returns_str`, 40 `wrapper_returns_str`; 424 build the harness's `{'err': …}` marker as a literal, **5 construct it at run time from string operations**. Correct: **147**. `wrong_return_type`: **0**. | The generation model learned to defeat a literal-matching test. This is the clearest evidence in the project that **passing a test is not evidence of correctness when the test can be gamed** — it directly qualifies any "% pass" figure taken from the corpus. All 429 routed to the 131.15 rewrite wave; a hard `return_type` gate now blocks the shape. |
 | 2026-09-19 | **a_tests re-authoring recheck** (131.47) | 336 records of the 54 re-authored packed-arity bases | **pass 249 · fail 68 · driver_fail 19**; 40 previously-failing records **resolved**, 0 regressed | The 68 failures are the finding: records that only ever "passed" against wrong-arity or gamed tests and are **genuinely wrong** against correct ones (→ 131.49). Same lesson as 131.42: the test, not the record, was the weak link. The 19 driver_fails are a pre-existing driver limit (map inputs), not record faults. |
 | 2026-09-19 | **Gate-1 60 v0.4 re-delivery** (133.4 Part A) | the 60 KERN-benchmarked task ids, `toke-eval/docs/gate1-60-v04.md` | **60/60 `tkc --check`, 60/60 hidden tests** (120 cases each), lint 0/0. Tokens (cl100k of `--min`, 60 programs): **4,787** (o200k 4,778; 11,537 bytes) vs Kern 3,012 / Python 3,565 / old toke 6,347. **toke/Python 1.34× [1.22, 1.48]** (was 1.76×); Kern/toke 0.63 (was 0.48). | **Hand-written, not model-generated** — 27 ids are pure `--migrate` output, 33 were hand-repaired. It measures what the *language* can express, not what a *model* produces; see `docs/about/toke-eval-drift-decision.md` for what this set may and may not claim. toke/Python is a cross-language density ratio (TEMSpec §2.3), not a reduction. |
-| 2026-09-19 | **v0.4 sample side-by-side** (132.0(b)) | 4 execution-verified toke/Python pairs, all lanes | `docs/about/samples-v04.md` + `.json` — cl100k: toke 344 vs Python 264 (**1.30×**); bytes 693 vs 753 (0.92×); proxy8k on the toke side 178 | N = 4, illustrative only. `proxy8k`/`tokenizer_v03` are toke-trained and must **never** be applied to the Python side for a comparison. Replaces the v0.3-era "42% reduction vs Python" site copy, which compared two different tokenizers. |
+| 2026-09-19 | **v0.4 sample side-by-side** (132.0(b)) | 4 execution-verified toke/Python pairs, all lanes | `docs/about/samples-v04.md` + `.json` — cl100k: toke 344 vs Python 264 (**1.30×**); bytes 693 vs 753 (0.92×); proxy8k on the toke side 178 | **Superseded 2026-12-23 by the 127.473 re-cut below.** N = 4, illustrative only. `proxy8k`/`tokenizer_v03` are toke-trained and must **never** be applied to the Python side for a comparison. Replaces the v0.3-era "42% reduction vs Python" site copy, which compared two different tokenizers. |
+| 2026-12-23 | **v0.4 sample re-cut** (127.473) | the same 4 pairs; `vowels.tk` now reads `t.charat(i)` (the receiver `t.slice(i;i+1)` it used is `str!$sliceerr` from 127.462 and fails `--check`); the other three are unchanged | `docs/about/samples-v04.md` + `.json` — cl100k: toke **338** vs Python 264 (**1.28×**); o200k 343 vs 264 (1.30×); Qwen2.5-Coder 358 vs 268 (1.34×); bytes 689 vs 753 (0.92×); proxy8k on the toke side 169. vowels alone: cl100k 106 → 100 | N = 4, illustrative only; same lane rules as the row above. Measured with `scripts/about/samples_v04.py`, every pair execution-verified, tkc and tokenizer sha256 in the JSON. |
 
 **What is still NOT measured (unchanged):** no v0.4-native model exists; no model has been
 trained since April 2026; every functional-correctness number on this page is v0.3-era.
@@ -508,3 +509,24 @@ against Python with type hints removed, on 1,123 larger model-written pairs, in 
 fields. The review's note that the 3,565 denominator is a constant copied into the 133.4
 measuring script stands for that script; the same figure is also the sum of the 60
 committed per-task rows of the 133.1 reproduction, which tokenized the programs itself.
+
+## 2026-12-23 — edit-format survival and patch size (story 131.57)
+
+Deterministic: no model was run. Source: `bench/edit/results/20261223.json`, produced by
+`bench/edit/run_edit_bench.py` (sha256 recorded in the file) on toke main `11b12292`,
+tkc 3.2.0. N = 2,636 edit pairs from 689 git-tracked `.tk` files of this repository
+(625 literal, 592 insertion, 566 deletion, 507 rename, 257 `--lint --fix`, 74 pattern
+rewrites, 15 `--migrate`); 2,621 of them have a `--min` layout and 225 an `--fmt` layout
+(story 131.157). Tokenizers informational; no verdict depends on them.
+
+| Metric | Tokenizer | Baseline | N | Result |
+|---|---|---|---|---|
+| Patch applied to another layout gives the intended program (`tkc --min` equal), `srw` | none | — | 6,142 crossings | 6,138 ok, 4 refused, 0 wrong |
+| Same, byte spans (`span`, the lint fix shape), readable to `--min` | none | — | 2,621 | 395 ok, 528 refused, 1,698 wrong |
+| Same, unified diff 3 context (`udiff3`), readable to `--min` | none | — | 2,621 | 80 ok, 2,541 refused, 0 wrong |
+| Median patch size, `srw`, as written / `--min` | cl100k_base | — | 2,636 / 2,621 | 26 / 25 tokens |
+| Median patch size, `srw`, as written / `--min` | o200k_base | — | 2,636 / 2,621 | 27 / 26 tokens |
+| Median patch size, whole file, as written / `--min` | cl100k_base | — | 2,636 / 2,621 | 156 / 143 tokens |
+
+Caveat: these measure what a dialect does once written. Whether a model writes it correctly
+is not measured (story 131.156); no claim about model edit accuracy may cite this section.

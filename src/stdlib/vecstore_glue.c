@@ -33,14 +33,36 @@ static TkVecCollection *coll_in(int64_t v)
     return (TkVecCollection *)tk_handle_addr(TK_HK_VECCOLL, v);
 }
 
+/* 127.588: vecstore.open and vecstore.collection raise a {tag, msg} box of
+ * $vecerr's sum layout ($ioerr 0, $dimmismatch 1, $notfound 2: the order of
+ * stdlib/vecstore.tki), and clear the slot on success, so they are slot
+ * wrappers and `$err:e` binds the variant.  Until 2026-12-23 they returned a
+ * bare 0 and stored no box (both were on the bare-glue list in
+ * stdlib_tables.c): the $err arm was taken on the value sentinel with `e`
+ * nil, so `mt e {$ioerr:m ..}` died RT005.  A message quoting the caller's
+ * string is copied through tk_err_msg's per-thread ring (tk_runtime.c). */
+enum { VEC_IOERR = 0, VEC_DIMMISMATCH = 1, VEC_NOTFOUND = 2 };
+static int64_t vec_raise(int64_t kind, const char *msg) {
+    int64_t *box = (int64_t *)tk_err_box(2 * (int64_t)sizeof(int64_t));
+    box[0] = kind;
+    box[1] = (int64_t)(intptr_t)(msg && *msg ? msg : "vecstore: failed");
+    tk_current_error = (int64_t)(intptr_t)box;
+    return 0;
+}
+
 /* vecstore.open(path) — open or create a vector store at path */
 int64_t tk_vecstore_open_w(int64_t path) {
-    if (!path) return 0;
-    TkVecStore *vs = vecstore_open((const char *)(intptr_t)path);
+    if (!path) return vec_raise(VEC_IOERR, "vecstore.open: null path");
+    const char *p = (const char *)(intptr_t)path;
+    if (!*p) return vec_raise(VEC_IOERR, "vecstore.open: empty path");
+    TkVecStore *vs = vecstore_open(p);
+    if (!vs) return vec_raise(VEC_IOERR, tk_err_msg("vecstore.open: out of memory: %s", p));
     /* 138.61: when the table is full the store is left open and unreachable
      * (a fresh store has nothing to write, and vecstore_close would write
      * under fs.write, which open does not take). */
-    if (vs && !tk_handle_adopt(TK_HK_VECSTORE, vs)) return 0;
+    if (!tk_handle_adopt(TK_HK_VECSTORE, vs))
+        return vec_raise(VEC_IOERR, "vecstore.open: too many open handles");
+    tk_current_error = 0;
     return (int64_t)(intptr_t)vs;
 }
 
@@ -58,11 +80,20 @@ int64_t tk_vecstore_collection_w(int64_t store, int64_t name) {
                                         (const char *)(intptr_t)name) < (int)sizeof cpath;
         TK_REQUIRE_PATH(TK_CAP_FS_READ, ok ? cpath : NULL);
     }
-    if (!vs || !name) return 0;
-    TkVecCollection *col = vecstore_collection(vs, (const char *)(intptr_t)name);
+    if (!vs) return vec_raise(VEC_IOERR, "vecstore.collection: not a store made by vecstore.open");
+    if (!name) return vec_raise(VEC_IOERR, "vecstore.collection: null name");
+    const char *n = (const char *)(intptr_t)name;
+    if (!*n || strchr(n, '/') || strchr(n, '\\'))
+        return vec_raise(VEC_IOERR, tk_err_msg("vecstore.collection: invalid collection name: %s", n));
+    TkVecCollection *col = vecstore_collection(vs, n);
+    if (!col)
+        return vec_raise(VEC_IOERR, tk_err_msg("vecstore.collection: cannot open collection "
+                             "(store closed, unreadable file, or out of memory): %s", n));
     /* 138.61: a view of its store; the store's own collection list keeps it,
      * so a full table leaves it unreachable from toke rather than leaked. */
-    if (col && !tk_handle_adopt_view(TK_HK_VECCOLL, col, vs)) return 0;
+    if (!tk_handle_adopt_view(TK_HK_VECCOLL, col, vs))
+        return vec_raise(VEC_IOERR, "vecstore.collection: too many open handles");
+    tk_current_error = 0;
     return (int64_t)(intptr_t)col;
 }
 

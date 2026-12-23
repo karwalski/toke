@@ -41,7 +41,7 @@ chk() {
     out="$("${TKC}" --check "${WORK}/c.tk" 2>&1)"; rc=$?
     local cs; cs="$(printf '%s\n' "$out" | grep -o '"error_code":"[A-Z0-9]*".*"line":[0-9]*' \
       | sed -E 's/"error_code":"([A-Z0-9]*)".*"line":([0-9]*)/\2:\1/' | tr '\n' ' ')"
-    local fx=0; printf '%s' "$out" | grep -q '"fix"' && fx=1
+    local fx=0; grep -q '"fix"' <<<"$out" && fx=1
     echo "rc=${rc} ${cs}fix=${fx}"
 }
 run() {
@@ -61,8 +61,9 @@ expect "5 record parameter subject" \
   "$(printf '%s\nf=k(r:$s):i64{<mt r {$a:n n;$b:n n}};\nf=main():i64{<0};\n' "$H" > "${WORK}/p.tk"; "${TKC}" --check "${WORK}/p.tk" 2>&1 | grep -o '"error_code":"[A-Z0-9]*"' | tr '\n' ' ')" '"error_code":"E4080" '
 expect "6 control: sum subject, exhaustive, runs" \
   "$(run 'let u=$u{$a:1};let m=mt u {$a:n n+10;$b:n n+20};io.println("\(m)");')" "11 "
-expect "7 control: sum subject, non-exhaustive: E4010 as before" \
-  "$(chk 'let u=$u{$a:1};let m=mt u {$a:n n+10};io.println("\(m)");')" "rc=1 4:E4010 fix=1"
+# 127.581: E4010 no longer carries the prose `fix` (errors.md: absent).
+expect "7 control: sum subject, non-exhaustive: E4010 as before, no fix (127.581)" \
+  "$(chk 'let u=$u{$a:1};let m=mt u {$a:n n+10};io.println("\(m)");')" "rc=1 4:E4010 fix=0"
 expect "8 control: result match over a record-returning call runs" \
   "$(run 'let m=mt g(1) {$ok:v v.a;$err:e 0};io.println("\(m)");')" "1 "
 expect "9 control: \$ok beside a flat error sum's variants runs" \

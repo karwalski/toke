@@ -27,9 +27,32 @@ A sum type representing YAML operation failures.
 
 | Variant | Field Type | Meaning |
 |---------|------------|---------|
-| $parse | $str | The input string is not valid YAML |
+| $parse | $str | The input string is not valid YAML (for `yaml.fromjson`, not valid JSON: see below) |
 | $type | $str | The value exists but is not the expected type |
 | $missing | $str | The requested key does not exist in the mapping |
+| $toolarge | $str | `yaml.fromjson`: the YAML would exceed the output bound, or the JSON nests more than 256 arrays or objects deep (see below) |
+
+Every `!$yamlerr` function binds its variant in the `$err` arm, and the
+variant's message names the call and, for an accessor, the key:
+`yaml.dec: empty input`, `yaml.str: missing key: host`,
+`yaml.i64: not an i64: port`, `yaml.bool: not a bool: debug`.
+
+```toke
+m=app;
+i=io:std.io;
+i=yaml:std.yaml;
+f=demo():i64{
+  let y=mt yaml.dec("port: abc\n") {$ok:v v;$err:e yaml.empty()};
+  let port=mt yaml.i64(y;"port") {$ok:n n;$err:e mt e {
+    $parse:m 0;
+    $type:m 0;
+    $missing:m 8080;
+    $toolarge:m 0
+  }};
+  io.println("\(port)");
+  < 0
+};
+```
 
 ## Functions
 
@@ -140,16 +163,81 @@ f=demo(y:$yamlval):i64{
 };
 ```
 
-### yaml.fromjson(json: $str): $str
+### yaml.fromjson(json: $str): $str!$yamlerr
 
-Converts a JSON string to YAML format.
+Converts a JSON string to YAML format: objects become block mappings and
+arrays block sequences, each level indented two columns further. The input
+must be JSON; anything else is `$yamlerr.$parse` (see **Input** below).
 
 ```toke
 m=app;
 i=yaml:std.yaml;
 f=demo():i64{
   let j="{\"name\":\"Alice\",\"age\":30}";
-  let y=yaml.fromjson(j);
+  let y=mt yaml.fromjson(j) {$ok:s s;$err:e ""};
+  < 0
+};
+```
+
+**Output bound.** Every element is indented two columns per level of
+nesting, so the YAML can be far longer than the JSON: a 60 KB array nested
+256 deep around 30,000 one-byte elements would be 15.5 MB of YAML, and the
+growth is linear in the input, so a 4 MiB request body would be about 1 GB.
+`yaml.fromjson` therefore returns `$yamlerr.$toolarge` when the YAML would be
+longer than **1 MiB + 64 bytes per byte of input**, and never longer than
+**256 MiB** whatever the input. The length is measured before any output is
+allocated, so an input past the bound costs no more memory than its own size.
+
+**Depth limit.** JSON that nests more than **256** arrays or objects is
+refused with `$yamlerr.$toolarge` as well (its message says the JSON nests
+too deep). Every level counts, an empty innermost `[]` or `{}` included:
+256 nested arrays convert whatever they hold, and 257 are refused. Either
+way the call returns the error instead of a document: never a truncated or
+partial one, since a cut YAML document would be a silent wrong answer.
+Before 127.577 a document past the depth limit came back with its deeper
+levels missing, and before 127.600 257 levels converted when the innermost
+was empty.
+
+The bound is far from ordinary data. Every JSON document in the toke
+repositories, pretty-printed or minified, converts at about 2.1 bytes of YAML
+per byte of JSON or less and nests at most 9 levels deep; minified arrays of
+one-byte values convert at any size up to 63 levels deep; and any JSON
+document whose YAML is under 1 MiB and nests at most 256 levels always
+converts.
+
+**Input.** The string must be one JSON value (RFC 8259), with optional
+whitespace around it: an object, an array, a string, a number, `true`,
+`false` or `null`. Anything else is `$yamlerr.$parse`, and no document is
+returned: an element that is no JSON value (`[1@]`), an elided or missing
+element or value (`[1,,2]`, `{"a":,"b":1}`), a trailing comma (`[1,2,]`), a
+truncated literal (`[t`), bytes after the value (`{"a":1} x`), a raw
+control character or an unknown escape in a string, a number such as `01`
+or `1.`, and the empty string. The message says what is wrong and gives the
+byte offset of the first byte that is not JSON, counted from 0:
+
+```text
+yaml.fromjson: not valid JSON: expected ',' or ']' at byte 2
+```
+
+for `[1@]`. Until 127.600 such an input converted as far as it could and
+returned that text as `$ok` (`[1@]` gave `- 1` and a dangling `- `, and
+`[1,,2]` an empty middle element), which a caller could not tell from a real
+conversion. The input is checked before anything is converted, so the
+check also decides the depth limit above; bytes of 0x80 and above are not
+checked as UTF-8 and pass through.
+
+```toke
+m=app;
+i=io:std.io;
+i=yaml:std.yaml;
+f=demo():i64{
+  let y=mt yaml.fromjson("[1,,2]") {$ok:s s;$err:e mt e {
+    $parse:m m;
+    $type:m m;
+    $missing:m m;
+    $toolarge:m m
+  }};
+  io.println(y);
   < 0
 };
 ```

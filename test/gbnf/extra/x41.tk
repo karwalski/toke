@@ -1,1 +1,1 @@
-m=a;f=g():i64{sc{let y=spawn f();spawn g()};<1};
+m=a;f=g():i64{sc{let y=sc f();sc g()};<1};

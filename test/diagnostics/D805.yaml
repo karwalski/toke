@@ -1,0 +1,14 @@
+id: D805
+series: D
+description: "127.611: a user error union call as the receiver of a method in place (`g().upper()`) is E4031, with no fix"
+input: |
+  m=p;
+  t=$e{$x:$str};
+  f=g():$str!$e{<"abc"};
+  f=main():i64{ let u=g().upper(); <0 };
+expected_exit_code: 1
+expected_error_codes: ["E4031"]
+expected_fix_absent: true
+expected_diag_field:
+  field: expected
+  value: "str"

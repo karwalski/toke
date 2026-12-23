@@ -42,6 +42,8 @@ for line in sys.stdin:
 print(" ".join(out))'
 }
 
+# 127.680: s2.get is unwrapped; since 127.650 a .set result is typed, so its
+# .get is a map lookup V!$err (CHANGELOG breaking row 29).
 cat > "${WORK}/p1.tk" <<'EOF'
 m=t;i=io:std.io;
 f=main():i64{
@@ -53,7 +55,7 @@ f=main():i64{
   io.println("\(n0) \(a.len) \(mt a.get("y"){$ok:v v;$err:e 0}) \(ks.len)");
   let s=@($str:$str);
   let s2=s.set("k";"vee");
-  io.println("\(s.len) \(s2.len) \(s2.get("k"))");
+  io.println("\(s.len) \(s2.len) \(mt s2.get("k"){$ok:v v;$err:e ""})");
   <0
 };
 EOF

@@ -21,8 +21,22 @@
  * cached header) free them; seal_take copies a field the glue owns and frees
  * the original (handing the original over unsealed only if the copy cannot
  * be made), seal_copy copies a string something else still owns. */
+/* 127.578: one sealed "" shared by every empty field, made on first use
+ * (a sealed string is never written or freed, so sharing it changes no
+ * result).  opts.ragged "pad" makes a field per missing column per row, and
+ * each used to cost its own sealed copy.  A race makes two; both are valid. */
+static const char *csv_empty(void) {
+    static const char *shared = NULL;
+    const char *e = __atomic_load_n(&shared, __ATOMIC_ACQUIRE);
+    if (e) return e;
+    char *n = tks_dup("", 0);
+    if (!n) return "";
+    __atomic_store_n(&shared, n, __ATOMIC_RELEASE);
+    return n;
+}
 static const char *seal_take(const char *s) {
     if (!s) return NULL;
+    if (!*s) { free((void *)s); return csv_empty(); }
     char *t = tks_strdup(s);
     if (!t) return s;
     free((void *)s);
@@ -30,6 +44,7 @@ static const char *seal_take(const char *s) {
 }
 static const char *seal_copy(const char *s) {
     if (!s) return NULL;
+    if (!*s) return csv_empty();
     char *t = tks_strdup(s);
     return t ? t : "";
 }
@@ -54,7 +69,7 @@ static const char *seal_copy(const char *s) {
  *                   this file                         — was csv.lasterrkind()
  *
  * `line` was always declared and always 0 until now; `kind` is new.  The
- * message is copied out of csv.c's single static buffer through tk_err_msg()
+ * message is copied out of csv.c's per-thread buffer (127.598) through tk_err_msg()
  * (tk_runtime.c), because a `let`-kept error keeps a copy of its BOX
  * (127.103) and the box holds a pointer: without the copy the next csv call
  * would rewrite a message the caller still holds.  No allocation per error

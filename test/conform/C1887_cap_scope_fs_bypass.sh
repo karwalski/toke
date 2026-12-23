@@ -57,15 +57,19 @@
 # 7a-7e and 7h-7i fail: a fix is offered that does not work.  With
 # TKC=<v3.2.0 toke> every scoped deny fails.
 #
-# Port: 127.0.0.1:48215 (batch Z215's range), stopped by PID.
+# Port: the pages server listens on a port the kernel chooses and the case
+# reads it from the server's "DIAGNOSTIC: kind=server_listening port=N" line
+# (127.589).  It used a fixed one, 48215, which two conform runs at once (the
+# machine-wide gate allows two) would both bind -- the C2140 failure of
+# 127.584.  Stopped by PID.
 #
-# Story: 138.19, 127.565
+# Story: 138.19, 127.565, 127.589
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 . "${REPO_ROOT}/test/conform_timing.sh"
 TKC="${TKC:-${REPO_ROOT}/tkc}"
-PORT="${C1887_PORT:-48215}"
+PORT=""
 PASS=0; FAIL=0
 pass() { echo "  PASS: $1"; PASS=$((PASS + 1)); }
 fail() { echo "  FAIL: $1"; FAIL=$((FAIL + 1)); }
@@ -129,7 +133,7 @@ f=main():i64{
   let n=http.servepages("${WORK}/g/pages";"${WORK}/g/tmpl");
   io.println("pages-done \(n)");
   if(op=="serve"){
-    let s=http.serveon("127.0.0.1";${PORT} as u64);
+    let s=http.serveon("127.0.0.1";0);
   }el{};
   <0
 };
@@ -252,28 +256,30 @@ run "5a servepages, whole class: 3 routes (ext/secret through the symlink)" admi
 /usr/bin/grep -a -q "^pages-done 3$" "${WORK}/o" && pass "5a 3 routes" || fail "5a routes: $(head -1 "${WORK}/o")"
 run "5b servepages under --allow-read=<g>/pages,<g>/tmpl" admit "${G}" "${PG}" count "${SRP}"
 /usr/bin/grep -a -q "^pages-done 2$" "${WORK}/o" && pass "5b 2 routes: the symlinked directory is skipped" || fail "5b routes: $(head -1 "${WORK}/o")"
-# serve LABEL FLAGS...: start the pages server, fetch /leak, stop it by PID
+# serve_leak FLAGS...: start the pages server on a kernel-chosen port, read
+# the port from its server_listening line, fetch /leak, stop it by PID.
+# Prints the HTTP status ("" when the server never listened; why is in se).
 serve_leak() {
+    : >"${WORK}/se"; rm -f "${WORK}/body"
     ( cd "${G}" && exec "${PG}" serve "$@" --allow-net ) >"${WORK}/so" 2>"${WORK}/se" &
     SRVPID=$!
-    local body="" code=""
-    leak_answered() { code="$(curl -s --max-time 5 -o "${WORK}/body" -w '%{http_code}' "http://127.0.0.1:${PORT}/leak" 2>/dev/null)" && [ "${code}" != 000 ]; }
-    tk_wait_until "${SRVPID}" leak_answered
+    local code="" port=""
+    leak_answered() { code="$(curl -s --max-time 5 -o "${WORK}/body" -w '%{http_code}' "http://127.0.0.1:${port}/leak" 2>/dev/null)" && [ "${code}" != 000 ]; }
+    if tk_wait_until "${SRVPID}" tk_listening "${WORK}/se"; then
+        port="$(tk_listening_port "${WORK}/se")"
+        tk_wait_until "${SRVPID}" leak_answered
+    fi
     kill "${SRVPID}" 2>/dev/null; wait "${SRVPID}" 2>/dev/null; SRVPID=""
     echo "${code}"
 }
-if lsof -nP -iTCP:"${PORT}" -sTCP:LISTEN >/dev/null 2>&1; then
-    fail "5c port ${PORT} is in use; set C1887_PORT"
-else
-    code="$(serve_leak --allow-read)"
-    if [ "${code}" = 200 ] && /usr/bin/grep -a -q OUTLAYOUT-SECRET "${WORK}/body"; then
-        pass "5c /leak, whole class: 200 with the layout outside the scope"
-    else fail "5c whole class: code=${code} body=$(head -c 80 "${WORK}/body" 2>/dev/null)"; fi
-    code="$(serve_leak "${SRP}")"
-    if [ "${code}" = 500 ] && ! /usr/bin/grep -a -q OUTLAYOUT-SECRET "${WORK}/body"; then
-        pass "5d /leak under the scope: 500, the outside layout not read"
-    else fail "5d scoped: code=${code} body=$(head -c 80 "${WORK}/body" 2>/dev/null)"; fi
-fi
+code="$(serve_leak --allow-read)"
+if [ "${code}" = 200 ] && /usr/bin/grep -a -q OUTLAYOUT-SECRET "${WORK}/body"; then
+    pass "5c /leak, whole class: 200 with the layout outside the scope"
+else fail "5c whole class: code=${code} body=$(head -c 80 "${WORK}/body" 2>/dev/null) stderr=$(head -2 "${WORK}/se" | tr '\n' '|')"; fi
+code="$(serve_leak "${SRP}")"
+if [ "${code}" = 500 ] && ! /usr/bin/grep -a -q OUTLAYOUT-SECRET "${WORK}/body"; then
+    pass "5d /leak under the scope: 500, the outside layout not read"
+else fail "5d scoped: code=${code} body=$(head -c 80 "${WORK}/body" 2>/dev/null) stderr=$(head -2 "${WORK}/se" | tr '\n' '|')"; fi
 
 # ── D. log.openaccess ───────────────────────────────────────────────────
 run "6a log <g>/logs/app.log, --allow-write=<g>/logs/app.log (the file only)" deny "${G}" "${P}" log "${G}/logs/app.log" "--allow-write=${G}/logs/app.log"

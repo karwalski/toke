@@ -33,6 +33,8 @@ The `std.sse` module provides Server-Sent Events (SSE) support. Emit structured 
 |-------|------|---------|
 | msg | $str | Error description |
 
+`sse.emit` and `sse.emitdata` return `void!E`: the `$ok`/`$err` arm is chosen on the call's status, and the `$err` arm binds the record, so `e.msg` says why (127.588; until then it died `RT005: nil dereference`). A closed context is `sse.emit: context is closed`; a failed write names the connection. Inside a function declared `!$sseerr`, the postfix `!` propagates a failure with the same record and lets a success through (127.637; until then a failure was dropped and a success was propagated as an error).
+
 ## Functions
 
 | Function | Parameters | Return | Description |
@@ -41,6 +43,14 @@ The `std.sse` module provides Server-Sent Events (SSE) support. Emit structured 
 | `sse.emitdata` | `ctx: $ssectx; data: $str` | `void!$sseerr` | Emit a data-only event (no type or id) |
 | `sse.close` | `ctx: $ssectx` | `void` | Close the SSE connection |
 | `sse.keepalive` | `ctx: $ssectx; intervalms: u64` | `void` | Emit one `: keepalive` comment. `intervalms` is the cadence the caller's own loop is keeping; this function schedules nothing |
+
+One `sse.emit` or `sse.emitdata` is one unit on the stream: the formatted
+block is written whole, in a loop that holds a lock on the descriptor, so an
+event from another task comes before or after it and never splits it
+(127.576; `docs/spec/semantics.md` 7.1.8). On descriptor 1 (a standalone
+program's stdout) it lands between two whole `io.print` calls. Until 127.576
+it was one write(2): a short write was reported as a failure with part of
+the block already sent, and a peer that had closed raised `SIGPIPE`.
 
 ## Usage
 

@@ -43,4 +43,16 @@ char *tkc_format_pretty(const Node *root, const char *src, FmtOptions opts);
  * Returns malloc'd string, caller frees; NULL on error. */
 char *tkc_minify(const char *src, int src_len);
 
+/*
+ * tkc_fmt_changed_at — 131.157: compare the token streams of `src` and of
+ * `out` (the --fmt text) under `profile`, comments dropped as the lexer drops
+ * them.  Returns -1 when they are the same tokens (same kinds, same bytes),
+ * else the byte offset in `src` of the first token that differs (src_len when
+ * `out` has extra tokens; 0 when either text does not lex).  The lexer's
+ * diagnostics are suppressed for the comparison: the source was lexed, and
+ * reported, before.
+ */
+int tkc_fmt_changed_at(const char *src, int src_len, const char *out, int out_len,
+                       Profile profile);
+
 #endif /* TKC_FMT_H */

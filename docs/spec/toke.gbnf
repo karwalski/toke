@@ -20,7 +20,7 @@
 #   * `ws` (possibly empty) may separate any two tokens; it includes nested
 #     `(* ... *)` comments.  `ws1` is a required separator.
 #   * Two word tokens (identifiers, keywords, numbers) need a separator or
-#     they lex as one: `let` ws1 name, `rt`/`mt`/`spawn`/arm bodies use
+#     they lex as one: `let` ws1 name, `rt`/`mt`/arm bodies use
 #     `expr-aw` ("expression after a word"), `x as T` needs ws1 when the left
 #     side ends in a word character.  Rules suffixed `-p` start with a
 #     punctuation character, `-ew`/`-ep` END with a word / punctuation one.
@@ -38,7 +38,18 @@
 #   * comparisons do not chain (`a<b<c` is rejected);
 #   * `if` and `mt` are whole expressions, never operands;
 #   * a `mt` scrutinee may not end in a bare type reference (`$t{` would open
-#     a struct literal), and `!` may not negate a struct literal.
+#     a struct literal), and `!` may not negate a struct literal;
+#   * `sc` (ADR-0017, 127.569): `sc{` opens a block (a statement); `sc` then
+#     anything else is a task expression, whose operand this grammar admits
+#     only as a call (`sc f(x)`, `sc g()`, `sc fn():T{..}()`): the parser
+#     reads any call-level operand and the checker rejects a non-call (E4085),
+#     so the grammar offers a decoder only the form that compiles.  The handle
+#     type `sc():T` is a type, and in an expression it stands alone (the
+#     typed-empty literals `@(sc():i64)`, `@($str:sc():i64)`), with no postfix
+#     or cast after it.  The withdrawn `spawn &f` / `spawn g` / `spawn fn..`
+#     form, which the compiler still reads inside `sc{}` until 127.572 makes
+#     it E2038, is not in this grammar: `spawn` is an ordinary identifier
+#     here, and `spawn&x` the bitwise and, as in the parser (127.603).
 
 root        ::= ws moddecl (sep importdecl)* (sep typedecl)* (sep constdecl)*
                 (sep letstmt)* (sep funcdecl)* (ws ";")? ws
@@ -103,10 +114,12 @@ orrest-nt   ::= arrest ws arop ws un-nt
 arx-nt      ::= (un ws arop ws)* un-nt
 cmpx-nt     ::= arx-nt | arx ws cmpop ws arx-nt
 
-un          ::= ("-" | "~") ws un | "!" ws un-nsl | cp | "spawn" expr-aw
+un          ::= ("-" | "~") ws un | "!" ws un-nsl | cp | sctask
 un-p        ::= ("-" | "~") ws un | "!" ws un-nsl | cp-p
-un-nsl      ::= ("-" | "~") ws un | "!" ws un-nsl | cp-nsl | "spawn" expr-aw
-un-nt       ::= ("-" | "~") ws un-nt | "!" ws un-nt | cp-nt | "spawn" expr-aw
+un-nsl      ::= ("-" | "~") ws un | "!" ws un-nsl | cp-nsl | sctask
+un-nt       ::= ("-" | "~") ws un-nt | "!" ws un-nt | cp-nt | sctask
+# a task expression: `sc` and a call (the postfix tail ends in an argument list)
+sctask      ::= "sc" (ws1 prim | ws prim-p) tl-ep
 un-nt-p     ::= ("-" | "~") ws un-nt | "!" ws un-nt | cp-nt-p
 
 # cast / propagate: `x as T`, `x!T`, `x as T!E`
@@ -118,11 +131,12 @@ asty        ::= ws1 type | type-p
 prop        ::= ws "!" ws type
 
 cp          ::= prim-ew cast-w | prim-ep cast-p | prim tl-ew cast-w | prim tl-ep cast-p | "fn" cast-w
+              | sctype
 cp-p        ::= prim-p-ew cast-w | prim-p-ep cast-p | prim-p tl-ew cast-w | prim-p tl-ep cast-p
 cp-nsl      ::= prim-ew cast-w | prim-ep-nsl cast-p | prim-sl cast1-p
-              | prim tl-ew cast-w | prim tl-ep cast-p | "fn" cast-w
+              | prim tl-ew cast-w | prim tl-ep cast-p | "fn" cast-w | sctype
 cp-nt       ::= prim-ew-nt cast-w | prim-tr cast1-w | prim-ep cast-p
-              | prim tl-ew cast-w | prim tl-ep cast-p | "fn" cast-w
+              | prim tl-ew cast-w | prim tl-ep cast-p | "fn" cast-w | sctype
 cp-nt-p     ::= prim-ref cast-w | prim-typ cast1-w | prim-p-ep cast-p
               | prim-p tl-ew cast-w | prim-p tl-ep cast-p
 
@@ -163,7 +177,9 @@ aitems      ::= expr (ws ";" ws expr)* (ws ";")?
 
 # ── types ──────────────────────────────────────────────────────────────────
 type        ::= type-w | type-p
-type-w      ::= scalar | typeident | ident ws "." ws "$" ws ident
+type-w      ::= scalar | typeident | ident ws "." ws "$" ws ident | sctype
+# the task handle type (ADR-0017 D4.1): a handle takes no parameters
+sctype      ::= "sc" ws "(" ws ")" ws ":" ws retspec
 type-p      ::= type-np-p | functype
 type-np-p   ::= "$" ws ident | "*" ws type | "@" ws "(" ptype ws (":" ws type ws)? ")" | "@" ws (type-w | type-np-p)
 functype    ::= "(" (ptype (ws ";" ws type)*)? ws ")" ws ":" ws type

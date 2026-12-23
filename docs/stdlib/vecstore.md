@@ -27,7 +27,12 @@ Key properties:
   upsert and validated on every subsequent upsert.
 - **TTL sweeps** — `vecstore.deletebefore` removes entries older than a
   given Unix timestamp, enabling time-based expiry.
-- **Thread-safe** — a per-store mutex serialises all mutations.
+- **Thread-safe** — a store or collection handle may be shared between `sc`
+  tasks (127.595).  The store's lock serialises its collection list, flush and
+  close; each collection's own lock serialises `vecstore.upsert`,
+  `vecstore.delete`, `vecstore.deletebefore`, `vecstore.search`,
+  `vecstore.count` and that collection's save.  Each call sees and leaves one
+  whole state; the order of calls from different tasks is unspecified.
 
 ---
 
@@ -76,6 +81,8 @@ A sum type for errors returned by `vecstore.open` and `vecstore.collection`.
 | `$dimmismatch` | `str`      | Upsert dimension differs from collection's first |
 | `$notfound`    | `str`      | Requested entry or resource does not exist       |
 
+`vecstore.open` and `vecstore.collection` bind the variant in the `$err` arm (127.588): an empty path, an invalid collection name (empty, or holding `/` or `\`), a closed store, an unreadable collection file or an allocation failure is `$ioerr`, with a message naming the call and the value (`vecstore.collection: invalid collection name: a/b`).
+
 ---
 
 ## Store Lifecycle
@@ -117,10 +124,13 @@ vecstore.close(vs);
 ### vecstore.flush(vs: $vecstorehandle): bool
 
 Writes every collection with unsaved changes to disk **now**, and keeps the
-store and its collections open.  Each file is written to
-`{data_dir}/{name}.vecs.tmp`, synced to storage, and renamed over
-`{data_dir}/{name}.vecs`, so a process that dies during the write leaves the
-previous complete file rather than a truncated one.
+store and its collections open.  Each file is written to a temporary unique
+to that save (`{data_dir}/{name}.vecs.tmp.{pid}.{n}`, created exclusively),
+synced to storage, and renamed over `{data_dir}/{name}.vecs`, so a process
+that dies during the write leaves the previous complete file rather than a
+truncated one, and concurrent saves of one file (two flushes, or two stores
+opened on one directory) leave one save's whole content, never a mix
+(127.595).
 
 Returns `true` when every changed collection was written (and when nothing had
 changed).  Returns `false` if any write failed; that collection keeps its
@@ -262,7 +272,7 @@ io.println(str.concat("collection has ";str.concat(str.fromint(n);" entries")));
 ## Persistence Format
 
 Each collection is persisted to `{data_dir}/{name}.vecs` by `vecstore.flush`
-and `vecstore.close` (written to `{name}.vecs.tmp`, synced, then renamed).  The binary file layout is:
+and `vecstore.close` (written to a unique `{name}.vecs.tmp.{pid}.{n}`, synced, then renamed).  The binary file layout is:
 
 ```
 Header (24 bytes):

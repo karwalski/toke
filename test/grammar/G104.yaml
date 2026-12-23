@@ -1,0 +1,22 @@
+id: G104
+series: G
+description: "The handle type sc():T parses in a let annotation, including a fallible sc():T!E, and checks clean when it states the task's result type (127.569, 127.570, ADR-0017 D4.1)"
+input: |
+  m=test;
+  t=$oops{code:i64};
+  f=w():i64{<1};
+  f=s():$str{<"a"};
+  f=e():i64!$oops{<1};
+  f=main():i64{
+    let n=mut.0;
+    sc{
+      let h:sc():i64=sc w();
+      let t:sc():$str=sc s();
+      let k:sc():i64!$oops=sc e();
+      n=mt k() {$ok:v v;$err:x 0};
+    };
+    <n
+  };
+expected_exit_code: 0
+expected_error_codes: []
+expected_absent_codes: ["E2002", "E2003", "E2004", "E2005", "E4031", "E9036", "E4083", "E4084"]

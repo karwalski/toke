@@ -76,7 +76,7 @@ check_case() {
         FAIL=$((FAIL + 1))
         return
     fi
-    if [ -n "${pattern}" ] && ! printf '%s' "${out}" | grep -q "${pattern}"; then
+    if [ -n "${pattern}" ] && ! grep -q "${pattern}" <<<"${out}"; then
         echo "  FAIL: ${name}: diagnostics did not match [${pattern}]"
         echo "${out}" | sed 's/^/      /' | head -5
         FAIL=$((FAIL + 1))
@@ -151,7 +151,7 @@ f=main():i64{
 #      two halves of g_stdlib_decls must describe the same C. ──
 echo "  ---- scripts/check_tki_coverage.py: g_stdlib_decls vs the C ----"
 GATE_OUT="$(cd "${REPO_ROOT}" && python3 scripts/check_tki_coverage.py 2>&1)"
-if printf '%s' "${GATE_OUT}" | grep -q "g_stdlib_decls entries disagreeing with the C definition: 0"; then
+if grep -q "g_stdlib_decls entries disagreeing with the C definition: 0" <<<"${GATE_OUT}"; then
     echo "  PASS: no g_stdlib_decls entry disagrees with its C definition"
     PASS=$((PASS + 1))
 else
@@ -160,7 +160,7 @@ else
     FAIL=$((FAIL + 1))
 fi
 
-if printf '%s' "${GATE_OUT}" | grep -q "glue symbols declared twice in g_stdlib_decls: 0"; then
+if grep -q "glue symbols declared twice in g_stdlib_decls: 0" <<<"${GATE_OUT}"; then
     echo "  PASS: no glue symbol is declared twice in g_stdlib_decls"
     PASS=$((PASS + 1))
 else
@@ -217,7 +217,7 @@ else
     echo "  FAIL: the gate stayed GREEN with the 137.12 defect reintroduced"
     FAIL=$((FAIL + 1))
 fi
-if printf '%s' "${NC_OUT}" | grep -q "tk_os_read: declared 3 at src/stdlib_tables.c"; then
+if grep -q "tk_os_read: declared 3 at src/stdlib_tables.c" <<<"${NC_OUT}"; then
     echo "  PASS: it names tk_os_read, its arity and the hand-written row"
     PASS=$((PASS + 1))
 else
@@ -225,7 +225,7 @@ else
     printf '%s' "${NC_OUT}" | grep -A4 "disagrees with the C" | sed 's/^/      /'
     FAIL=$((FAIL + 1))
 fi
-if printf '%s' "${NC_OUT}" | grep -q "glue symbols declared twice in g_stdlib_decls: 1"; then
+if grep -q "glue symbols declared twice in g_stdlib_decls: 1" <<<"${NC_OUT}"; then
     echo "  PASS: the duplicate row is reported in its own right"
     PASS=$((PASS + 1))
 else

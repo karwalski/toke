@@ -93,8 +93,8 @@ fi
 for arg in '"a,b"' '7'; do
     printf 'm=bad;\ni=csv:std.csv;\nf=main():i64{\n  let s=csv.serialize(%s);\n  <0\n};\n' "${arg}" > bad.tk
     out="$("${TKC}" --check bad.tk 2>&1)"; rc=$?
-    if [ "${rc}" -ne 0 ] && printf '%s' "${out}" | grep -q '"error_code":"E4031"' \
-       && printf '%s' "${out}" | grep -q '"expected":"@(@(str))"'; then
+    if [ "${rc}" -ne 0 ] && grep -q '"error_code":"E4031"' <<<"${out}" \
+       && grep -q '"expected":"@(@(str))"' <<<"${out}"; then
         pass "--check refuses csv.serialize(${arg}) with E4031 expecting @(@(str))"
     else
         fail "--check refuses csv.serialize(${arg}) with E4031 expecting @(@(str)) (rc=${rc}: ${out:0:200})"

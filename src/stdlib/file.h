@@ -118,14 +118,11 @@ BoolFileResult   file_writebytes(const char *path, const uint8_t *data, uint64_t
 BytesFileResult  file_readrange(const char *path, int64_t offset, int64_t len);
 U64FileResult    file_size(const char *path);
 
-/* Why the last byte call failed, and which case it was.  The $err arm of a
- * compiled T!E binds nothing (127.97), so without these six distinct failures
- * would be one indistinguishable 0.  "" / "ok" after a call that succeeded. */
-const char      *file_lasterr(void);
-const char      *file_lasterrkind(void);
-
-/* Record a failure from outside file.c (the glue's own argument checks). */
-void             file_setlasterr(FileErrKind kind, const char *msg);
+/* 127.594: file_lasterr(), file_lasterrkind() and file_setlasterr() are
+ * withdrawn.  They read and wrote one process-wide slot, which concurrent
+ * tasks raced on; a failure is reported by the FileErr in the result alone.
+ * Its msg stays valid until a few more failures on the same thread (file.c,
+ * file_fail) -- copy it to keep it longer. */
 
 StrFileResult    file_read(const char *path);
 

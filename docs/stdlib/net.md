@@ -61,6 +61,19 @@ interfaces for a `127.0.0.1:port` listen. On macOS such a listen used to
 succeed and silently take that address's traffic (135.33). A port whose old
 connections are still closing (TIME_WAIT) still listens.
 
+### net.write(conn: i64; data: $str): i64
+
+Writes every byte of `data` to the connection and returns the count (the
+length of `data`), or `0` on failure: the peer has gone (`EPIPE`,
+`ECONNRESET`) or the descriptor is not open. A peer that closed first is a
+`0`, not the end of the program: the bytes leave through `send` with
+`MSG_NOSIGNAL`. One call is one unit on the stream: it writes under a lock
+on the descriptor, so another task's `net.write` to the same connection
+comes before or after it, never inside it (`docs/spec/semantics.md` 7.1.8).
+**Changed in 127.576:** this was one write(2), which could return a short
+count and leave the rest to a second call that another task's bytes could
+precede, and raised `SIGPIPE` on a closed peer.
+
 ### net.portavailable(port: int): int
 
 `1` when `127.0.0.1:port` can be bound now, `0` when it cannot (including a

@@ -94,7 +94,7 @@ EOF
 # ── the binding is judged as the V it now has ───────────────────────────
 printf 'm=n1;i=io:std.io;\nf=main():i64{let mu=@("a":@("k":1.5));let d=mu.getor("a";@($str:$f64));let x:str=d;io.println(x);<0};\n' > n1.tk
 out="$("${TKC}" --check n1.tk 2>&1)"; rc=$?
-if [ "${rc}" -eq 1 ] && printf '%s' "${out}" | grep -q '"error_code":"E4031".*"expected":"str","got":"@(str:f64)"'; then
+if [ "${rc}" -eq 1 ] && grep -q '"error_code":"E4031".*"expected":"str","got":"@(str:f64)"' <<<"${out}"; then
     pass 'let x:str=d on a map-valued getor binding is E4031'
 else fail "n1: want exit 1 and E4031 str vs @(str:f64), got exit ${rc}: ${out}"; fi
 

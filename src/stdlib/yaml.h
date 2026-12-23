@@ -16,6 +16,7 @@
  * Story: 6.3.3
  */
 
+#include <stddef.h>
 #include <stdint.h>
 
 typedef struct { const char *raw; } Yaml;
@@ -24,7 +25,8 @@ typedef struct { Yaml *data; uint64_t len; } YamlArray;
 typedef enum {
     YAML_ERR_PARSE   = 0,
     YAML_ERR_TYPE    = 1,
-    YAML_ERR_MISSING = 2
+    YAML_ERR_MISSING = 2,
+    YAML_ERR_TOOLARGE = 3   /* 127.577: yaml_from_json_r's output bound / depth cap */
 } YamlErrKind;
 
 typedef struct { YamlErrKind kind; const char *msg; } YamlErr;
@@ -46,6 +48,15 @@ BoolYamlResult   yaml_bool(Yaml y, const char *key);
 YamlArrayResult  yaml_arr(Yaml y, const char *key);
 
 /* Conversion */
+/* 127.577: the YAML may be at most 1 MiB + 64 bytes per input byte, and never
+ * more than 256 MiB, and the JSON may nest at most 256 arrays or objects;
+ * past either yaml_from_json_r returns YAML_ERR_TOOLARGE and no document, and
+ * yaml_from_json returns NULL.  127.600: an input that is not JSON (RFC 8259)
+ * is YAML_ERR_PARSE, with no document; yaml_from_json_at also stores the byte
+ * offset of the first byte that is not JSON (or of the 257th level) in
+ * *err_at when err_at is not NULL. */
+StrYamlResult yaml_from_json_at(const char *json, size_t *err_at);
+StrYamlResult yaml_from_json_r(const char *json);
 const char *yaml_from_json(const char *json);
 const char *yaml_to_json(const char *yaml);
 

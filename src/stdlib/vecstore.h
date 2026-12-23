@@ -26,8 +26,16 @@
  *                         must call vecstore_free_results to release it.
  *   - All other functions return scalar values; no cleanup required.
  *
- * Thread safety: a per-store pthread_mutex serialises all mutations.
- * Concurrent reads from different stores are safe.
+ * Thread safety (127.595): a store's mutex serialises its collection list,
+ * flush and close; each collection's own lock serialises upsert, delete,
+ * deletebefore, search, count and the save of that collection.  So a store
+ * or collection handle may be shared between threads (`sc` tasks), and each
+ * call sees and leaves one whole state.  A save writes a uniquely named
+ * temporary and renames it over the collection file, so concurrent saves of
+ * one file -- even through two stores opened on one directory -- leave one
+ * save's whole content.  vecstore_close (the C API's release) must not race
+ * other calls on the same store; the toke glue uses vecstore_retire, which
+ * may.
  *
  * No external dependencies beyond libc and pthreads.
  *

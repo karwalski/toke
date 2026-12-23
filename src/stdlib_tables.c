@@ -764,6 +764,7 @@ const StdlibDecl g_stdlib_decls[] = {
     {"tk_bounds_trap", "declare void @tk_bounds_trap(i64, i64)", 0},  /* 124.2a: RT003 OOB */
     {"tk_nil_trap", "declare void @tk_nil_trap(i32)", 0},  /* 124.2d: RT005 nil-deref */
     {"tk_reraise_trap", "declare void @tk_reraise_trap(i8*, i8*)", 0},  /* 127.225: RT010 re-raise into another error type */
+    {"tk_match_trap", "declare void @tk_match_trap(i8*, i64)", 0},  /* 127.581: RT012 sum match with no arm for the variant */
     {"llvm.sadd.with.overflow.i64", "declare {i64, i1} @llvm.sadd.with.overflow.i64(i64, i64)", 1},
     {"llvm.uadd.with.overflow.i64", "declare {i64, i1} @llvm.uadd.with.overflow.i64(i64, i64)", 0}, /* 127.217: u64 */
     {"llvm.usub.with.overflow.i64", "declare {i64, i1} @llvm.usub.with.overflow.i64(i64, i64)", 0},
@@ -1109,11 +1110,10 @@ int stdlib_glue_ignores_only_arg(const char *sym) {
  */
 static const char *const g_err_slot_bare[] = {
     /* BEGIN 127.238 bare-glue exceptions */
-    /* db (121.49: one/many/oneon/manyon fill the slot now) */
-    "tk_db_open_w",
+    /* db (121.49: one/many/oneon/manyon fill the slot now; open left
+     * 2026-12-23, 127.588 -- it raises $connection) */
     /* http: stream/streamnext left 2026-09-30 (121.53 (2)) -- they raise httperr */
-    /* vecstore */
-    "tk_vecstore_collection_w", "tk_vecstore_open_w",
+    /* vecstore: open/collection left 2026-12-23 (127.588) -- they raise vecerr */
     /* END 127.238 bare-glue exceptions */
     NULL
 };

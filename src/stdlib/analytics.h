@@ -60,6 +60,9 @@ typedef struct {
 typedef struct {
     uint64_t *outlier_indices;  /* row indices where z-score > threshold */
     uint64_t  noutliers;
+    int       oom;              /* 127.635: 1 = the index array could not be
+                                 * allocated; 0 with no indices is a column
+                                 * with no outlier (or no row) */
 } AnomalyResult;
 
 /* -------------------------------------------------------------------------

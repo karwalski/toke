@@ -95,7 +95,7 @@ EOF
 # ── the field is judged as the type it now has ──────────────────────────
 printf 'm=n1;i=io:std.io;i=http:std.http;\nf=main():i64{%slet x:i64=r.headers.get(0).get(0);<x};\n' "${REQ}" > n1.tk
 out="$("${TKC}" --check n1.tk 2>&1)"; rc=$?
-if [ "${rc}" -eq 1 ] && printf '%s' "${out}" | grep -q '"error_code":"E4031".*"expected":"i64","got":"str"'; then
+if [ "${rc}" -eq 1 ] && grep -q '"error_code":"E4031".*"expected":"i64","got":"str"' <<<"${out}"; then
     pass 'let x:i64= a [[str]] field element is E4031 (expected i64, got str)'
 else fail "n1: want exit 1 and E4031 i64 vs str, got exit ${rc}: ${out}"; fi
 

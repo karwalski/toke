@@ -113,7 +113,7 @@ else
     for n in time.nowms time.nowunix time.unixnow db.nowms sys.cpucount \
              sys.platform sys.chipname file.tempdir process.homedir \
              str.nowiso8601; do
-        if printf '%s\n' "${out}" | grep -qxF "${n} ok"; then
+        if grep -qxF "${n} ok" <<<"${out}"; then
             pass "${n}() runs and returns a value"
         else
             fail "${n}(): got [$(printf '%s\n' "${out}" | awk -v p="${n} " 'index($0,p)==1' | head -1)]"

@@ -162,7 +162,9 @@ Binds a TCP socket on `port` and accepts TLS connections in a loop, invoking `cb
 
 The handler owns the connection and must end it with `tls.close`; the listener never closes it. A connection the handler leaves open keeps its socket, its TLS session and its `tlsconn` record (about 40 bytes, plus its entry in the runtime's handle table, 138.61) until the process exits, so a long-running listener whose handler skips `tls.close` grows without bound.
 
-Returns `false` at once if the socket cannot be bound or the TLS context cannot be created. Otherwise it does not return: it runs until the process exits.
+Returns `false` at once if the socket cannot be bound or the TLS context cannot be created. Otherwise it runs until the process exits, and returns only if accepting a connection fails in a way it cannot recover from, after an `error: tls.listen: accept failed: ...` line on stderr.
+
+When the process has no descriptor left for a new connection, `tls.listen` closes that connection through a reserved descriptor and keeps listening, with one `DIAGNOSTIC: kind=accept_fd_exhausted server=tls ...` line when this starts and one `kind=accept_resumed` line when it next accepts (see `docs/stdlib/http.md`, "Out of file descriptors"). Until 127.597 a full descriptor table, which a listener whose handlers keep connections open reaches, made `tls.listen` return and stop listening without a word.
 
 ### tls.connect(host: str; port: i32; cfg: tlsconfig): ?(tlsconn)
 
@@ -174,7 +176,7 @@ Reads available data. Returns `0` (the none sentinel) when the peer has closed t
 
 ### tls.write(conn: tlsconn; data: str): bool
 
-Writes `data`. `false` if the write failed, typically because the connection is closed.
+Writes `data`. `false` if the write failed, typically because the connection is closed. One call is one `SSL_write` of the whole of `data` under the connection's lock, so writes from two tasks on one connection are never interleaved (`docs/spec/semantics.md` 7.1.8).
 
 ### tls.close(conn: tlsconn): bool
 

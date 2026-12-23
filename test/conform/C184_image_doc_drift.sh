@@ -39,7 +39,7 @@ expect "1-docs-page-names-every-export" "$(missing "$ROOT/docs/stdlib/image.md")
 if [ ! -e "$ROOT/stdlib/image.md" ]; then
     # 135.14 (2026-10-07) removed the old page outright (archived outside the repo).
     expect "2-old-page-archived-or-complete" "removed" "removed"
-elif head -40 "$ROOT/stdlib/image.md" | grep -q '\*\*Archived 20[0-9][0-9]-[0-9][0-9]-[0-9][0-9]'; then
+elif head -40 "$ROOT/stdlib/image.md" | grep '\*\*Archived 20[0-9][0-9]-[0-9][0-9]-[0-9][0-9]' >/dev/null; then
     expect "2-old-page-archived-or-complete" "archived" "archived"
 else
     expect "2-old-page-archived-or-complete" "$(missing "$ROOT/stdlib/image.md")" "none"

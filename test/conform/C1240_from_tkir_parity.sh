@@ -60,7 +60,7 @@ out="$(cd "${REPO_ROOT}" && TOKE="${TKC}" python3 scripts/diff_tkir.py --strict 
         test/standalone test/e2e test/codegen 2>&1)"
 rc=$?
 summary="$(printf '%s\n' "${out}" | grep '^diff_tkir:')"
-if [ "${rc}" -eq 0 ] && printf '%s\n' "${summary}" | grep -q "DIFFERENT 0, UNSTRUCTURED 0"; then
+if [ "${rc}" -eq 0 ] && grep -q "DIFFERENT 0, UNSTRUCTURED 0" <<<"${summary}"; then
     pass "IR identical for every program: ${summary#diff_tkir: }"
 else
     fail "IR parity: $(printf '%s\n' "${out}" | tail -8)"

@@ -186,9 +186,15 @@ f=i64(y:$yamlval;key:$str):i64!$yamlerr
 f=f64(y:$yamlval;key:$str):f64!$yamlerr
 f=bool(y:$yamlval;key:$str):bool!$yamlerr
 f=arr(y:$yamlval;key:$str):@$yamlval!$yamlerr
-f=fromjson(s:$str):$str
+f=fromjson(s:$str):$str!$yamlerr
 f=tojson(s:$str):$str
 ```
+
+`$yamlerr` is `$parse`, `$type`, `$missing` or `$toolarge` (each `$str`).
+`fromjson` indents every element two columns per level of nesting; it returns
+`$toolarge`, never a truncated document, when the YAML would exceed 1 MiB + 64
+bytes per input byte or 256 MiB, whichever is smaller, or a value is nested
+more than 256 levels deep (127.577; `docs/stdlib/yaml.md`).
 
 ### std.i18n
 
@@ -505,9 +511,11 @@ Module style only (`i=fmt:std.fmt;`). Every function returns a fresh string; `fm
 ```text
 f=exec(cmd:$str):$str
 f=spawn(argv:@$str):$handle!$processerr
-f=wait(h:$handle):i32
+f=wait(h:$handle):i32!$waiterr
 f=kill(h:$handle):bool
 ```
+
+`process.wait`'s `$ok` is the child's exit status, 0..255; `$waiterr` is `$signaled:i32` (the signal that ended the child), `$badhandle:$str` or `$io:$str` (127.596). `process.exitcode` is withdrawn.
 
 ### std.crypto
 
@@ -680,6 +688,39 @@ none. `fault` XML-escapes its three fields, and the `wsse*` calls build
 WS-Security header fragments from their escaped arguments (a PasswordText
 `UsernameToken`, a `Timestamp`); they do no hashing or clock reads.
 
+### std.csv
+
+```text
+t=$csverr
+f=readeropts(data:@(byte);o:$csvopts):$csvreader!$csverr
+f=next(r:$csvreader):$csvrow!$csverr
+```
+
+`$csverr` is `{msg:$str; line:u64; kind:$str}`; `kind` is one of `eof`, `opts`,
+`empty`, `bom`, `encoding`, `delimiter`, `quote`, `ragged`, `toolarge`, `badarg`
+or `nomem`. Under `opts.ragged` `"pad"` a short row is lengthened with `""`
+fields to the first row's width, so the fields made grow with width x rows; over
+a reader's life padding adds at most 1 Mi + 8 empty fields per input byte, and
+never more than 32 Mi. The row that would pass the bound is refused with kind
+`toolarge`, never handed out half-padded, and the reader ends (127.578;
+`docs/stdlib/csv.md`).
+
+### std.template
+
+```text
+t=$tmplerr
+f=render(t:$tmpl;vars:$tmplvars):$str!$tmplerr
+f=renderfile(path:$str;vars:$tmplvars):$str!$tmplerr
+```
+
+`$tmplerr` is `{msg:$str; pos:u64; kind:$str}`; `kind` is `compile`, `file` or
+`toolarge` (127.579). An `{{#each}}` writes its body once per item, so a render's
+output grows with body x items; `render` and `renderfile` return `toolarge`,
+never a truncated result, when the output would exceed 1 MiB + 64 bytes per input
+byte (the template, the registered partials, every var's key and value) or
+256 MiB, whichever is smaller, or the render would take more steps (nodes
+rendered and `{{#each}}` items visited) than that number (`docs/stdlib/template.md`).
+
 ## Generated from the interfaces
 
 Generated from `stdlib/*.tki`, so that every public type and every function whose types
@@ -792,11 +833,10 @@ f=sha256verify(a:$str;b:$str):bool
 
 Not listed: 2 further `"gen":"abi"` exports of `stdlib/crypto.tki`, whose types are ABI placeholders (only the arity is declared).
 
-### std.csv (generated)
+### std.csv: exports not listed above (generated)
 
 ```text
 t=$csvdialect
-t=$csverr
 t=$csvopts
 t=$csvreader
 t=$csvrow
@@ -806,12 +846,10 @@ f=close(a:$csvreader):void
 f=dialect(a:$csvreader):$csvdialect
 f=flush(a:$csvwriter):@(byte)
 f=header(a:$csvreader):@($str)!$csverr
-f=next(a:$csvreader):$csvrow!$csverr
 f=opts(a:$str;b:$str;c:$str;d:$str;e:$str;f:bool):$csvopts
 f=parse(a:@(byte)):@($csvrow)!$csverr
 f=raggedreport(a:$csvreader):@($str)
 f=reader(a:@(byte);b:u8):$csvreader
-f=readeropts(a:@(byte);b:$csvopts):$csvreader!$csverr
 f=serialize(a:@(@($str))):$str
 f=sniff(a:@(byte)):$csvdialect!$csverr
 f=writer(a:u8):$csvwriter
@@ -1246,11 +1284,12 @@ f=runs(a:$pdfdoc;b:i64):@(textrun)!pdferr
 ```text
 t=$handle
 t=$processerr
+t=$waiterr
 f=stderr(a:$handle):$str!$processerr
 f=stdout(a:$handle):$str!$processerr
 ```
 
-Not listed: 12 further `"gen":"abi"` exports of `stdlib/process.tki`, whose types are ABI placeholders (only the arity is declared).
+Not listed: 11 further `"gen":"abi"` exports of `stdlib/process.tki`, whose types are ABI placeholders (only the arity is declared).
 
 ### std.queue (generated)
 
@@ -1422,17 +1461,14 @@ f=scope():i64
 f=spawn(a:i64;b:i64):i64
 ```
 
-### std.template (generated)
+### std.template: exports not listed above (generated)
 
 ```text
 t=$tmpl
-t=$tmplerr
 t=$tmplvars
 f=compile(a:$str):$tmpl!$tmplerr
 f=escape(a:$str):$str
 f=html(a:$str;b:@($str:$str);c:@$str):$str
-f=render(a:$tmpl;b:$tmplvars):$str!$tmplerr
-f=renderfile(a:$str;b:$tmplvars):$str!$tmplerr
 f=vars(a:@($str:$str)):$tmplvars
 ```
 

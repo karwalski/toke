@@ -29,6 +29,8 @@ A toke program does not allocate in per-function or per-scope arenas. Every valu
 
 An error value is boxed in a per-thread buffer that is reused (127.109). A string literal is static (§1.4).
 
+A struct or sum box that a function returns may instead be built in its caller's stack frame, when the compiler proves that no toke value can reach the box once that frame returns (the return slot, story 127.236, `docs/runtime-abi.md` §5.1). The frame's exit releases it, which §1.3 permits. A program cannot observe the difference.
+
 ### 1.2 The `{arena}` Block
 
 `{arena ... }` is a statement whose body is a statement list. It is parsed and type-checked, and the checker reports E5001 for a value that escapes it under the rule of §2.4. **It does not release memory.** Its body runs as any other block does, and the values made in it live under the same rules as values made anywhere else (§1.3).
@@ -88,7 +90,7 @@ Array copy-on-write (ADR-0006) preserves value semantics: a mutation of an array
 
 ### 2.4 Escape From an `{arena}` Block
 
-E5001 is reserved for a value that escapes an `{arena}` block. As shipped, the checker's rule is narrow: inside an `{arena}` block, at any depth (in a nested `if` or `lp` body as well), assigning a value of a heap type (`str`, an array, a map, a struct or sum, a closure, or an error union whose value is one of these) to a module-level `mut` binding is E5001. The checker applies the rule when it knows the value's type; a value whose type it leaves unresolved is not rejected. A scalar (an integer, a float or a `bool`) is never allocated, so assigning one is not an escape. No other store, return or capture is rejected: an assignment to a binding of the enclosing function is accepted, and nothing outside an `{arena}` block is E5001. A module constant or a module-level immutable `let` cannot be assigned at all (E4070). Because `{arena}` releases nothing (§1.2), no escape leaves a dangling reference today.
+E5001 is reserved for a value that escapes an `{arena}` block. As shipped, the checker's rule is narrow: inside an `{arena}` block, at any depth (in a nested `if` or `lp` body as well), assigning a value of a heap type (`str`, an array, a map, a struct or sum, a closure, or an error union whose value is one of these) to a module-level `mut` binding is E5001. The checker applies the rule when it knows the value's type; a value whose type it leaves unresolved is not rejected. The result of a receiver `.append(e)` or `.push(e)` on an array of known type is that array type (story 127.530), so `{arena g=g.append(3)}` on a module-level `@i64` is E5001 as `{arena g=@(3)}` is; the same holds for `.set(i;v)` and `.pop()` on such an array (`.pop()` returns the shortened array, not the element) and for `.set(k;v)` on a map of known type (story 127.650). A scalar (an integer, a float or a `bool`) is never allocated, so assigning one is not an escape. No other store, return or capture is rejected: an assignment to a binding of the enclosing function is accepted, and nothing outside an `{arena}` block is E5001. A module constant or a module-level immutable `let` cannot be assigned at all (E4070). Because `{arena}` releases nothing (§1.2), no escape leaves a dangling reference today.
 
 Until story 127.526 (2026-11-24) the checker inspected the block's statement list as one node, so it never saw an assignment and E5001 was never emitted. The rule this section stated before 127.526, any assignment to a module-scope name, also rejected scalars, which never escape; the shipped rule is the part of it that matches the escape route the `{arena}` ADR proposes to reject (ADR-0016 D4, route E1).
 
@@ -129,7 +131,7 @@ The starting thread and the task therefore never observe a write by the other.
 A thread does not leave an `sc` block, by any exit, until every task started in it has completed (`semantics.md` §7.1.5). Task lifetimes are therefore contained within the block that started them. This is a checked property, not a convention:
 
 - the join is emitted on **every** exit edge of the block: falling off the end, `<` / `rt`, `<` in an `mt` arm, `br` out of an enclosing `lp`, and `!` propagation (*implemented by 127.571*);
-- a task handle cannot outlive its block: it cannot be returned, stored outside the block, passed as an argument or captured (E4083, `semantics.md` §7.1.6; *implemented by 127.570*).
+- a task handle cannot outlive its block: it cannot be returned, stored outside the block, passed as an argument or captured (E4083, `semantics.md` §7.1.6; *checked since 127.570*).
 
 Because nothing can refer to a task after its block, the runtime releases the block's task descriptors at its exit (§1.3 item 4).
 
@@ -139,7 +141,7 @@ A task's result is handed to the reader of its handle (`h()`) by the return rule
 
 ### 3.5 Tasks and `{arena}` Blocks
 
-Regions are per thread (ADR-0016 D3). A task allocates on its own thread outside any region of the thread that started it. A task expression inside an `{arena}` block must belong to an `sc` block that is also inside that `{arena}` block (E5003, `semantics.md` §7.1.9; *implemented by 127.570*), so the region outlives every task that can read values captured from it. A thread that runs a queued task inline masks its own region stack while it does (ADR-0017 O4, recorded for the ADR-0016 implementation), so the task allocates exactly as it would on a worker.
+Regions are per thread (ADR-0016 D3). A task allocates on its own thread outside any region of the thread that started it. A task expression inside an `{arena}` block must belong to an `sc` block that is also inside that `{arena}` block (E5003, `semantics.md` §7.1.9; *checked since 127.570*), so the region outlives every task that can read values captured from it. A thread that runs a queued task inline masks its own region stack while it does (ADR-0017 O4, recorded for the ADR-0016 implementation), so the task allocates exactly as it would on a worker.
 
 ---
 

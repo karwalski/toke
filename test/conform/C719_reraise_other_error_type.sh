@@ -33,8 +33,10 @@
 #   9.  same sum re-raised: the payload passes ("y boom").
 #   10. same-layout records: the payload passes ("rb rm 7").
 #   11. explicit mapping with `mt`: compiles, prints the mapped variant.
-#   12. a std.* callee (`str.toint(s)!$err`) into a user sum: compiles, the
-#       failure still reaches the caller's $err arm (127.56/C001 behaviour).
+#   12. a std.* callee (`str.toint(s)!$err`) into a user sum: since 127.587
+#       E4076 too (a std record cannot become a sum's variant; C2481 owns the
+#       std rule); declared with the callee's own `!$parseerr`, it compiles and
+#       the failure still reaches the caller's $err arm (127.56/C001).
 #
 # Red on main (996c367c): cases 1-8 compile clean (case 1 prints "r 0"; case
 # 8's error path prints "err" and exits 0), so 10 of 19 assertions fail.
@@ -156,11 +158,17 @@ printf '%s\nf=outer(n:i64):i64!$eb{<mt inner(n){$ok:v v+1;$err:e <$eb{$q:9}}};\n
 expect "11-explicit-mapping-checks" "$(codes p11.tk)" ""
 expect "11-explicit-mapping-runs" "$(runs p11.tk)" "q 9 "
 
-# ── 12. control: std.* callee into a user sum ─────────────────────────
-cat > "${WORK}/p12.tk" <<'EOF'
+# ── 12. a std.* callee into a user sum (127.587), and its repair ───────
+cat > "${WORK}/p12e.tk" <<'EOF'
 m=t;i=io:std.io;i=str:std.str;
 t=$err{$bad:$str};
 f=num(s:$str):i64!$err{let v=str.toint(s)!$err;<v};
+f=main():i64{<0};
+EOF
+expect "12-std-callee-into-sum-is-E4076" "$(codes p12e.tk)" "E4076 "
+cat > "${WORK}/p12.tk" <<'EOF'
+m=t;i=io:std.io;i=str:std.str;
+f=num(s:$str):i64!$parseerr{let v=str.toint(s)!$parseerr;<v};
 f=main():i64{
   let c=mt num("zz"){$ok:v v;$err:e 200};
   let d=mt num("42"){$ok:v v;$err:e 200};
@@ -168,7 +176,7 @@ f=main():i64{
   <0
 };
 EOF
-expect "12-std-callee-checks" "$(codes p12.tk)" ""
+expect "12-std-callee-own-type-checks" "$(codes p12.tk)" ""
 expect "12-std-callee-runs" "$(runs p12.tk)" "badint=200 goodint=42 "
 
 echo ""

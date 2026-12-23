@@ -77,11 +77,21 @@ static int64_t db_raise_msg(DbErrKind kind, const char *msg) {
 
 /* 125.1 / 138.6: db.open(dsn) -> u64!DbErr.  Returns the new connection's
  * handle (>= 1, a fresh one on every call) or 0 on failure.  db_connect is
- * capability-gated (fs.read + fs.write). */
+ * capability-gated (fs.read + fs.write).
+ *
+ * 127.588: a failure raises $connection with the reason, and success clears
+ * the slot, so db.open is a slot wrapper like the rest of the module.  Until
+ * 2026-12-23 it returned a bare 0 and stored no box (it was on the bare-glue
+ * list in stdlib_tables.c): the $err arm was taken on the value sentinel with
+ * `e` nil, so `mt e {$connection:m ..}` died RT005 (C531). */
 int64_t tk_db_open_w(int64_t dsn) {
-    if (!dsn) return 0;
-    int64_t id = db_connect((const char *)(intptr_t)dsn);
-    return id > 0 ? id : 0;
+    if (!dsn) return db_raise_msg(DB_ERR_CONNECTION, "db.open: null dsn");
+    char why[512];
+    int64_t id = db_connect_why((const char *)(intptr_t)dsn, why, sizeof why);
+    if (id <= 0)
+        return db_raise_msg(DB_ERR_CONNECTION, tk_err_msg("db.open: %s", why[0] ? why : "cannot open"));
+    tk_current_error = 0;
+    return id;
 }
 
 /* 125.1: db.close() closes the default connection (the lowest-numbered one
@@ -316,6 +326,9 @@ int64_t tk_db_print_w(int64_t rows) {
     if (!rows) return 0;
     int64_t *ptr = (int64_t *)(intptr_t)rows;
     int64_t count = ptr[-1];
+    /* 127.576: several printf calls per row, so stdout's lock is held for the
+     * whole call: one db.print is one unit, never torn by another task. */
+    flockfile(stdout);
     for (int64_t i = 0; i < count; i++) {
         if (!ptr[i]) continue;
         Row r = row_view(ptr[i]);
@@ -326,6 +339,7 @@ int64_t tk_db_print_w(int64_t rows) {
         row_view_free(&r);
         printf("\n");
     }
+    funlockfile(stdout);
     return 0;
 }
 

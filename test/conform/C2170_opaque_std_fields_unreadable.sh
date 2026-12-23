@@ -48,13 +48,13 @@ refused() {
     local name="$1" want="$2" out
     out="$("${TKC}" --check "${name}.tk" 2>&1)"
     if [ $? -eq 0 ]; then fail "${name}: --check passed"; return; fi
-    if ! printf '%s\n' "${out}" | grep -q '"error_code":"E4034"'; then
+    if ! grep -q '"error_code":"E4034"' <<<"${out}"; then
         fail "${name}: no E4034: $(printf '%s' "${out}" | head -1 | cut -c1-200)"; return
     fi
-    if ! printf '%s\n' "${out}" | grep -q "\"got\":\"${want}\""; then
+    if ! grep -q "\"got\":\"${want}\"" <<<"${out}"; then
         fail "${name}: got is not ${want}: $(printf '%s' "${out}" | head -1 | cut -c1-300)"; return
     fi
-    if printf '%s\n' "${out}" | grep '"error_code":"E4034"' | grep -q '"fix"'; then
+    if printf '%s\n' "${out}" | grep '"error_code":"E4034"' | grep '"fix"' >/dev/null; then
         fail "${name}: E4034 carries a fix"; return
     fi
     pass "${name}: E4034 got=${want}, no fix"

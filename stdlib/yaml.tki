@@ -28,6 +28,10 @@
         {
           "name": "$missing",
           "type": "str"
+        },
+        {
+          "name": "$toolarge",
+          "type": "str"
         }
       ]
     },
@@ -104,7 +108,7 @@
       "params": [
         "str"
       ],
-      "return": "str"
+      "return": "str!yamlerr"
     },
     {
       "kind": "func",

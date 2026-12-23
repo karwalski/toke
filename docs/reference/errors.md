@@ -617,6 +617,21 @@ The last statement of a branch of an expression-`if` is that `if`'s value, so
 a match there is used too (story 127.252): `let a=if(c){ mt g() {$ok:v v} }el{ 5 };`
 is E4010. An `if` standing as a statement discards its branches' values.
 
+A match on a value of a sum type must have an arm for every variant -- a sum
+declared here, in another module, or in a std interface (story 127.581). That
+includes the error sum of a fallible call matched in its `$err` arm, which is
+where a std error sum gaining a variant used to misroute an old match to its
+last arm. The grammar has no wildcard arm: list each variant, or handle the
+error side with an `$err:e` arm that does not match on `e`. A value of a std
+sum is judged wherever it flows (story 127.585): a `mut.` copy, a record
+field, an array element, or a user function's `$fileerr` result.
+<!-- skip-check -->
+```text
+mt file.read(p) {$ok:v v;$err:e mt e {$notfound:m "none"}}
+```
+
+Triggers E4010 (non-exhaustive match: missing variant(s) 'permission', 'io', ...), with no `fix`.
+
 **Fix:** Add the missing match arm(s) to cover all cases.
 
 ---
@@ -1254,7 +1269,7 @@ the intended pattern is not knowable from the rejected one.
 
 ### E4076
 
-**`!` re-raises a user error into a different error type**
+**`!` re-raises a user error into a different error type, or a std error into a sum of another type**
 
 | Field    | Value |
 |----------|-------|
@@ -1271,9 +1286,14 @@ Owner decision 2026-10-01 §2.3 made it a check-time error.
 
 The error passes through `!` into the same type, or into a record whose
 fields have the same types in the same order. Any other pair of named sum
-or record types is E4076. A `std.*` callee is not judged here (its failure
-is re-raised without a payload, as before), and neither are `!str`,
-`!$none`, or a type the checker cannot resolve. There is no `fix`, because
+or record types is E4076. A `std.*` callee (story 127.587), or a value
+bound from one (`let r=toml.load(s); r!$serr`), is judged when this
+function's error type is a sum: a std record, a `str` error, or a variant of
+another sum cannot become one of the sum's variants, so re-raising it into a
+sum of another type is E4076 (it used to be re-raised as a box with no
+variant, which a match on it could not dispatch). Into a record, a std error
+is not judged here (a record of the same layout passes through). Neither are
+`!str`, `!$none`, or a type the checker cannot resolve. There is no `fix`, because
 the repair is a choice: declare the function with the callee's error type,
 or match the error and return a value of this function's own type:
 `mt inner(n){$ok:v v;$err:e <$eb{$q:1}}`.
@@ -1289,6 +1309,14 @@ t=$ea{$x:i64;$y:str};
 t=$eb{$p:str;$q:i64};
 f=inner(n:i64):i64!$ea{if(n>0){<$ea{$y:"boom"}};<n};
 f=outer(n:i64):i64!$eb{let v=inner(n)!$eb;<v+1};
+```
+
+<!-- skip-check -->
+```text
+m=test;
+i=toml:std.toml;
+t=$serr{$bad:str;$worse:i64};
+f=viasum(s:str):i64!$serr{let v=toml.load(s)!$serr;<1};
 ```
 
 ### E4077
@@ -1422,6 +1450,111 @@ f=w():i64{<42};
 f=main():i64{let s=task.scope();let h=task.spawn(s;w());<0};
 ```
 
+### E4082
+
+**A task expression `sc E` is not inside an `sc{...}` block of its own function body**
+
+| Field    | Value |
+|----------|-------|
+| Severity | error |
+| Stage    | type_check |
+
+ADR-0017 D2: a task belongs to the innermost `sc{...}` block around it, and
+the block does not end until the task has finished. A task expression with
+no enclosing block has nothing to wait for it. A closure's body is a
+function of its own, so a task in a closure must sit in an `sc` block inside
+that closure; an `sc` block around the closure does not count, because the
+closure could run after that block ends. No `fix`: where the block belongs
+is a design choice.
+
+<!-- skip-check -->
+```text
+m=test;
+f=w():i64{<1};
+f=main():i64{let h=sc w();<0};
+```
+
+### E4083
+
+**A task handle escapes the `sc` block that started its task**
+
+| Field    | Value |
+|----------|-------|
+| Severity | error |
+| Stage    | type_check |
+
+ADR-0017 D4 (semantics.md §7.1.4): a handle `sc():T`, or an array or map
+that holds handles, is valid only inside the block that started its task.
+The checker reports it on each route out: returned with `<`; passed as an
+argument to a call (other than an array or map method such as `append` or
+`set` on a collection of handles inside the block); assigned to a binding
+declared outside the block; captured by a closure; used as a map key; read
+by the call of another task (`sc h()`, or a task whose receiver holds
+handles). It also reports the handle type written where a handle can only
+outlive its block: a function parameter or return type, a function type, a
+record field, a module-level binding or constant, a map key type, and a
+pointer type. No `fix`: whether to read the handle first or move the block
+is the author's choice.
+
+<!-- skip-check -->
+```text
+m=test;
+f=w():i64{<1};
+f=main():i64{sc{let h=sc w();<h};<0};
+```
+
+### E4084
+
+**The result of a fallible task is not read on every path through its block**
+
+| Field    | Value |
+|----------|-------|
+| Severity | error |
+| Stage    | type_check |
+
+ADR-0017 D3, owner resolution 5: the result of a task whose function
+returns `T!E` carries an error, so it must be read, `h()`, on every path
+from the task to the end of its `sc` block. A path is cut short by `<`, by
+`br` out of a loop, and by a `!` that propagates; each of those counts. The
+diagnostic is at the task and names the path that misses the read: the end
+of the block, a line's `<`, `br` or `!`, an assignment that replaces the
+handle before it is read, or a task never bound to a name. A read inside a
+loop body counts only for a collection element (`hs.get(i)()`), which the
+loop reads in turn; a plain `h()` in a loop body may run zero times. The
+idiom is to read every handle first and unwrap after:
+`let ra=a();let rb=b();let x=ra!$e;`. No `fix`.
+
+<!-- skip-check -->
+```text
+m=test;
+t=$oops{code:i64};
+f=ld():i64!$oops{<1};
+f=main():i64{sc{let h=sc ld();};<0};
+```
+
+### E4085
+
+**The operand of an `sc` task is not a call**
+
+| Field    | Value |
+|----------|-------|
+| Severity | error |
+| Stage    | type_check |
+
+ADR-0017 D1: `sc E` starts the call `E` as a task, so `E` must be a call: a
+function call `sc f(x)`, a call of a function value `sc g()`, a closure
+called in place `sc fn():T{..}()`, or a receiver call `sc m.f(x)`. A
+function reference `sc &f`, an uncalled function value `sc g`, a variant
+constructor, and any other expression are E4085. No `fix`: `sc f` could
+mean `sc f()` or something else; that is not decidable.
+
+<!-- skip-check -->
+```text
+m=test;
+f=w():i64{<1};
+f=main():i64{sc{let h=sc &w;};<0};
+```
+
 ## Arena Errors (E5xxx)
 
 ### E5001
@@ -1450,6 +1583,28 @@ f=keep(n:i64):i64{{arena g="n=\(n)"};<0};
 | Stage    | arena_check |
 
 Emitted for statements that follow a `<` return in the same block.
+
+### E5003
+
+**A task started inside an `{arena}` block belongs to an `sc` block outside it**
+
+| Field    | Value |
+|----------|-------|
+| Severity | error |
+| Stage    | arena_check |
+
+ADR-0017 D5: a task's block waits for it at its end. When the block is
+outside an `{arena}` block and the task starts inside it, the task can
+still be running when the region ends, and could outlive what it uses. Open
+the `sc{...}` block inside the `{arena}` block. Emitted by the type checker's
+`sc` pass; the stage is that of the code. No `fix`.
+
+<!-- skip-check -->
+```text
+m=test;
+f=w():i64{<1};
+f=main():i64{sc{{arena let h=sc w();}};<0};
+```
 
 ## Codegen / Internal Errors (E9xxx)
 
@@ -1735,6 +1890,59 @@ error before clang would run, naming the value, and exits 3 (`TKC_EXIT_USAGE`). 
 clang and is unaffected. Set `TKC_CC` to a clang executable, unset it, or
 rebuild `tkc`. No `fix`: the right path is not knowable from the diagnostic
 (121.28, audit-120 compiler-toolchain COM-04).
+
+### E9036
+
+**A construct the language specifies is not yet implemented by this compiler**
+
+| Field    | Value |
+|----------|-------|
+| Severity | error |
+| Stage    | codegen |
+
+The program uses a construct that the specification defines and the
+checker accepts, but that this compiler cannot yet compile. The program is
+not wrong; the compiler is behind the specification. `--check` judges the
+program as usual (since 127.570 the ADR-0017 forms have their own rules,
+E4082-E4085 and E5003); a build, `--emit-llvm` or `--emit-tkir` stops before
+lowering, so such a program is never compiled into wrong code. Today it is
+emitted for the ADR-0017 structured-concurrency forms, once per occurrence:
+the task expression `sc E` (`got` = `sc E`) and the task handle type
+`sc():T` (`got` = `sc():T`). The message names the story that lowers them,
+127.571; until it lands a concurrent program that must run uses `std.task`
+(semantics.md §7.1, status note). No `fix`: there is nothing to repair in
+the program. The code was added at the end of the E9xxx series rather than
+borrowing a type-checker code, because a type-checker code would report a
+valid program as ill-typed.
+
+<!-- skip-check -->
+```text
+m=test;
+f=w():i64{<1};
+f=main():i64{sc{let h=sc w();};<0};
+```
+
+### E9037
+
+**`--fmt` declined; source echoed unchanged**
+
+| Field    | Value |
+|----------|-------|
+| Severity | error |
+| Stage    | codegen |
+
+`tkc --fmt` changes a program's layout, never its tokens, so `tkc --min` of
+the formatted text equals `tkc --min` of the source (story 131.157). It
+checks this on every run: when the formatted text would lex to other tokens
+than the source -- that is, be a different program -- it writes the source
+to stdout byte for byte, emits this record at the first token that would
+differ, and exits **4** (`TKC_EXIT_DECLINED`), as `--migrate` declines with
+E9026. The playground's `tkc_format_source` returns the same record and no
+text. A decline on default-syntax source is a formatter defect; please report
+it with the source. Under `--legacy` --fmt declines on every program that
+uses legacy spellings: the formatter writes the default syntax, and that
+conversion is `--migrate`'s job. No `fix`: there is nothing to repair in the
+program.
 
 ## Package Resolution (E9011--E9014, E9025, E9028--E9035, W9010, W9011)
 

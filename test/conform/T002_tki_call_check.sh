@@ -75,7 +75,7 @@ check_case() {
         FAIL=$((FAIL + 1))
         return
     fi
-    if [ -n "${pattern}" ] && ! printf '%s' "${out}" | grep -q "${pattern}"; then
+    if [ -n "${pattern}" ] && ! grep -q "${pattern}" <<<"${out}"; then
         echo "  FAIL: ${name}: diagnostics did not match [${pattern}]"
         echo "${out}" | sed 's/^/      /' | head -5
         FAIL=$((FAIL + 1))
@@ -128,8 +128,8 @@ f=main():i64{
 #      not a rewrite (AGENTS.md §6); only a "did you mean" match is offered. ──
 printf '%s\n' 'm=t;' 'i=tpl:tplmod;' 'f=main():i64{' '  tpl.zzqqwwxx();' '  <0' '};' > case.tk
 out="$("${TKC}" --check --diag-json -I . case.tk 2>&1)"
-if printf '%s' "${out}" | grep -q '"error_code":"E4027"' \
-   && ! printf '%s' "${out}" | grep -q '"fix":'; then
+if grep -q '"error_code":"E4027"' <<<"${out}" \
+   && ! grep -q '"fix":' <<<"${out}"; then
     echo "  PASS: E4027 with no near miss carries no fix"; PASS=$((PASS + 1))
 else
     echo "  FAIL: E4027 with no near miss carries no fix"

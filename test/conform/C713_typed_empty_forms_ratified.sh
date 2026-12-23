@@ -125,10 +125,11 @@ expect "5b-type-in-value-position-is-E4033" "$(codes "${WORK}/e2.tk")" "E4033"
 
 # ── 6. the grammar names them ────────────────────────────────────────────
 G="${REPO_ROOT}/docs/spec/grammar.ebnf"
+# 127.569: the typed-empty alternatives also admit the task handle type ScType.
 expect "6a-grammar-typed-empty-array" \
-    "$(grep -c "'@' '(' '\$' IDENT ')'" "$G")" 1
+    "$(grep -c "'@' '(' ( '\$' IDENT | ScType ) ')'" "$G")" 1
 expect "6b-grammar-typed-empty-map" \
-    "$(grep -c "'@' '(' '\$' IDENT ':' ( '\$' IDENT | ArrayLit | MapLit ) ')'" "$G")" 1
+    "$(grep -c "'@' '(' '\$' IDENT ':' ( '\$' IDENT | ScType | ArrayLit | MapLit ) ')'" "$G")" 1
 expect "6c-semantics-names-them" \
     "$(grep -c 'Typed-empty' "${REPO_ROOT}/docs/spec/semantics.md")" 4
 

@@ -56,8 +56,19 @@ struct TkOcrPage {
     uint32_t  count;
 };
 
-static TkOcrErr    g_err_code = OCR_ERR_NONE;
-static char        g_err_msg[512] = "";
+/* THREAD-LOCAL (127.598).  One process-wide record until then: two tasks
+ * recognising at once (ADR-0017 tasks run on pool threads) raced on it, and
+ * one task's $err arm could bind the other's kind and message.  ocr_glue.c
+ * reads it in the same C frame as the call that set it and copies it into
+ * the error box, so the failure travels in the result; a C call never
+ * yields, so the thread that wrote it is the thread that reads it. */
+#if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L
+#  define OCR_TLS _Thread_local
+#else
+#  define OCR_TLS __thread
+#endif
+static OCR_TLS TkOcrErr g_err_code = OCR_ERR_NONE;
+static OCR_TLS char     g_err_msg[512];
 
 static const char *err_kind_name(TkOcrErr e)
 {

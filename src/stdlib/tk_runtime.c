@@ -502,14 +502,20 @@ static void put_json_string(const char *s) {
     strbuf_free(&b);
 }
 
+/* 127.576: the printers below make one stdio call per element, so each
+ * holds stdout's lock (flockfile) for the whole value: one json.print is one
+ * line, never torn by another task's output (docs/spec/semantics.md 7.1.8). */
 void tk_json_print_str(const char *val) {
     if (!val) { printf("null\n"); return; }
+    flockfile(stdout);
     put_json_string(val);
     putchar('\n');
+    funlockfile(stdout);
 }
 
 void tk_json_print_arr(int64_t *data) {
     int64_t len = data[-1];
+    flockfile(stdout);
     putchar('[');
     for (int64_t i = 0; i < len; i++) {
         if (i) putchar(',');
@@ -517,10 +523,12 @@ void tk_json_print_arr(int64_t *data) {
     }
     putchar(']');
     putchar('\n');
+    funlockfile(stdout);
 }
 
 void tk_json_print_arr_bool(int64_t *data) {
     int64_t len = data[-1];
+    flockfile(stdout);
     putchar('[');
     for (int64_t i = 0; i < len; i++) {
         if (i) putchar(',');
@@ -528,6 +536,7 @@ void tk_json_print_arr_bool(int64_t *data) {
     }
     putchar(']');
     putchar('\n');
+    funlockfile(stdout);
 }
 
 void tk_json_print_f64(double val) {
@@ -535,6 +544,7 @@ void tk_json_print_f64(double val) {
 }
 
 void tk_json_print_arr_str(const char **data, int64_t len) {
+    flockfile(stdout);
     putchar('[');
     for (int64_t i = 0; i < len; i++) {
         if (i) putchar(',');
@@ -543,6 +553,7 @@ void tk_json_print_arr_str(const char **data, int64_t len) {
     }
     putchar(']');
     putchar('\n');
+    funlockfile(stdout);
 }
 
 /* ── Array / string concat ──────────────────────────────────────── */
@@ -700,6 +711,17 @@ void tk_reraise_trap(const char *from, const char *to) {
     fprintf(stderr, "RT010: error of type $%s re-raised with '!' into a "
             "function whose error type is $%s\n",
             from ? from : "?", to ? to : "?");
+    exit(1);
+}
+
+/* 127.581: RT012 -- a match on a sum value whose tag no arm names.  The
+ * checker (E4010) requires every variant of a sum it can establish to have an
+ * arm, so a well-typed program never reaches this; a value that arrives by a
+ * path the checker could not type stops here instead of taking an arm it does
+ * not belong to (the lowering's last arm used to be the default). */
+void tk_match_trap(const char *sum, int64_t tag) {
+    fprintf(stderr, "RT012: match on a $%s value: no arm for its variant (tag %lld)\n",
+            sum ? sum : "?", (long long)tag);
     exit(1);
 }
 

@@ -100,24 +100,53 @@ static int64_t llmresp_block(const char *content, uint64_t tin, uint64_t tout,
     return (int64_t)(intptr_t)b;
 }
 
+/* 127.588: a failure raises a real $llmerr {msg; code} box, so `$err:e`
+ * binds and `e.msg` / `e.code` can be read.  Until 2026-12-23 every failure
+ * here stored the payload-less flag 1 (runtime-abi.md 7.2): the $err arm was
+ * taken with `e` nil, and `e.msg` died RT005.  llm.c reports a provider
+ * rejection as "HTTP error <status>", so `code` is that status; it is 0 for
+ * a failure with no HTTP status (no client, a network error, a bad reply).
+ * The core's message is heap-allocated and owned here: it is copied into
+ * tk_err_msg's per-thread ring (tk_runtime.c) and freed. */
+static int64_t llm_raise(const char *op, const char *why) {
+    int64_t code = 0;
+    if (why && !strncmp(why, "HTTP error ", 11)) {
+        long st = strtol(why + 11, NULL, 10);
+        if (st > 0 && st < 1000) code = (int64_t)st;
+    }
+    int64_t *box = (int64_t *)tk_err_box(2 * (int64_t)sizeof(int64_t));
+    box[0] = (int64_t)(intptr_t)tk_err_msg("%s: %s", op, why && *why ? why : "failed");
+    box[1] = code;
+    tk_current_error = (int64_t)(intptr_t)box;
+    return 0;
+}
+/* The same, for a core result whose message this wrapper owns. */
+static int64_t llm_raise_owned(const char *op, const char *why, const char *dflt) {
+    llm_raise(op, why && *why ? why : dflt);
+    free((void *)why);
+    return 0;
+}
+
 int64_t tk_llm_complete_w(int64_t client, int64_t prompt) {
     TkLlmClient *c = llm_client_in(client);   /* 138.50 */
-    if (!c || !prompt) { tk_current_error = 1; return 0; }
+    if (!c) return llm_raise("llm.complete", "not a client made by llm.client");
+    if (!prompt) return llm_raise("llm.complete", "null prompt");
     TkLlmResp r = llm_complete(c, (const char *)(intptr_t)prompt, 0.7);
-    if (r.is_err || !r.content) { tk_current_error = 1; return 0; }
+    if (r.is_err || !r.content) return llm_raise_owned("llm.complete", r.err_msg, "empty response");
     tk_current_error = 0;
     return (int64_t)(intptr_t)r.content;
 }
 
 int64_t tk_llm_chat_w(int64_t client, int64_t messages) {
     TkLlmClient *c = llm_client_in(client);   /* 138.50 */
-    if (!c) { tk_current_error = 1; return 0; }
+    if (!c) return llm_raise("llm.chat", "not a client made by llm.client");
     uint64_t n = 0;
     TkLlmMsg *msgs = decode_llm_msgs(messages, &n);
-    if (!msgs) { tk_current_error = 1; return 0; }
+    if (!msgs) return llm_raise("llm.chat", messages && tk_arr_len(messages) > 0
+                                            ? "out of memory" : "no messages");
     TkLlmResp r = llm_chat(c, msgs, n, 0.7);
     free(msgs);
-    if (r.is_err || !r.content) { tk_current_error = 1; return 0; }
+    if (r.is_err || !r.content) return llm_raise_owned("llm.chat", r.err_msg, "empty response");
     tk_current_error = 0;
     return llmresp_block(r.content, r.input_tokens, r.output_tokens, c->model);
 }
@@ -151,16 +180,16 @@ static int             g_llm_nstreams = 0;
 
 int64_t tk_llm_chatstream_w(int64_t client, int64_t messages) {
     TkLlmClient *c = llm_client_in(client);   /* 138.50 */
-    if (!c) { tk_current_error = 1; return 0; }
+    if (!c) return llm_raise("llm.chatstream", "not a client made by llm.client");
     uint64_t n = 0;
     TkLlmMsg *msgs = decode_llm_msgs(messages, &n);
-    if (!msgs) { tk_current_error = 1; return 0; }
+    if (!msgs) return llm_raise("llm.chatstream", messages && tk_arr_len(messages) > 0
+                                                  ? "out of memory" : "no messages");
     TkLlmStream s = llm_chatstream(c, msgs, n, 0.7);
     free(msgs);
-    if (s.is_err || g_llm_nstreams >= TK_LLM_MAX_STREAMS) {
-        tk_current_error = 1;
-        return 0;
-    }
+    if (s.is_err) return llm_raise_owned("llm.chatstream", s.err_msg, "stream failed");
+    if (g_llm_nstreams >= TK_LLM_MAX_STREAMS)
+        return llm_raise("llm.chatstream", "too many open streams");
     tk_current_error = 0;
     int idx = g_llm_nstreams++;
     g_llm_streams[idx].s      = s;
@@ -168,11 +197,11 @@ int64_t tk_llm_chatstream_w(int64_t client, int64_t messages) {
     g_llm_streams[idx].used   = 1;
 
     TkLlmStreamRec *block = (TkLlmStreamRec *)malloc(sizeof *block);
-    if (!block) { tk_current_error = 1; return 0; }
+    if (!block) return llm_raise("llm.chatstream", "out of memory");
     block->id = (int64_t)idx + 1;         /* $llmstream.id, 1-based */
     /* 138.63: registered by address (toke reads .id; a stream is never
      * released), so llm.streamnext reads only a record it made */
-    if (!tk_handle_adopt(TK_HK_LLMSTREAM, block)) { free(block); tk_current_error = 1; return 0; }
+    if (!tk_handle_adopt(TK_HK_LLMSTREAM, block)) { free(block); return llm_raise("llm.chatstream", "out of memory"); }
     return (int64_t)(intptr_t)block;
 }
 
@@ -180,7 +209,7 @@ int64_t tk_llm_chatstream_w(int64_t client, int64_t messages) {
  * literal such as the documented `$llmstream{}` -- is the exhausted stream
  * and is never read (a literal's id used to select a live stream). */
 int64_t tk_llm_streamnext_w(int64_t stream) {
-    if (!stream) { tk_current_error = 1; return (int64_t)(intptr_t)""; }
+    if (!stream) { llm_raise("llm.streamnext", "null stream"); return (int64_t)(intptr_t)""; }
     const TkLlmStreamRec *rec = (const TkLlmStreamRec *)tk_handle_addr(TK_HK_LLMSTREAM, stream);
     int64_t id = rec ? rec->id : 0;
     if (id <= 0 || id > g_llm_nstreams || !g_llm_streams[id - 1].used) {

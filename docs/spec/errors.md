@@ -80,12 +80,12 @@ source and `docs/reference/errors.md` by `python3 scripts/check_error_codes.py
 | E3012 | error | name_resolution | Identifier already declared in this scope | -- |
 | W3013 | warning | name_resolution | `let` shadows a binding in an enclosing scope | n/s |
 | E3020 | error | name_resolution | `!` applied to non-error-union value | -- |
-| E4010 | error | type_check | Non-exhaustive match | -- |
+| E4010 | error | type_check | Non-exhaustive match | C2351 |
 | E4011 | error | type_check | Match arms have inconsistent types | -- |
 | E4025 | error | type_check | Struct has no field with that name | D092, T001 |
 | E4026 | error | type_check | Wrong argument count in function call | C035, D710-D713, C2057 |
 | E4027 | error | type_check | Module has no exported member with that name | D093, C038, C219, T002 |
-| E4031 | error | type_check | Type mismatch | D086, D570-D574, C038, C249, C1810, C2313, C2314 |
+| E4031 | error | type_check | Type mismatch | D086, D570-D574, C038, C249, C1810, C2313, C2314, C2450 |
 | E4032 | error | type_check | Cannot interpolate a composite value into a string | n/s |
 | E4033 | error | type_check | A type name used where a value is required | T003 |
 | E4034 | error | type_check | Field access on a layout the compiler cannot establish | T003 |
@@ -102,15 +102,20 @@ source and `docs/reference/errors.md` by `python3 scripts/check_error_codes.py
 | E4073 | error | type_check | Nested interpolation the interpolation lowering cannot delimit | n/s |
 | E4074 | error | type_check | A comparison stands as a statement: its result is discarded | n/s |
 | E4075 | error | type_check | Regex pattern literal is not in the supported regex language | n/s |
-| E4076 | error | type_check | `!` re-raises a user error into a different error type | n/s |
+| E4076 | error | type_check | `!` re-raises a user error into a different error type, or a std error into a sum of another type | C2481 |
 | E4077 | error | type_check | Struct literal leaves out a declared field | n/s |
 | E4078 | error | type_check | Struct literal gives a field more than once | n/s |
 | E4079 | error | type_check | `as str` cast of a composite (record / array / map) | n/s |
 | E4080 | error | type_check | Match on a record value names variants | n/s |
 | E4081 | error | type_check | task.spawn / spawn operand is not a function value taking no parameters | C2309 |
+| E4082 | error | type_check | A task expression `sc E` is not inside an `sc{...}` block of its own function body | D790 |
+| E4083 | error | type_check | A task handle escapes the `sc` block that started its task | D791, D792 |
+| E4084 | error | type_check | The result of a fallible task is not read on every path through its block | D793, D794 |
+| E4085 | error | type_check | The operand of an `sc` task is not a call | D795 |
 | E5001 | error | arena_check | Value escapes arena scope | D770, D771, C2250 |
 | W5001 | warning | arena_check | Value may escape arena scope | n/s |
 | E5002 | error | arena_check | Unreachable code after return | -- |
+| E5003 | error | arena_check | A task started inside an `{arena}` block belongs to an `sc` block outside it | D796 |
 | W8001 | warning | ffi | Extern function declaration — FFI unsafe | n/s |
 | E9001 | error | codegen | Failed to write interface file | -- |
 | E9002 | error | codegen | LLVM IR emission failed | -- |
@@ -141,6 +146,8 @@ source and `docs/reference/errors.md` by `python3 scripts/check_error_codes.py
 | E9033 | error | codegen | Circular package dependency | n/s |
 | E9034 | error | codegen | Two manifests give one package different sources | n/s |
 | E9035 | error | codegen | A package's modules could not be built | n/s |
+| E9036 | error | codegen | A construct the language specifies is not yet implemented by this compiler | C2350 |
+| E9037 | error | codegen | `--fmt` declined; source echoed unchanged | C2632 |
 
 **Legend:** `--` = no dedicated conformance test yet (code is exercised by compiler but not by a D/G-series test); `n/s` = not surveyed for this table — see `docs/reference/errors.md`.
 
@@ -766,13 +773,26 @@ f=bad():i64{if 1{<1}el{<0}};
 | **Code** | E4010 |
 | **Stage** | type_check |
 | **Severity** | error |
-| **Message** | `non-exhaustive match: missing arm for 'true'` or `...for 'false'` |
+| **Message** | `non-exhaustive match: missing arm for 'true'` or `...for 'false'`; `non-exhaustive match: missing variant(s) '<v>', ...` |
 | **Fix field** | absent |
-| **Conformance test** | -- |
+| **Conformance test** | C2351 |
 
 **Notes:** A `match` expression over a `bool` scrutinee must cover both `true`
 and `false`. If either arm is missing, this error is emitted (potentially twice,
 once per missing arm).
+
+A match on a value of a sum type must have an arm for every variant (story
+127.581). This holds for every sum whose variants the checker can establish,
+declared in this module, in another user module, or in a std interface: a
+value of the sum wherever it flows (since 127.585 a std sum is typed like a
+user one: a parameter, a `let` or `mut.` copy, a record field, an array
+element, a function result), the `$err` binding of a fallible call whose error
+type is a sum (`mt file.read(p){$ok:v ..;$err:e mt e {..}}` must list every
+`$fileerr` variant), and the flat form
+(`mt json.dec(s){$ok:v ..;$parse:m ..;$type:m ..;$missing:m ..}`). The grammar
+has no wildcard arm; an `$err:e` arm that does not match on `e` covers the
+whole error side. The message names the missing variants; there is no `fix`,
+since what each arm should do is not decidable.
 
 **Example trigger:**
 ```text
@@ -926,7 +946,7 @@ member is carried in the `got` field.
 | **Severity** | error |
 | **Message** | `type mismatch: expected '<T1>', got '<T2>'` |
 | **Fix field** | present (contextual, e.g. `"cast RHS to i64 using 'as'"`; for `x==@()` / `x!=@()`, the rewritten comparison `"x.len==0"` / `"x.len!=0"`) |
-| **Conformance test** | D086, D570-D574, C038, C249, C1810, C2313, C2314 |
+| **Conformance test** | D086, D570-D574, C038, C249, C1810, C2313, C2314, C2450 |
 
 **Notes:** The workhorse type error. Emitted for mismatched operands in binary
 expressions, mismatched function arguments, mismatched binding annotations,
@@ -982,6 +1002,19 @@ named arrays, a handle, a str, a map, `@()` against `@()`, and an array operand
 that is not an identifier (a field, a call, an index) get no fix: element-wise
 comparison is not a rewrite the compiler can choose, and `.len` is not the test
 for a handle or a str.
+
+**An error union read as its value** (`T!E`: a user fallible call, a std call
+whose interface declares `T!E`, a map lookup) is E4031 in the positions
+semantics.md 5.1 lists, with the message `type mismatch: expected '<T>', got
+'<T>!$<E>' -- <position> reads the value of a fallible result; unwrap it first
+('mt' with $ok/$err arms, or '!' in a fallible function)` and no fix (register
+1.1). Since story 127.602 the position includes the base of a field read or a
+subscript (`the field read '.len'`, `the subscript`): `let y=yaml.fromjson(s);
+y.len` read `0` on a refused conversion. One diagnostic per base; the access is
+then typed on `T`. Since story 127.611 it includes the receiver of a method
+call (`the receiver of the method '.upper'`): `let y=g(); y.upper()`,
+`g().split(",")`, `str.slice(s;0;3).upper()`. A map lookup as the base or the
+receiver is not judged yet (story 127.610).
 
 ---
 
@@ -1139,7 +1172,7 @@ expects `*u8`).
 | **Severity** | error |
 | **Message** | `value escapes arena scope: a <type> assigned inside an {arena} block to module-level '<name>' outlives the block` |
 | **Fix field** | absent |
-| **Conformance test** | D770, D771, C2250 (D772, D773: shapes that must not report it) |
+| **Conformance test** | D770, D771, C2250, D800, D801, D802 (D772, D773, D803: shapes that must not report it) |
 
 **Notes:** A value that escapes an `{arena ...}` block (`memory-model.md`
 §2.4). The checker's rule: inside the block, at any depth, a value of a heap
@@ -1147,7 +1180,11 @@ type (`str`, array, map, struct or sum, closure, or an error union whose value
 is one of these) assigned to a module-level `mut` binding. `got` is the
 value's type. Not E5001: a scalar assigned to a module-level `mut`, a store to
 a binding of the enclosing function, a value whose type the checker leaves
-unresolved, and anything outside an `{arena}` block. A module constant or
+unresolved, and anything outside an `{arena}` block. The result of a receiver
+`.append(e)` / `.push(e)` on an array of known type is that array type
+(127.530), so `{arena g=g.append(3)}` on a module-level `@i64` is E5001; so
+is the result of `.set(i;v)` and `.pop()` on such an array and of `.set(k;v)`
+on a map of known type (127.650: `{arena g=g.pop()}`). A module constant or
 immutable `let` cannot be assigned at all (E4070). `{arena}` releases nothing
 today (`memory-model.md` §1.2), so no escape leaves a dangling reference; the
 full rule, and whether an escape is rejected or copied out, belongs to the

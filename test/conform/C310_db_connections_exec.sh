@@ -192,7 +192,7 @@ run_tk() {   # name expected-substring
         echo "  FAIL: ${name}.tk did not compile"; sed 's/^/        /' "${name}.log" | head -4; FAIL=$((FAIL + 1)); return
     fi
     got="$(./"${name}" --allow-all 2>&1)"
-    if printf '%s' "${got}" | grep -a -q -F -- "${want}"; then
+    if grep -a -q -F -- "${want}" <<<"${got}"; then
         echo "  PASS: ${name}: ${want}"; PASS=$((PASS + 1))
     else
         echo "  FAIL: ${name}: expected '${want}', got '${got}'"; FAIL=$((FAIL + 1))

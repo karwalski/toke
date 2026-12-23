@@ -15,7 +15,7 @@ cp "$SRC" "${TMP}/prime_sieve.tk"
 COMP="${TMP}/prime_sieve.tkc.md"
 "$TKC" --companion-out "$COMP" "${TMP}/prime_sieve.tk" 2>/dev/null
 OUT=$("$TKC" --companion-diff "$COMP" "${TMP}/prime_sieve.tk" 2>&1); rc=$?
-if [ $rc -eq 0 ] && echo "$OUT" | grep -q "^OK:"; then
+if [ $rc -eq 0 ] && grep -q "^OK:" <<<"$OUT"; then
     echo "  PASS (exit=$rc)"
     PASS=$((PASS+1))
 else
@@ -27,7 +27,7 @@ fi
 echo "==> Test 2: HASH mismatch (source changed)"
 echo " " >> "${TMP}/prime_sieve.tk"
 OUT=$("$TKC" --companion-diff "$COMP" "${TMP}/prime_sieve.tk" 2>&1); rc=$?
-if [ $rc -eq 1 ] && echo "$OUT" | grep -q "^HASH"; then
+if [ $rc -eq 1 ] && grep -q "^HASH" <<<"$OUT"; then
     echo "  PASS (exit=$rc)"
     PASS=$((PASS+1))
 else
@@ -45,7 +45,7 @@ cat >> "${TMP}/new_func.tk" <<'TK'
 f=added():i64{<42};
 TK
 OUT=$("$TKC" --companion-diff "${TMP}/new_func.tkc.md" "${TMP}/new_func.tk" 2>&1); rc=$?
-if [ $rc -eq 1 ] && echo "$OUT" | grep -q "^NEW.*function.*added"; then
+if [ $rc -eq 1 ] && grep -q "^NEW.*function.*added" <<<"$OUT"; then
     echo "  PASS (exit=$rc)"
     PASS=$((PASS+1))
 else
@@ -59,7 +59,7 @@ echo "==> Test 4: REMOVED function (companion has extra function)"
 "$TKC" --companion-out "${TMP}/removed.tkc.md" "${TMP}/new_func.tk" 2>/dev/null
 cp "$SRC" "${TMP}/removed.tk"
 OUT=$("$TKC" --companion-diff "${TMP}/removed.tkc.md" "${TMP}/removed.tk" 2>&1); rc=$?
-if [ $rc -eq 1 ] && echo "$OUT" | grep -q "^REMOVED.*function.*added"; then
+if [ $rc -eq 1 ] && grep -q "^REMOVED.*function.*added" <<<"$OUT"; then
     echo "  PASS (exit=$rc)"
     PASS=$((PASS+1))
 else
@@ -83,7 +83,7 @@ f=main():i64{<0};
 TK
 "$TKC" --companion-out "${TMP}/changed.tkc.md" "${TMP}/changed_orig.tk" 2>/dev/null
 OUT=$("$TKC" --companion-diff "${TMP}/changed.tkc.md" "${TMP}/changed.tk" 2>&1); rc=$?
-if [ $rc -eq 1 ] && echo "$OUT" | grep -q "^CHANGED.*function.*isprime"; then
+if [ $rc -eq 1 ] && grep -q "^CHANGED.*function.*isprime" <<<"$OUT"; then
     echo "  PASS (exit=$rc)"
     PASS=$((PASS+1))
 else

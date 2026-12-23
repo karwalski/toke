@@ -259,7 +259,6 @@ i=s:std.str;
 i=env:std.env;
 i=file:std.file;
 
-t=$brerr{$io:str};
 
 f=fix(name:str):str{
   <s.concat(s.concat(env.getor("BRFIX";"/tmp/brfix");"/");name)
@@ -358,19 +357,20 @@ f=bsum(b:@(byte)):i64{
    cost of a walk is 8x the file whatever the window, and the small fixture is
    where that is affordable.
 
-   Note the `!$brerr`: this reaches file.readrange through PROPAGATION rather
+   Note the `!$fileerr`: this reaches file.readrange through PROPAGATION rather
    than through `mt`, which is the compiler's other discrimination site and
-   would otherwise go untested. The loop needs no size and no cap — it stops
+   would otherwise go untested (127.587: the function declares readrange's own
+   $fileerr; re-raised into a user sum it would be E4076). The loop needs no size and no cap — it stops
    when a window comes back empty, which is the "an end is not a failure"
    rule being relied on rather than merely asserted. *)
-f=walkinner(path:str;win:i64):str!$brerr{
+f=walkinner(path:str;win:i64):str!$fileerr{
   let total=mut.0;
   let sum=mut.0;
   let roll=mut.0;
   let off=mut.0;
   let live=mut.1;
   lp(live==1){
-    let b=file.readrange(path;off;win)!$brerr;
+    let b=file.readrange(path;off;win)!$fileerr;
     roll=chain(b;roll);
     sum=sum+bsum(b);
     total=total+b.len;

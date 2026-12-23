@@ -66,6 +66,8 @@ static const char *node_kind_name(NodeKind k)
     case NODE_CLOSURE:        return "CLOSURE";
     case NODE_SCOPE_STMT:     return "SCOPE_STMT";
     case NODE_SPAWN_EXPR:     return "SPAWN_EXPR";
+    case NODE_SC_TASK_EXPR:   return "SC_TASK_EXPR";   /* 127.569 */
+    case NODE_SC_TYPE:        return "SC_TYPE";        /* 127.569 */
     }
     return "UNKNOWN";
 }

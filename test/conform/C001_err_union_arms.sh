@@ -129,15 +129,16 @@ f=main():i64{
 
 # ── 5b: `!` propagation of a 0/null-sentinel STDLIB callee ──────────────────
 #   The callee signals failure with a null/0 return, not @tk_current_error;
-#   the propagating T!$err wrapper must still report the failure upward.
+#   the propagating wrapper must still report the failure upward.  127.587:
+#   it declares the callee's own error type -- a std error re-raised into a
+#   user sum ($err) cannot become one of its variants, E4076 (C2481).
 run_case "propagate stdlib union" "badjson=200 goodjson=1 badint=200 goodint=42" '
 m=t;
 i=io:std.io;
 i=json:std.json;
 i=str:std.str;
-t=$err{$bad:$str};
-f=dec(s:$str):i64!$err{let d=json.dec(s)!$err;<1};
-f=num(s:$str):i64!$err{let v=str.toint(s)!$err;<v};
+f=dec(s:$str):i64!$jsonerr{let d=json.dec(s)!$jsonerr;<1};
+f=num(s:$str):i64!$parseerr{let v=str.toint(s)!$parseerr;<v};
 f=main():i64{
   let a=mt dec("{not json"){$ok:v v;$err:e 200};
   let b=mt dec("{\"a\":1}"){$ok:v v;$err:e 200};

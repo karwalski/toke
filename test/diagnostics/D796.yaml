@@ -1,0 +1,16 @@
+id: D796
+series: D
+description: "E5003: a task started inside an {arena} block that belongs to an sc block outside it could outlive the region, no fix; opening the sc block inside the arena block is clean (127.570, ADR-0017 D5)"
+input: |
+  m=test;
+  f=w(x:i64):i64{<x};
+  f=main():i64{
+    let n=mut.0;
+    sc{ {arena let z=sc w(1); }; };
+    {arena sc{ let y=sc w(2); n=n+y(); }; };
+    <n
+  };
+expected_exit_code: 1
+expected_error_codes: ["E5003"]
+expected_absent_codes: ["E4083", "E4084", "E9036"]
+expected_fix_absent: true
