@@ -78,6 +78,9 @@ _NOTSL = ("`!` on a PARENTHESISED struct literal: the parser unwraps any depth o
 _FN = ("`fn` used as a plain name with a postfix (`fn.x`): `fn(` opens a closure, and the grammar "
        "gives the bare name no postfix rather than split every tail rule on its first element "
        "(under-approximation; the lexer warns W1020 on `fn` as a name)")
+_SCOPND = ("127.570: the operand of an `sc` task must be a call (E4085, ADR-0017 D1) is a checker rule; "
+           "the parser takes any expression after `sc` so the checker can name it (`sc &f`, `sc g`, `sc 3`), "
+           "and the grammar, which constrains generation, admits a task only as a call")
 KNOWN: dict[str, str] = {
     "78888dc2f4d4": _DUP, "655ed8fa089e": _DUP, "f134f743d983": _DUP,
     "f1de6173a24a": _E1006, "84b9b547153c": _E1006, "aeefef26f76a": _E1006,
@@ -86,6 +89,7 @@ KNOWN: dict[str, str] = {
     "4cd0ad6da67e": _SPAWN,
     "001e3711c97b": _NOTSL, "8e1523f78654": _NOTSL, "9adf20ab762d": _NOTSL,
     "801672a6590f": _FN, "c1512f75758a": _FN,
+    "18716c5c79a2": _SCOPND, "ce21d7c076f4": _SCOPND, "99d7085c51b6": _SCOPND,
 }
 
 RECOVERY = {"W2021", "W2022"}
