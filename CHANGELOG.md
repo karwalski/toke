@@ -1164,6 +1164,21 @@ Tests: `C1860`–`C1866`, `D605`–`D608` (`6055e9ca`, `c79119a7`, `e5678505`, `
   and the candidate. Format and recipe: `docs/runtime-abi.md` §10.1. Test:
   C2260.
 
+### Fixed — `tkc -g` and `tkc --compress` (127.667, 127.675)
+
+- **A `tkc -g` binary now carries debug info** (127.667). Each function had a
+  DWARF subprogram but no instruction had a source location, so clang printed
+  "ignoring invalid debug info" and dropped all of it for any program that
+  called one of its own functions. Every instruction of a user function now
+  carries the line and column of its statement. Local variables are not
+  described yet, and a closure body has no line table of its own. Builds
+  without `-g` are unchanged. Test: C2638.
+- **`--compress` on CSV input writes the real column count and no longer
+  overruns its buffer** (127.675). The parser re-read each line end as empty
+  fields up to the 32-column cap, so every header said `TK:CSV:32`, every row
+  was padded with tabs, and an input of many short rows was written past the
+  end of the output buffer. Test: `test/compress/compress_schema.sh`.
+
 ### Changed — code generation: interpolation frees its number conversions (127.299)
 
 - **A string interpolation frees the number conversions it made** (127.299).
