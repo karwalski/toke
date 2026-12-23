@@ -922,7 +922,10 @@ Tests: `C1860`–`C1866`, `D605`–`D608` (`6055e9ca`, `c79119a7`, `e5678505`, `
   and spaces are part of a value. **Output change:** CSV the `TK:CSV` form
   cannot hold (a row longer than the header, a value with a tab or line break,
   a column name with a comma, malformed quoting) comes back unchanged, without
-  the magic, and `--decompress` returns it byte for byte. Test: C2693.
+  the magic, and `--decompress` returns it byte for byte. When such input
+  itself begins with `TK:`, and so could be read as a compressed form, it comes
+  back after the prefix `TK:RAW:`, which `--decompress` now removes.
+  Test: C2693.
 
 ### Fixed — `tkc --expand` prints the program (131.164)
 

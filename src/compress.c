@@ -29,7 +29,8 @@
  * Decompression reverses passes 3 then 2.
  *
  * The compressed stream carries a 4-byte magic prefix "TK:P" so that
- * decompress_text() can detect and reject non-compressed input.
+ * decompress_text() can detect and reject non-compressed input.  "TK:RAW:"
+ * marks input carried byte for byte after it (csv_verbatim).
  *
  * Stories: 13.1.1, 13.1.4, 13.1.5
  */
@@ -49,6 +50,10 @@
 
 #define CSV_MAGIC       "TK:CSV:"
 #define CSV_MAGIC_LEN   7
+
+/* What follows is the input itself (127.691); decompress_text() strips it. */
+#define RAW_MAGIC       "TK:RAW:"
+#define RAW_MAGIC_LEN   7
 
 /*
  * Maximum number of distinct non-placeholder words tracked for
@@ -358,6 +363,15 @@ int decompress_text(const char *input, size_t len, char *out_buf, size_t out_cap
     if (len == 0) {
         out_buf[0] = '\0';
         return 0;
+    }
+
+    if (len >= RAW_MAGIC_LEN && memcmp(input, RAW_MAGIC, RAW_MAGIC_LEN) == 0) {
+        input += RAW_MAGIC_LEN;                    /* csv_verbatim: input as is */
+        len -= RAW_MAGIC_LEN;
+        if (out_cap <= len) return -1;
+        memcpy(out_buf, input, len);
+        out_buf[len] = '\0';
+        return (int)len;
     }
 
     /* Verify and skip magic prefix */
@@ -775,16 +789,21 @@ static int csv_field(const char *input, size_t len, size_t *pos,
  * csv_verbatim — The fallback for CSV the TK:CSV form cannot hold: the input
  * itself, which carries no magic and which decompress_text() returns as is.
  * Not compress_text(): its prose form changes case and whitespace, which are
- * data here (127.691).  Only input that starts with the prose magic goes
- * there, since decompress_text() would expand it.
+ * data here (127.691).  Input that itself starts like a magic ("TK:") would be
+ * read as that form, so it goes behind RAW_MAGIC, which decompress_text()
+ * strips.
  */
 static int csv_verbatim(const char *input, size_t len, char *out_buf)
 {
-    if (len >= PROSE_MAGIC_LEN && memcmp(input, PROSE_MAGIC, PROSE_MAGIC_LEN) == 0)
-        return compress_text(input, len, out_buf);
-    memcpy(out_buf, input, len);
-    out_buf[len] = '\0';
-    return (int)len;
+    size_t out = 0;
+    if (len >= 3 && memcmp(input, "TK:", 3) == 0) {
+        memcpy(out_buf, RAW_MAGIC, RAW_MAGIC_LEN);
+        out = RAW_MAGIC_LEN;
+    }
+    memcpy(out_buf + out, input, len);
+    out += len;
+    out_buf[out] = '\0';
+    return (int)out;
 }
 
 /* csv_header — Write the header's names, comma-separated, at out_buf[*out]

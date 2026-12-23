@@ -12,13 +12,15 @@
 # one per tab-separated cell with any number of columns.  Input the TK:CSV
 # form cannot hold (a row longer than the header, a value with a tab or line
 # break, a column name with a comma, malformed quoting) comes back unchanged,
-# without the magic, and `--decompress` returns it byte for byte.
+# without the magic, and `--decompress` returns it byte for byte.  When such
+# input itself begins with "TK:" (it could be read as a compressed form), it
+# comes back after "TK:RAW:", which `--decompress` removes.
 #
 # HOW.  python3's csv module is the reference: for each input, either the
 # output is TK:CSV and its cells are the reference's, or it is the input.
 # Fixed cases say which of the two; 300 seeded random inputs may be either.
 #
-# Negative control: TKC=<a tkc built at a48914e2>: 11 of the 12 checks fail.
+# Negative control: TKC=<a tkc built at a48914e2>: 12 of the 13 checks fail.
 #
 # Story: 127.691
 set -uo pipefail
@@ -43,10 +45,11 @@ def tkc(flag, data):
 
 def problem(data, want):
     """None, or what is wrong.  want: 'form', 'same' or 'any'."""
+    keep = (b"TK:RAW:" if data.startswith(b"TK:") else b"") + data
     rc, out = tkc("--compress", data)
     if rc != 0:
         return f"exit {rc}"
-    if out == data and want != "form":
+    if out == keep and want != "form":
         rc, back = tkc("--decompress", out)
         return None if rc == 0 and back == data else f"--decompress gave {back!r}"
     if want == "same":
@@ -94,6 +97,13 @@ one("a comma inside a quoted column name", b'"last, first",c\n1,2\n', "same")
 check("malformed quoting: bare, trailing text, unterminated",
       [problem(b'a,b\nx"y",2\n', "same"), problem(b'a,b\n"x"y,2\n', "same"),
        problem(b'a,b\n"x,2\n', "same"), problem(b'a,b\nx, "y, z"\n', "same")])
+
+check("input that begins like a compressed form",
+      [problem(b"TK:P,The\nthe,THE  x\n1,2,3\n", "same"),
+       problem(b"TK:P,b\n~t ~a,@R1\n1,2,3\n", "same"),
+       problem(b"TK:CSV:2 a,b\n1,2,3\n", "same"),
+       problem(b"TK:RAW:a,b\n1,2,3\n", "same"),
+       problem(b"TK:P,The\nthe,THE  x\n", "form")])
 
 rng = random.Random(127691)
 probs = []
