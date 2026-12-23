@@ -75,7 +75,8 @@ typedef enum {
     NODE_SCOPE_STMT,      /* sc { ... } structured concurrency block (story 76.1.1b) */
     NODE_SPAWN_EXPR,      /* spawn expr inside sc block (story 76.1.1b); since
                            * 127.569 only `spawn &f` / `spawn g` / `spawn fn..`, the
-                           * withdrawn form ADR-0017 D7.2 keeps recognising */
+                           * withdrawn form ADR-0017 D7.2 keeps recognising;
+                           * since 127.603 `spawn &f` is built by names.c */
     /* 127.569 (ADR-0017 S2).  Appended, never inserted: a .tkir stores the
      * kind as its number (src/tkir_ast.c), so earlier kinds keep theirs. */
     NODE_SC_TASK_EXPR,    /* `sc E`: start the call E as a task; children[0] = E
