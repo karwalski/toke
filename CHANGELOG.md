@@ -870,6 +870,24 @@ Tests: `C1860`–`C1866`, `D605`–`D608` (`6055e9ca`, `c79119a7`, `e5678505`, `
 
 ### Fixed — standard library
 
+- **A std module's declared std imports are registered with it, so their
+  records read** (127.636). std.llmtool's interface imports std.llm and
+  declares `llmtool.parsetoolcalls(str):toolcall!llm.llmerr`, but record
+  layouts were registered only from the interfaces the program itself
+  imports: in a program importing std.llmtool alone, `$err:e e.msg` passed
+  `--check` and the compile failed with E4034 ("no struct in scope declares a
+  field 'msg'"), unless the program also imported std.llm, a module it never
+  names. Codegen now reads the program's std imports first, in import order,
+  then every std module their `.tki` files list under `"imports"`,
+  transitively (today: analytics, dashboard, dataframe, llm, llmtool, ml and
+  router declare some); a name already registered keeps its layout, so a
+  program's own type or a direct import wins. The E9010 struct-cap count
+  counts the same modules, so its `fix` value stays exact (a program
+  importing std.llmtool alone needs 25 struct types, up from 6). Measured
+  with `--emit-llvm` against the same tree without the change: the six
+  toke-tree sources that import one of those modules draw the same
+  diagnostics; ooke (127.599 branch), the website and toke-test-programs
+  import none. Test: C2596.
 - **Every std function whose interface declares `T!E` now binds a real
   payload in the `$err` arm** (127.588, the class behind 127.601). The audit
   (C375 over every `.tki` export and its glue) found 23 more that took the

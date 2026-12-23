@@ -166,4 +166,72 @@ static inline int tki_next_record(const char *buf, const char **cur,
     return 1;
 }
 
+/*
+ * tki_next_std_import — iterate the std modules a .tki declares it imports.
+ *
+ *   const char *cur = NULL; char mod[64];
+ *   while (tki_next_std_import(buf, &cur, mod, sizeof mod)) ...
+ *
+ * Reads the top-level "imports" array (`{"alias": "llm", "module":
+ * "std.llm"}`) and yields the last segment of each "module" that starts with
+ * "std." ("llm").  Entries naming a non-std module are skipped.  Returns 0
+ * when the array is exhausted, absent or malformed.  Story 127.636: a std
+ * interface's records may name another std module's types (std.llmtool's
+ * `toolcall!llm.llmerr`), so those layouts are registered with it.
+ */
+static inline int tki_next_std_import(const char *buf, const char **cur,
+                                      char *mod, int modsz) {
+    if (!buf) return 0;
+    const char *bufend = buf + strlen(buf);
+    const char *p = *cur;
+    if (!p) {
+        const char *top = buf;
+        while (top < bufend && *top != '{') top++;
+        const char *im = tki_obj_key(top, bufend, "imports");
+        if (!im || *im != '[') return 0;
+        p = im + 1;
+    }
+    for (;;) {
+        while (p < bufend && (*p == ' ' || *p == '\t' || *p == '\n' ||
+                              *p == '\r' || *p == ',')) p++;
+        if (p >= bufend || *p != '{') { *cur = bufend; return 0; }
+        const char *e = tki_scan_value(p, bufend);
+        if (!e) { *cur = bufend; return 0; }
+        char full[128];
+        int ok = tki_str_value(tki_obj_key(p, e, "module"), e, full, (int)sizeof full);
+        p = e;
+        if (!ok || strncmp(full, "std.", 4) != 0 || !full[4]) continue;
+        const char *tail = strrchr(full, '.') + 1;
+        if (!*tail || (int)strlen(tail) >= modsz) continue;
+        memcpy(mod, tail, strlen(tail) + 1);
+        *cur = p;
+        return 1;
+    }
+}
+
+/* The std modules whose records codegen registers for one program: its own
+ * std imports first, in import order, then every std module their .tki files
+ * declare, transitively (127.636).  Each module appears once.  The stdlib has
+ * 67 interfaces; TKI_STD_MODS_MAX leaves room for it to double. */
+#define TKI_STD_MODS_MAX 128
+typedef struct { char v[TKI_STD_MODS_MAX][64]; int n; int overflow; } TkiStdMods;
+
+/* Append `mod` unless it is already listed; 1 when added.  A full list sets
+ * `overflow`, which the caller must report (never a silent drop). */
+static inline int tki_std_mods_add(TkiStdMods *m, const char *mod) {
+    for (int i = 0; i < m->n; i++)
+        if (!strcmp(m->v[i], mod)) return 0;
+    if ((int)strlen(mod) >= (int)sizeof m->v[0]) return 0;
+    if (m->n >= TKI_STD_MODS_MAX) { m->overflow = 1; return 0; }
+    memcpy(m->v[m->n++], mod, strlen(mod) + 1);
+    return 1;
+}
+
+/* Append every std module the interface text `buf` declares it imports. */
+static inline void tki_std_mods_add_imports(TkiStdMods *m, const char *buf) {
+    const char *cur = NULL; char mod[64];
+    while (tki_next_std_import(buf, &cur, mod, (int)sizeof mod))
+        (void)tki_std_mods_add(m, mod);
+}
+
 #endif /* TKC_TKI_SCAN_H */

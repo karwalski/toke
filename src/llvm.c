@@ -1355,13 +1355,27 @@ static void prepass_imports(Ctx *c, const Node *n) {
  * entries other than plain records are skipped. Already-registered names
  * (local decls, or a prior import) are left untouched.
  */
+static void register_tki_records(Ctx *c, char *buf, size_t rd, const char *full);
+
 static void register_tki_struct_types(Ctx *c) {
+    /* 127.636: the program's std imports first, in import order, so a name
+     * two modules declare keeps the layout it had; then every std module
+     * their .tki files declare under "imports", transitively.  std.llmtool's
+     * `parsetoolcalls` returns `toolcall!llm.llmerr`: without std.llm's
+     * records, `$err:e e.msg` was E4034 unless the program also imported
+     * std.llm, a module it never names. */
+    TkiStdMods mods; mods.n = 0; mods.overflow = 0;
     for (int ii = 0; ii < c->import_count; ii++) {
         if (!c->imports[ii].is_std) continue;
         /* module path is "std.<mod>" — take the segment after the last dot */
         const char *full = c->imports[ii].module;
         const char *mod = strrchr(full, '.');
-        mod = mod ? mod + 1 : full;
+        (void)tki_std_mods_add(&mods, mod ? mod + 1 : full);
+    }
+    for (int mi = 0; mi < mods.n; mi++) {
+        const char *mod = mods.v[mi];
+        char full[80];
+        snprintf(full, sizeof full, "std.%s", mod);
 
         char tki_path[512];
         const char *env_dir = getenv("TKC_STDLIB_DIR");
@@ -1378,7 +1392,24 @@ static void register_tki_struct_types(Ctx *c) {
         size_t rd = fread(buf, 1, (size_t)sz, f);
         fclose(f);
         buf[rd] = '\0';
+        tki_std_mods_add_imports(&mods, buf);
+        register_tki_records(c, buf, rd, full);
+        free(buf);
+    }
+    if (mods.overflow) {   /* never a silent drop: name the limit */
+        char msg[200];
+        snprintf(msg, sizeof msg,
+                 "compiler limit exceeded: this program reaches more than %d "
+                 "std modules through its imports and their interfaces",
+                 TKI_STD_MODS_MAX);
+        diag_emit(DIAG_ERROR, E9010, 0, 0, 0, msg, (const char *)NULL);
+    }
+}
 
+/* The record layouts one std interface declares (`buf`, `rd` bytes, from
+ * module `full`), each registered unless a type of that name already is. */
+static void register_tki_records(Ctx *c, char *buf, size_t rd, const char *full) {
+    {
         /* 127.134a: one record at a time, bounded by its own braces (see
          * tki_scan.h) — `next_kind` keeps its name but is now the record's
          * end, not the next "kind" substring, which a field named `kind`
@@ -1463,7 +1494,6 @@ static void register_tki_struct_types(Ctx *c) {
               si->is_sum = (sk && sk < bound && sv && !strncmp(sv, "true", 4)) ? 1 : 0; }
             c->struct_count++;
         }
-        free(buf);
     }
 }
 
