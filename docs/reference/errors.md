@@ -622,7 +622,9 @@ declared here, in another module, or in a std interface (story 127.581). That
 includes the error sum of a fallible call matched in its `$err` arm, which is
 where a std error sum gaining a variant used to misroute an old match to its
 last arm. The grammar has no wildcard arm: list each variant, or handle the
-error side with an `$err:e` arm that does not match on `e`.
+error side with an `$err:e` arm that does not match on `e`. A value of a std
+sum is judged wherever it flows (story 127.585): a `mut.` copy, a record
+field, an array element, or a user function's `$fileerr` result.
 <!-- skip-check -->
 ```text
 mt file.read(p) {$ok:v v;$err:e mt e {$notfound:m "none"}}

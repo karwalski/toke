@@ -778,9 +778,11 @@ once per missing arm).
 A match on a value of a sum type must have an arm for every variant (story
 127.581). This holds for every sum whose variants the checker can establish,
 declared in this module, in another user module, or in a std interface: a
-value of the sum, the `$err` binding of a fallible call whose error type is a
-sum (`mt file.read(p){$ok:v ..;$err:e mt e {..}}` must list every `$fileerr`
-variant), a parameter annotated with the sum, and the flat form
+value of the sum wherever it flows (since 127.585 a std sum is typed like a
+user one: a parameter, a `let` or `mut.` copy, a record field, an array
+element, a function result), the `$err` binding of a fallible call whose error
+type is a sum (`mt file.read(p){$ok:v ..;$err:e mt e {..}}` must list every
+`$fileerr` variant), and the flat form
 (`mt json.dec(s){$ok:v ..;$parse:m ..;$type:m ..;$missing:m ..}`). The grammar
 has no wildcard arm; an `$err:e` arm that does not match on `e` covers the
 whole error side. The message names the missing variants; there is no `fix`,

@@ -1026,8 +1026,15 @@ variant of `f`'s error sum, as must the flat form `mt f(..){$ok:v ..;$v1:m ..;..
 match on `e` covers the whole error side, and is how a program handles "any
 failure" without listing variants.
 
-A sum value the checker could not follow (a `mut.` copy, for instance) that
-reaches a match with a variant no arm names stops with `RT012` (runtime-abi.md
+A std sum is a type like any other (127.585): `e:$fileerr`, a `let` or `mut.`
+copy of such a value, a record field or array element of the type, and a user
+function returning it are all values of that sum, and so is the `$err` binding
+of a call whose error type is a sum. The rule above holds wherever the value
+flows, and the binding and its variant payloads carry their types (an `$err:e e`
+arm beside a `str` arm is `[errors.md E4011]`).
+
+A sum value the checker could not follow that reaches a match with a variant
+no arm names stops with `RT012` (runtime-abi.md
 §9); no arm is taken in its place. A well-typed program whose matches are
 judged by the rule above never reaches it.
 
