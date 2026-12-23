@@ -1829,11 +1829,13 @@ static Type *resolve_type(Ctx *cx, const Node *n) {
          * the type its variant literals and its returned values get
          * (imported_sum_param_type), so a parameter or binding of it is
          * judged as a same-module `$sh` one is -- E4031 in a str slot,
-         * E4010 for a match missing a variant.  A std sum is left as it
-         * was. */
+         * E4010 for a match missing a variant.  127.585: a std sum
+         * (`e:$fileerr`) is typed the same way, so a value of it is judged
+         * for coverage wherever it flows (a `mut.` copy, a user function
+         * that returns one), not only where cov_scr_sum follows it. */
         const ImportedType *sit = cx->env->names
             ? imported_type_lookup(cx->env->names, nb) : NULL;
-        if (sit && sit->is_sum && !sit->is_std) {
+        if (sit && sit->is_sum) {
             Type *sst = imported_sum_param_type(cx, nb);
             if (sst) return sst;
         }
@@ -3513,10 +3515,20 @@ static Type *sum_variant_payload_type(Ctx *cx, const Type *scr, const Node *arm)
     return NULL;
 }
 
+static Type *cov_err_sum(Ctx *cx, const Node *scr, int depth);   /* 127.585 */
 static Type *arm_bind_type(Ctx *cx, const Node *m, const Node *arm) {
     Type *u = mk_type(cx->env->arena, TY_UNKNOWN);
     if (!arm->children[0] || m->child_count < 1) return u;
     char tag[16]; TOKSTR(tag, cx->src, arm->children[0]);
+    /* 127.585: the `$err:e` binding of a call whose error type is a SUM
+     * (std, user-module or local) is that sum, so a value of it is judged
+     * wherever it flows -- a `mut.` copy, an argument, a return -- not only
+     * where cov_scr_sum follows it.  A record error, or an error type not
+     * known here, stays unknown, as before. */
+    if (!strcmp(tag, "err") || !strcmp(tag, "Err")) {
+        Type *es = cov_err_sum(cx, m->children[0], 0);
+        return (es && es->field_count > 0 && es->field_names) ? es : u;
+    }
     if (strcmp(tag, "ok") != 0 && strcmp(tag, "Ok") != 0) return u;
     Type *t = mt_ok_payload_type(cx, m->children[0], 0);
     if (!t) t = std_i64_ok_payload(cx, m->children[0], 0);   /* 127.337 */
@@ -3579,6 +3591,13 @@ static Type *arm_bind_lookup(Ctx *cx, const char *nb, int nlen, const Node *use)
  *   - an immutable `let` initialised from one of the above.
  * NULL for anything else, which is left as before.  The binding's own type
  * is not changed here -- only which variants its match must cover.
+ *
+ * 127.585: the value itself is now typed -- resolve_type gives a std sum
+ * name its TY_STRUCT, and arm_bind_type gives the `$err` binding
+ * cov_err_sum's answer -- so a scrutinee this lookup does not follow (a
+ * `mut.` copy, a record field, a user function's std-sum result) is judged
+ * by its inferred type.  This lookup stays as the fallback for an identifier
+ * whose inferred type is not a sum.
  */
 static const char *import_module_path(Ctx *cx, const char *alias,
                                       char *buf, size_t bufsz);
