@@ -1713,8 +1713,7 @@ static int is_loop_counter(const Node *n, const char *src)
 /* ── --expand notes (131.160: hooks in the one walker) ──────────── */
 
 /* fmt_expand_note — --expand: after an identifier, its expansion as an
- * inline note.  Display only: the note is not a toke comment (story 131.164),
- * and --expand output is not checked against the source's tokens. */
+ * inline (* note *), so the output is still the program (story 131.164). */
 static void fmt_expand_note(Buf *b, const Node *n, const char *src)
 {
     if (!g_opts.expand || !n) return;
@@ -1722,9 +1721,9 @@ static void fmt_expand_note(Buf *b, const Node *n, const char *src)
     const char *exp = expand_ident(name);
     if (!exp && is_loop_counter(n, src)) exp = "index";
     if (exp) {
-        strbuf_append(b, " /* ");
+        strbuf_append(b, " (* ");
         strbuf_append(b, exp);
-        strbuf_append(b, " */");
+        strbuf_append(b, " *)");
     }
     free(name);
 }
@@ -1745,11 +1744,11 @@ static void fmt_bind_note(Buf *b, const Node *n, const char *src)
         else if (rhs->kind == NODE_BOOL_LIT) type_hint = "bool";
     }
     if (exp || type_hint) {
-        strbuf_append(b, " /* ");
+        strbuf_append(b, " (* ");
         if (exp) strbuf_append(b, exp);
         if (exp && type_hint) strbuf_putc(b, ':');
         if (type_hint) strbuf_append(b, type_hint);
-        strbuf_append(b, " */");
+        strbuf_append(b, " *)");
     }
     free(name);
 }
@@ -1763,8 +1762,8 @@ static void fmt_bind_note(Buf *b, const Node *n, const char *src)
  * layout and never tokens (the driver declines with E9037 otherwise).
  * opts.pretty adds spaces around binary operators and `=` of an assignment
  * or loop clause, spaces inside an expression-`if`'s braces, and a blank line
- * before a loop or a return.  opts.expand adds identifier-expansion notes
- * (display only, not a program: 131.164).
+ * before a loop or a return.  opts.expand adds identifier-expansion notes as
+ * (* comments *), which are not tokens (131.164).
  * Returns a malloc'd string; caller must free().
  */
 char *tkc_format_pretty(const Node *root, const char *src, FmtOptions opts)

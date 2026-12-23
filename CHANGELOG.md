@@ -924,6 +924,15 @@ Tests: `C1860`–`C1866`, `D605`–`D608` (`6055e9ca`, `c79119a7`, `e5678505`, `
   a column name with a comma, malformed quoting) comes back unchanged, without
   the magic, and `--decompress` returns it byte for byte. Test: C2693.
 
+### Fixed — `tkc --expand` prints the program (131.164)
+
+- Its notes were `/* index */`, which toke does not read as a comment, so the
+  output failed `--check`. They are now `(* index *)`, `--expand` checks its
+  output and declines with E9037 as `--fmt` and `--pretty` do, and `make
+  check-min-fmt` holds it to the same properties (not idempotence: a second
+  run keeps the first run's notes as comments). **Output change:** `--legacy
+  --expand` declines. Tests: C2694, F002.
+
 ### Fixed — `tkc --pretty` keeps the program; `--fmt` keeps line comments (131.160, 131.161)
 
 - **`--pretty` changes layout, never tokens** (131.160). It had its own copy

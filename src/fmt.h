@@ -13,7 +13,7 @@
  * tkc_format_pretty() adds human-readable whitespace (--pretty) and,
  * optionally, identifier-expansion notes (--expand).  131.160: it is the same
  * walker as tkc_format, so --pretty output is the source's tokens in another
- * layout; --expand output is display only (its notes are not toke comments).
+ * layout, and 131.164: so is --expand output, whose notes are (* comments *).
  *
  * Stories: 10.8.1, 10.8.2
  */

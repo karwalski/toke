@@ -1632,9 +1632,9 @@ have_ast:
         char *formatted = tkc_format_pretty(ast, sbuf, opts);
         if (!formatted) { rc = EINTERNAL; goto done; }
         /* 131.160: --pretty prints the program, so it is the same program
-         * (E9037 otherwise).  --expand adds notes that are not toke comments
-         * (display only, 131.164), so its text is not checked. */
-        if (!expand && (rc = fmt_token_decline(sbuf, slen, formatted, profile, "--pretty")) != 0) {
+         * (E9037 otherwise).  131.164: so is --expand's: its notes are
+         * (* comments *), which are not tokens. */
+        if ((rc = fmt_token_decline(sbuf, slen, formatted, profile, mode)) != 0) {
             free(formatted);
             goto done;
         }

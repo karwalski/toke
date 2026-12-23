@@ -92,9 +92,9 @@ EOF
 
 T3_EXPECTED='m=test;
 f=sum(n:i64):i64 {
-  let s=0 /* sum:i64 */;
-  let res=1 /* result:i64 */;
-  <res /* result */
+  let s=0 (* sum:i64 *);
+  let res=1 (* result:i64 *);
+  <res (* result *)
 }'
 
 T3_ACTUAL=$("${TKC}" --expand "${T3}" 2>/dev/null) || true
@@ -110,13 +110,13 @@ EOF
 
 T4_EXPECTED='m=test;
 f=calc(n:i64):i64 {
-  let s=0 /* sum:i64 */;
+  let s=0 (* sum:i64 *);
 
-  lp (let i = 0; i /* index */ < n /* count */; i = i /* index */ + 1) {
-    s /* sum */ = s /* sum */ + i /* index */
+  lp (let i = 0; i (* index *) < n (* count *); i = i (* index *) + 1) {
+    s (* sum *) = s (* sum *) + i (* index *)
   };
 
-  <s /* sum */
+  <s (* sum *)
 }'
 
 T4_ACTUAL=$("${TKC}" --pretty --expand "${T4}" 2>/dev/null) || true
