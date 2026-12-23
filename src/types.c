@@ -9968,20 +9968,21 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
                     (const char*)NULL);
             }
         }
-        /* Bool exhaustiveness check */
+        /* Bool exhaustiveness check.  127.586: no `fix` -- errors.md gives
+         * E4010 none, and "add a match arm for 'true'" was advice, not a
+         * repair: what the arm's body should be is not decidable (AGENTS
+         * §6; 127.581 dropped the same prose fix from the sum path). */
         if (scr->kind==TY_BOOL&&!has_t) {
             if (tc_can_emit(cx))
                 diag_emit(DIAG_ERROR,E4010,node->start,node->line,node->col,
                     "non-exhaustive match: missing arm for 'true'",
-                    "expected","true arm","got","missing",
-                    "fix","add a match arm for 'true'",(const char*)NULL);
+                    "expected","true arm","got","missing",(const char*)NULL);
         }
         if (scr->kind==TY_BOOL&&!has_f) {
             if (tc_can_emit(cx))
                 diag_emit(DIAG_ERROR,E4010,node->start,node->line,node->col,
                     "non-exhaustive match: missing arm for 'false'",
-                    "expected","false arm","got","missing",
-                    "fix","add a match arm for 'false'",(const char*)NULL);
+                    "expected","false arm","got","missing",(const char*)NULL);
         }
         /* 127.367: a match on a RECORD value whose arms name variants.  A
          * record has fields, not variants, so `$a:n` cannot select anything;
