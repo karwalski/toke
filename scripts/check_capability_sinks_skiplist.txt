@@ -43,6 +43,13 @@ exempt | http.c:http_serve_tls_workers | fork | 2026-09-29 | 121.22 | pre-fork T
 # it finds the program it has been granted to run.
 exempt | process.c:exec_no_ambient_path | access | 2026-09-29 | 121.22 | X_OK probe of the PATH snapshot inside a process.spawn-gated spawn
 
+# The accept loops' reserve descriptor (127.597, src/stdlib/tk_accept.h).
+# http.serve*, router.serve and tls.listen hold one spare slot so that, out of
+# descriptors, they can accept a connection and refuse it.  The spare is a dup
+# of stderr or stdin; only when both are closed is it /dev/null, read-only, a
+# fixed path whose content is never read.  It holds a slot, not authority.
+exempt | tk_accept.h:tk_accept_take_spare | open | 2026-12-23 | 127.597 | reserve fd slot for EMFILE refusal; /dev/null O_RDONLY fallback, never read
+
 # A log file's life after it was opened.  log.openaccess / log.openerror take
 # fs.write when they open the file (log_glue.c, 121.22); every request then
 # writes it, and rotation renames, gzips and prunes its siblings in the same
