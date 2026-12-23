@@ -1320,14 +1320,22 @@ Tests: `C1860`–`C1866`, `D605`–`D608` (`6055e9ca`, `c79119a7`, `e5678505`, `
 - **E3011 no longer offers a similar name as its `fix`** (127.642): it is a
   guess, and `spawn` was offered `main`. When one declared name is close, the
   message says so. A renamed stdlib type keeps its `fix`. Test: C2686.
-- **Segments of long string literals are type-checked** (127.709). A literal
+- **Every segment of a string literal is type-checked** (127.709). A literal
   over 1024 bytes was skipped, so `\(s.len(5))` in one was accepted and
   crashed; so were the segments after a string ending in an escaped
-  backslash. A program with such an error is now refused. Test: C2688.
-- **`unused-import` no longer advises deleting an import that supplies a
-  record's layout when the file cannot be type-checked** (139.15), as when
-  `tkc --lint` runs without the modules' interfaces. It is silent there unless
-  no layout can be needed. Test: C2687.
+  backslash, and names in segments after the 128th. A program with such an
+  error is now refused. Tests: C2688, C2690.
+- **A string literal keeps all its segments** (127.709). Past 128 parts the
+  remaining values and text were dropped from the string with no diagnostic.
+  Test: C2690.
+- **An `mt` that needs the layout of an unimported module's type is E4034**
+  (139.15): a match on such a sum, and an `$err:e` whose arm uses `e`. These
+  passed `--check`, and some built a program that crashed or gave a wrong
+  value. Import the module that declares the type. Test: C2689.
+- **`unused-import` is reported only in a file that type-checks** (139.15).
+  Run without the modules' interfaces, `tkc --lint` advised deleting imports
+  the program needs, and `--fix` did so. Pass `-I` to have it decide. Test:
+  C2687.
 
 ### Fixed — `tkc -g` and `tkc --compress` (127.667, 127.675)
 
