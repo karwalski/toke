@@ -291,6 +291,23 @@ const char *tkc_format_source(const char *source)
         return json;
     }
 
+    /* 131.161: as the CLI, a `#` / `//` comment that cannot be kept as
+     * `(* text *)` is a decline (E9038), never a silent loss */
+    int lost = tkc_fmt_unkeepable_comment_at(source, (int)strlen(source));
+    if (lost >= 0) {
+        int line = 1, col = 1;
+        for (int k = 0; k < lost && source[k]; k++) {
+            if (source[k] == '\n') { line++; col = 1; } else col++;
+        }
+        diag_emit(DIAG_ERROR, E9038, lost, line, col,
+                  "--fmt declined: this '#' / '//' comment holds '(*' or '*)', so it cannot be "
+                  "kept as a (* comment *); nothing formatted",
+                  (void *)0);
+        char *json = build_diagnostics_json(0, "format");
+        if (r.arena) arena_free(r.arena);
+        return json;
+    }
+
     char *formatted = tkc_format(r.ast, source);
     if (!formatted) {
         char *json = build_diagnostics_json(0, "format");

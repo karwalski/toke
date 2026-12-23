@@ -60,9 +60,9 @@ tkc [flags] <source-file> [source-file ...]
 | `-I <dir>` | Add .tki interface search directory (repeatable) |
 | `-g / --debug` | Emit DWARF debug metadata for lldb/gdb |
 | `-O0/-O1/-O2/-O3` | Optimization level (default: -O2) |
-| `--fmt` | Format source to canonical form and print to stdout; layout only. Declines (echoes input, E9037, exit 4) if the result would not be the source's tokens |
+| `--fmt` | Format source to canonical form and print to stdout; layout only. Declines (echoes input, exit 4) if the result would not be the source's tokens (E9037) or a # or // comment cannot be kept as (* *) (E9038) |
 | `--min` | Emit the single-line canonical (minified) form and exit |
-| `--pretty` | Pretty-print with whitespace for human readability |
+| `--pretty` | As --fmt, with more whitespace for human readability; declines as --fmt does |
 | `--expand` | Expand abbreviated identifiers as inline comments |
 | `--sourcemap` | Emit .map source map alongside --fmt/--pretty output |
 | `--dump-ast` | Dump parsed AST as JSON to stdout and exit |
@@ -171,6 +171,6 @@ Accepted by every `tkc pkg` command.
 | 1 | compilation error (lex/parse/type/codegen), every limit E9010 (127.264) |
 | 2 | internal compiler error |
 | 3 | CLI usage error |
-| 4 | --migrate / --fmt (131.157) declined, source echoed unchanged |
+| 4 | --migrate / --fmt / --pretty (131.157) declined, source echoed unchanged |
 
 <!-- END GENERATED -->
