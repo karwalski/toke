@@ -19,9 +19,25 @@
 #
 # 127.244: a lookup is `V!$err` to the checker, so case 1's map miss no
 # longer reaches the match: `nm(m.get("zz"))` is E4031 at --check (C881),
-# which case 1 now asserts.  The runtime guard is still asserted by case 2.
+# which case 1 now asserts.  The runtime guard was then asserted by case 2
+# alone, until 127.638 (below).
 #
-# Story: 121.51
+# 127.638: 127.588 made db.open raise $connection (its glue boxes the error),
+# so case 2 now takes its "conn" branch and no std call hands the match a nil
+# box any more: the runtime guard had no producer.  Case 4 gives it one that
+# stays nil by construction.  The program's IR (--emit-llvm) is changed in
+# one place: main calls the emitted `nm` with a null box (`i8* null`) right
+# after tk_runtime_init, before tk_main runs.  It is built by the same clang
+# at -O0 and -O2 and linked against the std.io closure (stdlib_link_set.sh
+# --objects).  The match must trap RT005, exit 1, and print nothing from
+# tk_main; at -O2 the inliner sees the constant null, which is where 121.51's
+# "silent ok" came from.
+#   Negative control (mutation): C531_STRIP_GUARD=1 removes the null test
+#   from the emitted IR (`br i1 %tN, label %nil_trapK, label %nil_okM` ->
+#   `br label %nil_okM`, what llvm.c emitted before 121.51); case 4 then
+#   fails at both levels (rc 139 at -O0, a trap rc 133 at -O2 on Darwin).
+#
+# Story: 121.51, 127.638
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
@@ -91,6 +107,57 @@ EOF2
 for o in -O0 -O2; do
     expect "3 control: non-nil sums ${o}" "$(run c.tk "${o}")" "a1 b2 cz| rc=0"
 done
+
+# ── 4. the emitted match on a null box (127.638) ──────────────────────────
+cat > n.tk <<'EOF2'
+m=n;
+i=io:std.io;
+t=$shape{$a:i64;$b:i64};
+f=nm(s:$shape):str{ <mt s {$a:x "a"; $b:y "b"} };
+f=main():i64{
+  io.println(nm($shape{$b:2}));
+  <0
+};
+EOF2
+CLANG="${TKC_CC:-clang}"
+S="${TKC_STDLIB_DIR:-${REPO_ROOT}/src/stdlib}"
+CF=(-std=c99 -D_GNU_SOURCE -O1 -iquote "${S}" -I"${S}" -I"${REPO_ROOT}/src")
+n_objs=""; n_flags=""
+if "${TKC}" --allow-all --emit-llvm --out n.ll n.tk >n.cl 2>&1 && [ -f n.ll ] \
+   && n_objs="$("${REPO_ROOT}/scripts/stdlib_link_set.sh" --tkc "${TKC}" --stdlib "${S}" \
+                 --cc "${CLANG}" --objects io -- "${CF[@]}")" \
+   && n_flags="$("${REPO_ROOT}/scripts/stdlib_link_set.sh" --tkc "${TKC}" --stdlib "${S}" --flags io)"; then
+    N_OBJ=(); while IFS= read -r l; do [ -n "$l" ] && N_OBJ+=("$l"); done <<< "${n_objs}"
+    N_FLAGS=(); for f in ${n_flags}; do N_FLAGS+=("$f"); done
+    # One edit: a null-box call to nm right after the runtime is initialised.
+    python3 - n.ll n_nil.ll "${C531_STRIP_GUARD:-0}" <<'PY'
+import re, sys
+src, dst, strip = sys.argv[1], sys.argv[2], sys.argv[3] == "1"
+s = open(src).read()
+init = "  call void @tk_runtime_init(i32 %argc, i8** %argv)\n"
+m = re.search(r"^define [^\n]*@(\w+_nm)\(i8\* %s\.arg\)", s, re.M)
+if s.count(init) != 1 or not m:
+    sys.exit("C531 case 4: the emitted IR no longer has the shape this case edits "
+             "(one tk_runtime_init call in main, an nm(i8*) function)")
+s = s.replace(init, init + "  %c531 = call fastcc i64 @" + m.group(1) + "(i8* null)\n")
+if strip:
+    s = re.sub(r"br i1 %t\d+, label %(nil_trap\d+), label %(nil_ok\d+)", r"br label %\2", s)
+open(dst, "w").write(s)
+PY
+    for o in -O0 -O2; do
+        rm -f nb o e
+        if [ ! -f n_nil.ll ] || ! "${CLANG}" -w "${o}" n_nil.ll "${N_OBJ[@]}" "${N_FLAGS[@]+"${N_FLAGS[@]}"}" -o nb >nb.cl 2>&1; then
+            out="build-failed: $(head -c 300 nb.cl 2>/dev/null)"
+        else
+            ./nb > o 2> e; rc=$?
+            out="$(tr '\n' '|' < o)$(head -1 e) rc=${rc}"
+        fi
+        expect "4 the emitted match on a null \$shape box traps RT005 ${o}" "${out}" "RT005: nil dereference rc=1"
+    done
+else
+    expect "4 build the null-box program (--emit-llvm and the std.io link set)" \
+        "failed: $(head -c 300 n.cl 2>/dev/null)" "built"
+fi
 
 echo "C531: ${PASS} passed, ${FAIL} failed"
 [ "${FAIL}" -eq 0 ]
