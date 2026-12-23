@@ -978,7 +978,9 @@ Tests: `C1860`–`C1866`, `D605`–`D608` (`6055e9ca`, `c79119a7`, `e5678505`, `
 - **Re-raising a bound error fails at the caller** (127.700, 127.701).
   `<mt f(n){$ok:v v;$err:e e}` returned the error's address as an ok value,
   and `$err:e <e` turned a failure with no payload (a map miss through `!`)
-  into an ok `0`. Tests: C2661.
+  into an ok `0`. In a function whose ok and error types are the same scalar
+  or `$str` (`$str!$str`), a bound name is still an ok value, and only
+  `$err(x)` fails. Tests: C2661.
 
 ### Fixed — standard library
 

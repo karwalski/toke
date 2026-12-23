@@ -11,7 +11,14 @@
 #            `!`): the arm binds nil, `<e` stored that 0 in the error slot, and
 #            0 is success.  The re-raise now keeps the payload-less flag.
 #
-# Negative control: the parent (a48914e2) fails the cases marked [neg].
+# Where the ok type and the error type are the same scalar or str
+# (`$str!$str`, `i64!i64`), a bound name is an ok value, in a returned match as
+# through a `let`: its type does not say which side it is, and only `$err(x)`
+# fails.  The first fix of 127.700 compared types alone and returned these as
+# errors; same.tk holds that they are ok.
+#
+# Negative control: the parent (a48914e2) fails the cases marked [neg], and
+# 94f32b85 fails the cases marked [same].
 #
 # Stories: 127.700, 127.701
 set -uo pipefail
@@ -70,17 +77,82 @@ ok 0
 [neg]miss
 ok 0
 EOF2
-if ! "${TKC}" --allow-all p.tk -o p >build.log 2>&1 || [ ! -x p ]; then
-    echo "FAIL build"; head -c 900 build.log; echo; FAIL=$((FAIL + 1))
-else
-    ./p > got.txt 2>&1; rc=$?
-    expect "exit status" "${rc}" "0"
-    n=0
+cat > same.tk <<'EOF2'
+m=same;
+i=io:std.io;
+i=file:std.file;
+t=$serr{$bad:$str;$num:i64};
+f=ft(n:i64):$str!$str{ if(n>0){<$err("x\(n)")}; <"t\(n)" };
+f=fi(n:i64):i64!i64{ if(n>0){<$err(n+70)}; <n };
+f=ff(n:i64):f64!f64{ if(n>0){<$err(1.5)}; <2.5 };
+f=fb(n:i64):i64!$str{ if(n>0){<$err("b\(n)")}; <n };
+f=viamt(s:$serr):$str!$str{ <mt s{$bad:m m;$num:k "n\(k)"} };
+f=vialet(s:$serr):$str!$str{ let r=mt s{$bad:m m;$num:k "n\(k)"}; <r };
+f=num(s:$serr):i64!i64{ <mt s{$bad:m 1;$num:k k} };
+f=rd(p:$str):$str!$str{ <mt file.read(p){$ok:v v;$notfound:m "gone";$permission:m m;$io:m m;$invalid:m m;$isdir:m m;$notregular:m m;$symlink:m m;$toolarge:m m;$nomem:m m;$badarg:m m} };
+f=rs(p:$str):$str!$str{ <mt file.read(p){$ok:v "read";$notfound:m m;$permission:m m;$io:m m;$invalid:m m;$isdir:m m;$notregular:m m;$symlink:m m;$toolarge:m m;$nomem:m m;$badarg:m m} };
+f=ss(n:i64):$str!$str{ <mt ft(n){$ok:v v;$err:e e} };
+f=sl(n:i64):$str!$str{ let r=ft(n); <mt r{$ok:v v;$err:e e} };
+f=sx(n:i64):$str!$str{ <mt ft(n){$ok:v v;$err:e $err(e)} };
+f=ii(n:i64):i64!i64{ <mt fi(n){$ok:v v;$err:e e} };
+f=gg(n:i64):f64!f64{ <mt ff(n){$ok:v v;$err:e e} };
+f=bb(n:i64):i64!$str{ <mt fb(n){$ok:v v;$err:e e} };
+f=ps(r:$str):i64{ io.println(r); <0 };
+f=main():i64{
+  ps(mt viamt($serr{$bad:"q"}){$ok:v "ok \(v)";$err:e "err \(e)"});
+  ps(mt vialet($serr{$bad:"q"}){$ok:v "ok \(v)";$err:e "err \(e)"});
+  ps(mt viamt($serr{$num:5}){$ok:v "ok \(v)";$err:e "err \(e)"});
+  ps(mt num($serr{$num:4}){$ok:v "ok \(v)";$err:e "err \(e)"});
+  ps(mt rd("no-such"){$ok:v "ok \(v)";$err:e "err \(e)"});
+  ps(mt rs("no-such"){$ok:v "ok \(v.len>0)";$err:e "err"});
+  ps(mt ss(3){$ok:v "ok \(v)";$err:e "err \(e)"});
+  ps(mt sl(3){$ok:v "ok \(v)";$err:e "err \(e)"});
+  ps(mt ss(0){$ok:v "ok \(v)";$err:e "err \(e)"});
+  ps(mt sx(3){$ok:v "ok \(v)";$err:e "err \(e)"});
+  ps(mt ii(3){$ok:v "ok \(v)";$err:e "err \(e)"});
+  ps(mt gg(3){$ok:v "ok \(v)";$err:e "err \(e)"});
+  ps(mt bb(3){$ok:v "ok \(v)";$err:e "err \(e)"});
+  let c=fn(n:i64):i64!i64{ <mt fi(n){$ok:v v;$err:e e} };
+  ps(mt c(3){$ok:v "ok \(v)";$err:e "err \(e)"});
+  let d=fn(n:i64):i64!$str{ <mt fb(n){$ok:v v;$err:e e} };
+  ps(mt d(3){$ok:v "ok \(v)";$err:e "err \(e)"});
+  <0
+};
+EOF2
+cat > want_same.txt <<'EOF2'
+[same]ok q
+ok q
+ok n5
+[same]ok 4
+ok gone
+[same]ok true
+[same]ok x3
+[same]ok x3
+ok t0
+err x3
+[same]ok 73
+[same]ok 1.5
+[neg]err b3
+[same]ok 73
+[neg]err b3
+EOF2
+check() {   # check <program> <want file> <flags>
+    local n=0 want neg rc
+    rm -f bin
+    if ! "${TKC}" --allow-all $3 "$1.tk" -o bin >build.log 2>&1 || [ ! -x bin ]; then
+        echo "FAIL $1 $3: build"; head -c 900 build.log; echo; FAIL=$((FAIL + 1)); return
+    fi
+    ./bin > got.txt 2>&1; rc=$?
+    expect "$1 $3 exit status" "${rc}" "0"
     while IFS= read -r want; do
         n=$((n + 1)); neg=""
-        case "${want}" in '[neg]'*) neg="[neg] "; want="${want#\[neg\]}";; esac
-        expect "${neg}${n}: ${want}" "$(sed -n "${n}p" got.txt)" "${want}"
-    done < want.txt
-fi
+        case "${want}" in '['*']'*) neg="${want%%]*}] "; want="${want#*]}";; esac
+        expect "${neg}$1 $3 ${n}: ${want}" "$(sed -n "${n}p" got.txt)" "${want}"
+    done < "$2"
+}
+for opt in "" -O2; do
+    check p want.txt "${opt}"
+    check same want_same.txt "${opt}"
+done
 echo "C2661: ${PASS} passed, ${FAIL} failed"
 [ "${FAIL}" -eq 0 ]
