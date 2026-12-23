@@ -144,12 +144,13 @@ cat > j1.tk <<'EOF'
 m=p;
 i=io:std.io;
 i=json:std.json;
-f=main():i64{
-  let o=mt json.dec("{\"a\":1}"){$ok:v v;$err:e mt json.dec("{}"){$ok:w w;$err:q q}};
+f=g():i64!$jsonerr{
+  let o=json.dec("{\"a\":1}")!$jsonerr;
   let ks=json.keys(o);
   io.println("\(ks.get(0))");
   <0
 };
+f=main():i64{<mt g(){$ok:v v;$err:e 1}};
 EOF
 expect "5b subscript of a let-bound json.keys (@(str)!\$jsonerr) is E4031" \
     "$(diag j1.tk)" "1 1 E4031 @(str) @(str)!\$jsonerr nofix the subscript"

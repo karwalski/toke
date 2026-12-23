@@ -12,14 +12,16 @@
 # NOW: every arm is tested, and the fall-through block calls tk_match_trap:
 # "RT012: match on a $<sum> value: no arm for its variant (tag N)", exit 1.
 # The checker (E4010, C2351) requires an arm for every variant of a sum it can
-# establish, so a well-typed program does not reach the trap; case 1 reaches
-# it through a `mut.` copy of a std-sum parameter, which the checker does not
-# follow.  The nil payload of a flat match keeps its last-arm convention.
+# establish, so a well-typed program does not reach the trap.  Case 1 reached
+# it through a `mut.` copy of a std-sum parameter, which the checker did not
+# follow; since 127.585 a std-sum value is typed wherever it flows, so that
+# program is now E4010 at --check (case 1), and the trap is asserted in the
+# IR (case 3).  The nil payload of a flat match keeps its last-arm convention.
 #
-# Negative control: TKC=<main 0c36c323's toke> -- case 1 prints "IO| rc=0" at
-# both levels; case 3 has no tk_match_trap.  Case 2 is green on both.
+# Negative control: TKC=<main 0c36c323's toke> -- case 1 is rc=0 with no
+# diagnostic; case 3 has no tk_match_trap.  Case 2 is green on both.
 #
-# Story: 127.581
+# Stories: 127.581, 127.585
 
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -52,10 +54,9 @@ f=main():i64{
   <0
 };
 EOF2
-for o in -O0 -O2; do
-    expect "1 an unlisted \$fileerr variant traps RT012 ${o}" "$(run t.tk "${o}")" \
-        'RT012: match on a $fileerr value: no arm for its variant (tag 0) rc=1'
-done
+"${TKC}" --check t.tk > c.out 2>&1; rc=$?
+expect "1 a match on a mut. copy of a \$fileerr missing variants is E4010 (127.585)" \
+    "rc=${rc} $(grep -o '"error_code":"[A-Z0-9]*"' c.out | head -1)" 'rc=1 "error_code":"E4010"'
 
 cat > s.tk <<'EOF2'
 m=s;
