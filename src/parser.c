@@ -575,7 +575,6 @@ static Node *parse_type_expr(Parser *p) {
  * of EXPR within the wrapper, which is what makes `delta` below exact. */
 static const char INTERP_WRAP[] = "m=i;f=e():$str{<";
 #define INTERP_WRAP_LEN ((int)(sizeof(INTERP_WRAP) - 1))
-#define INTERP_MAX_SEGS  128
 #define INTERP_MAX_DEPTH 8
 
 /* Re-base a freshly parsed sub-AST onto the real source buffer.  `delta`
@@ -630,9 +629,12 @@ static void attach_interp(Parser *p, Node *sn)
     if (s_interp_depth >= INTERP_MAX_DEPTH) return;
 
     const char *raw = p->src + sn->tok_start;
-    int rlen = sn->tok_len, nseg = 0;
+    int rlen = sn->tok_len;
 
-    for (int i = 1; i + 1 < rlen - 1 && nseg < INTERP_MAX_SEGS; i++) {
+    /* 127.690/127.709: every segment, however many.  A cap of 128 left the
+     * later ones unattached: their names were never resolved and their parse
+     * errors hid behind any E3011. */
+    for (int i = 1; i + 1 < rlen - 1; i++) {
         if (raw[i] != '\\') continue;
         if (raw[i + 1] != '(') { i++; continue; }   /* ordinary escape */
 
@@ -677,7 +679,6 @@ static void attach_interp(Parser *p, Node *sn)
             interp_reloc(expr, (sn->tok_start + i + 2) - INTERP_WRAP_LEN,
                          sn->line, sn->tok_start, sn->col);
             ch(p, sn, expr);
-            nseg++;
         }
         i = j;
     }
