@@ -189,8 +189,23 @@ typedef struct { char toke_name[NAME_BUF]; char llvm_name[NAME_BUF]; } NameAlias
 #define TKC_LIFTED_BUF_SIZE (32 * 1024)
 
 #define TKC_CREL_MAX 64   /* 124.0c: function-value bindings with a release slot, per function */
+/* 127.571 (ADR-0017 D5.1): one `sc E` task.  Its call runs in a thunk,
+ * @__tk_sct_N(env), lifted to the module tail like a closure.  Every operand
+ * the call evaluates -- the arguments, a receiver, a callee that is a value --
+ * is evaluated on the starting thread and copied into the environment.  A
+ * local read by name is rebound under its name in the thunk, as a closure's
+ * capture is; any other operand is read back by NODE (sct_operand), so the
+ * thunk never evaluates it again. */
+typedef struct SctSlot {
+    const Node *node;        /* the operand, or NULL: the local `name` */
+    const char *name;
+    const char *ty;          /* its LLVM type */
+    const char *tag;         /* its backend tag, or "" */
+    int isfn;                /* a function value: the environment holds a reference */
+} SctSlot;
+typedef struct SctInfo { const Node *task; int nslot; SctSlot *slot; } SctInfo;
 #define TKC_LOV_NAMES 64   /* 127.252 (1): overflowing local names deduped per function */
-typedef struct { FILE *out; const char *src; Arena *arena; int tmp, str_idx, lbl; int term; int break_lbl; FnSig *fns; int fn_count; int fn_cap; PtrLocal *ptrs; int ptr_count; int ptr_cap; StructInfo *structs; int struct_count; int struct_cap; const char *cur_fn_ret; ImportAlias *imports; int import_count; int import_cap; LocalType *locals; int local_count; int local_cap; GlobalVar *globals; int global_count; int global_cap; NameAlias *aliases; int alias_count; int alias_cap; int name_scope; char *str_globals; int str_globals_len; int str_globals_cap; /* 138.14: grown on demand — a fixed 64 KB buffer cut the IR inside a constant and toke exited 0 */ int str_globals_oom; char cur_fn_name[NAME_BUF]; char cur_fn_err[NAME_BUF]; /* 114.41: current fn's T!$E error type name, or "" */ int err_box_pending; /* 127.109: the next struct/sum box emitted is THIS fn's error box -> allocate it from the per-thread error buffer, not malloc */ char fwd_decls[TKC_FWD_DECL_SIZE]; int fwd_decls_len; int max_iters; int loop_guard_idx; /* Debug metadata (Story 76.1.5) */ int debug; int dbg_next; int dbg_file; int dbg_cu; int cur_fn_dbg; char dbg_source_file[256]; char dbg_source_dir[512]; /* Closure support (Story 76.1.9c) */ NameEnv *names; int closure_idx; char lifted_buf[TKC_LIFTED_BUF_SIZE]; int lifted_len; /* FFI diagnostic (Story 76.1.2d) */ const char *source_file; /* Structured concurrency (Story 76.1.1b) */ int sc_scope; /* Symbol mangling: module path prefix for function names */ char module_prefix[256]; /* -I search paths for .tki lookup (Story 81b.8) */ const char **search_paths; int search_path_count; /* 114.18/ADR-0006: per-function set of linearly-owned array locals eligible for in-place mutation */ char linear_arr[64][NAME_BUF]; int linear_arr_count; /* 127.108: the module's AST root and the function under analysis, so la_bad_use can consult a user callee's body */ const Node *la_prog; const Node *la_fn; /* 126.8: mut array locals proven to hold strings (mut.@() + string append/assign) → tag @str */ char str_arr[64][NAME_BUF]; int str_arr_count; /* 127.10: let-bound locals proven (by RHS shape) to hold a str; feeds rhs_proves_str_array */ char str_loc[64][NAME_BUF]; int str_loc_count; /* 124.0a: closure lowering — deferred lifted-fn defs + closure-bound-local signatures */ const Node *pend_clos[512]; int pend_clos_count; char (*clos_lname)[NAME_BUF]; const Node **clos_lnode; int *clos_lser; int clos_lcount; int clos_lcap; /* 127.224 item 8: grown on demand — a fixed 64 dropped the 65th closure-bound local in a module, whose call then lowered as its argument (silent wrong value) */ /* 135.16: let-bound fallible values.  The gates that decide whether an ok/err match discriminates on the error channel (114.53/54/55), on the void status word (127.95), or on the value sentinel only ever inspected the `mt` scrutinee WHEN IT WAS A CALL, so `let r=f(); mt r` silently fell back to the sentinel and reported an ok value of 0 as a failure.  A fallible initialiser now records its convention here AND snapshots @tk_current_error into `fall_slot` at the binding, because the global is live state: any later fallible call would overwrite it before the `mt` ran. */ char fall_name[TKC_MAX_FALLIBLE_LOCALS][NAME_BUF]; char fall_slot[TKC_MAX_FALLIBLE_LOCALS][NAME_BUF]; char fall_errty[TKC_MAX_FALLIBLE_LOCALS][NAME_BUF]; unsigned char fall_uce[TKC_MAX_FALLIBLE_LOCALS]; unsigned char fall_zok[TKC_MAX_FALLIBLE_LOCALS]; /* 135.16a: 1 = the slot was minted at a non-fallible `let` because a later assignment is fallible; only an error-channel (uce) assignment may activate it */ unsigned char fall_pre[TKC_MAX_FALLIBLE_LOCALS]; int fall_count; /* 124.0c: locals bound to a function reference (`let g=&add`), per function, so `g(args)` lowers as an indirect call through the stored pointer rather than a call of a global named @g */ char (*fref_lname)[NAME_BUF]; const Node **fref_lnode; int fref_lcount; int fref_lcap; /* closure-bound locals are keyed by the f= they were bound in: clos_lser[i] is that function's serial, fn_serial the current one, in_lifted set while a lifted closure body is emitted */ int fn_serial; int in_lifted; /* 124.0c item 3: closure-bound lets of the current f= whose env is released at its exits (see compute_closure_releases) */ const Node *crel_init[TKC_CREL_MAX]; int crel_count; /* 124.0c item 3: the LLVM name each slot's binding got, so an assignment finds its slot */ char crel_lname[TKC_CREL_MAX][NAME_BUF]; /* 124.0c item 3: locals of the current function that hold a function value (LLVM names), and the one name read in a borrowing position (emit_borrowed) */ char (*fnv_name)[NAME_BUF]; int fnv_count; int fnv_cap; const Node *fnv_borrow; /* 127.245: `<mt ..` in a T!$E fn whose arms yield the error value: that match, and the i64 slot its error-valued arms set to 1 */ const Node *mt_ret_match; int mt_ret_slot; /* 127.252 (1): demand past the max_locals caps (pointer locals, local types, name aliases) in the current function, reported ONCE at its end by locals_cap_flush -- previously one unlocated E9010 per overflowing local. lov_name dedupes overflowing local-type names so a re-set name is not counted twice; past TKC_LOV_NAMES distinct names the count stops growing, so the reported need stays a lower bound. */ int ptr_over, local_over, alias_over; char lov_name[TKC_LOV_NAMES][NAME_BUF]; int lov_count; /* 127.310: the module's own source, which a constant's literal lives in (c->src is swapped while a string interpolation is lowered) */ const char *mod_src; /* 127.548: the C-ABI adapters (__tk_fvc_<key>) the array combinators (and, 127.549, std.task) were handed in this module, emitted once each at the module tail */ char (*fvc_key)[32]; int fvc_count; int fvc_cap; } Ctx;
+typedef struct { FILE *out; const char *src; Arena *arena; int tmp, str_idx, lbl; int term; int break_lbl; FnSig *fns; int fn_count; int fn_cap; PtrLocal *ptrs; int ptr_count; int ptr_cap; StructInfo *structs; int struct_count; int struct_cap; const char *cur_fn_ret; ImportAlias *imports; int import_count; int import_cap; LocalType *locals; int local_count; int local_cap; GlobalVar *globals; int global_count; int global_cap; NameAlias *aliases; int alias_count; int alias_cap; int name_scope; char *str_globals; int str_globals_len; int str_globals_cap; /* 138.14: grown on demand — a fixed 64 KB buffer cut the IR inside a constant and toke exited 0 */ int str_globals_oom; char cur_fn_name[NAME_BUF]; char cur_fn_err[NAME_BUF]; /* 114.41: current fn's T!$E error type name, or "" */ int err_box_pending; /* 127.109: the next struct/sum box emitted is THIS fn's error box -> allocate it from the per-thread error buffer, not malloc */ char fwd_decls[TKC_FWD_DECL_SIZE]; int fwd_decls_len; int max_iters; int loop_guard_idx; /* Debug metadata (Story 76.1.5) */ int debug; int dbg_next; int dbg_file; int dbg_cu; int cur_fn_dbg; char dbg_source_file[256]; char dbg_source_dir[512]; /* Closure support (Story 76.1.9c) */ NameEnv *names; int closure_idx; char lifted_buf[TKC_LIFTED_BUF_SIZE]; int lifted_len; /* FFI diagnostic (Story 76.1.2d) */ const char *source_file; /* Structured concurrency (Story 76.1.1b) */ int sc_scope; /* Symbol mangling: module path prefix for function names */ char module_prefix[256]; /* -I search paths for .tki lookup (Story 81b.8) */ const char **search_paths; int search_path_count; /* 114.18/ADR-0006: per-function set of linearly-owned array locals eligible for in-place mutation */ char linear_arr[64][NAME_BUF]; int linear_arr_count; /* 127.108: the module's AST root and the function under analysis, so la_bad_use can consult a user callee's body */ const Node *la_prog; const Node *la_fn; /* 126.8: mut array locals proven to hold strings (mut.@() + string append/assign) → tag @str */ char str_arr[64][NAME_BUF]; int str_arr_count; /* 127.10: let-bound locals proven (by RHS shape) to hold a str; feeds rhs_proves_str_array */ char str_loc[64][NAME_BUF]; int str_loc_count; /* 124.0a: closure lowering — deferred lifted-fn defs + closure-bound-local signatures */ const Node *pend_clos[512]; int pend_clos_count; char (*clos_lname)[NAME_BUF]; const Node **clos_lnode; int *clos_lser; int clos_lcount; int clos_lcap; /* 127.224 item 8: grown on demand — a fixed 64 dropped the 65th closure-bound local in a module, whose call then lowered as its argument (silent wrong value) */ /* 135.16: let-bound fallible values.  The gates that decide whether an ok/err match discriminates on the error channel (114.53/54/55), on the void status word (127.95), or on the value sentinel only ever inspected the `mt` scrutinee WHEN IT WAS A CALL, so `let r=f(); mt r` silently fell back to the sentinel and reported an ok value of 0 as a failure.  A fallible initialiser now records its convention here AND snapshots @tk_current_error into `fall_slot` at the binding, because the global is live state: any later fallible call would overwrite it before the `mt` ran. */ char fall_name[TKC_MAX_FALLIBLE_LOCALS][NAME_BUF]; char fall_slot[TKC_MAX_FALLIBLE_LOCALS][NAME_BUF]; char fall_errty[TKC_MAX_FALLIBLE_LOCALS][NAME_BUF]; unsigned char fall_uce[TKC_MAX_FALLIBLE_LOCALS]; unsigned char fall_zok[TKC_MAX_FALLIBLE_LOCALS]; /* 135.16a: 1 = the slot was minted at a non-fallible `let` because a later assignment is fallible; only an error-channel (uce) assignment may activate it */ unsigned char fall_pre[TKC_MAX_FALLIBLE_LOCALS]; int fall_count; /* 124.0c: locals bound to a function reference (`let g=&add`), per function, so `g(args)` lowers as an indirect call through the stored pointer rather than a call of a global named @g */ char (*fref_lname)[NAME_BUF]; const Node **fref_lnode; int fref_lcount; int fref_lcap; /* closure-bound locals are keyed by the f= they were bound in: clos_lser[i] is that function's serial, fn_serial the current one, in_lifted set while a lifted closure body is emitted */ int fn_serial; int in_lifted; /* 124.0c item 3: closure-bound lets of the current f= whose env is released at its exits (see compute_closure_releases) */ const Node *crel_init[TKC_CREL_MAX]; int crel_count; /* 124.0c item 3: the LLVM name each slot's binding got, so an assignment finds its slot */ char crel_lname[TKC_CREL_MAX][NAME_BUF]; /* 124.0c item 3: locals of the current function that hold a function value (LLVM names), and the one name read in a borrowing position (emit_borrowed) */ char (*fnv_name)[NAME_BUF]; int fnv_count; int fnv_cap; const Node *fnv_borrow; /* 127.245: `<mt ..` in a T!$E fn whose arms yield the error value: that match, and the i64 slot its error-valued arms set to 1 */ const Node *mt_ret_match; int mt_ret_slot; /* 127.252 (1): demand past the max_locals caps (pointer locals, local types, name aliases) in the current function, reported ONCE at its end by locals_cap_flush -- previously one unlocated E9010 per overflowing local. lov_name dedupes overflowing local-type names so a re-set name is not counted twice; past TKC_LOV_NAMES distinct names the count stops growing, so the reported need stays a lower bound. */ int ptr_over, local_over, alias_over; char lov_name[TKC_LOV_NAMES][NAME_BUF]; int lov_count; /* 127.310: the module's own source, which a constant's literal lives in (c->src is swapped while a string interpolation is lowered) */ const char *mod_src; /* 127.548: the C-ABI adapters (__tk_fvc_<key>) the array combinators (and, 127.549, std.task) were handed in this module, emitted once each at the module tail */ char (*fvc_key)[32]; int fvc_count; int fvc_cap; /* 127.571 (ADR-0017): the scope registers (%tN of tk_sc_open) of the sc blocks open at the emission point, innermost last; how many were open where the innermost enclosing loop began (a `br` closes the ones above); the task thunks pending emission; and, while a thunk body is emitted, the thunk, whose env_* operands are read from its environment instead of evaluated */ int *sc_stack; int sc_depth; int sc_cap; int sc_loop_base; struct SctInfo **sct; int sct_count; int sct_cap; const struct SctInfo *sct_cur; int *sct_reg; } Ctx;
 
 /*
  * box_alloc (127.109) — which allocator the box about to be emitted comes
@@ -1789,11 +1804,17 @@ static int user_err_reraise_traps(Ctx *c, const FnSig *ucs,
  * item 2), and the error type is part of that signature.  Returns 1 when the
  * call is such a call, copying the declared error type's name (no '$'; ""
  * when the checker has no name for it, e.g. `!str`) into ety. */
+/* 127.571: the type sc():T of a task handle, or NULL. */
+static const Type *sc_handle_type(const Node *n) {
+    return n && n->rtype && n->rtype->kind == TY_TASK ? n->rtype : NULL;
+}
 static int fnval_call_err(const Node *call, char *ety, size_t sz) {
     if (sz) ety[0] = '\0';
     if (!call || call->kind != NODE_CALL_EXPR || call->child_count < 1) return 0;
     const Node *callee = call->children[0];
-    if (!callee || !tk_type_is_fnval(callee->rtype)) return 0;
+    /* 127.571: a read `h()` of a task handle sc():T!E is one too -- the thunk
+     * the task ran is such a function, and tk_sc_read restores its error. */
+    if (!callee || (!tk_type_is_fnval(callee->rtype) && !sc_handle_type(callee))) return 0;
     const Type *r = callee->rtype->elem;
     if (!r || r->kind != TY_ERROR_TYPE) return 0;
     if (r->name) snprintf(ety, sz, "%s", r->name[0] == '$' ? r->name + 1 : r->name);
@@ -2693,7 +2714,7 @@ static int array_lit_spread_idx(Ctx *c, const Node *n, int *elem_count) {
         NodeKind ck = n->children[i]->kind;
         if (ck == NODE_TYPE_IDENT || ck == NODE_TYPE_EXPR ||
             ck == NODE_ARRAY_TYPE || ck == NODE_MAP_TYPE ||
-            ck == NODE_FUNC_TYPE  || ck == NODE_PTR_TYPE)
+            ck == NODE_FUNC_TYPE  || ck == NODE_PTR_TYPE || ck == NODE_SC_TYPE)
             continue;
         /* Detect if this element is an array variable to be spread:
          * NODE_IDENT that is ptr_local, not a map, and not a struct. */
@@ -3267,6 +3288,14 @@ static const char *sum_arm_body_llvm_type(Ctx *c, const Node *m, const Node *arm
  *     struct field, a std call's argument — retains, and that reference is
  *     never released: a leak, never a use-after-free.
  */
+/* 127.571: the environment slot of operand `n` of the task whose thunk is
+ * being emitted, or -1 (always, outside a thunk). */
+static int sct_operand(const Ctx *c, const Node *n) {
+    if (!c->sct_cur || !n) return -1;
+    for (int i = 0; i < c->sct_cur->nslot; i++)
+        if (c->sct_cur->slot[i].node == n) return i;
+    return -1;
+}
 static int fnv_is_local(Ctx *c, const char *llvm_name) {
     for (int i = c->fnv_count - 1; i >= 0; i--)
         if (!strcmp(c->fnv_name[i], llvm_name)) return 1;
@@ -3318,7 +3347,10 @@ static int map_getor_fnv(Ctx *c, const Node *n) {
 /* Does `n` yield a function value the consumer owns (+1)? */
 static int fnv_owned(Ctx *c, const Node *n) {
     if (!n) return 0;
+    if (sct_operand(c, n) >= 0) return 0;              /* 127.571: the environment owns it */
     if (n->kind == NODE_CLOSURE) return 1;
+    if (n->kind == NODE_CALL_EXPR && n->child_count > 0 && sc_handle_type(n->children[0]))
+        return 0;                                      /* 127.571: the task owns its result */
     if (n->kind != NODE_CALL_EXPR || !tk_type_is_fnval(n->rtype) || n->child_count < 1)
         return 0;
     if (map_getor_fnv(c, n)) return 1;                 /* 127.383 */
@@ -3492,6 +3524,25 @@ static const FnSig *fvc_ref_sig(Ctx *c, const Node *n) {
     mangle_fn_name(c, tb, sizeof tb);
     return lookup_fn(c, tb);
 }
+/* Record adapter `key` for emission at the module tail; its symbol in `sym`. */
+static void fvc_register(Ctx *c, const Node *fv, const char *key, char *sym, int symsz) {
+    snprintf(sym, (size_t)symsz, "__tk_fvc_%s", key);
+    for (int i = 0; i < c->fvc_count; i++)
+        if (!strcmp(c->fvc_key[i], key)) return;
+    if (c->fvc_count == c->fvc_cap) {
+        int ncap = c->fvc_cap ? c->fvc_cap * 2 : 16;
+        char (*nk)[32] = (char (*)[32])arena_alloc(c->arena, (size_t)ncap * sizeof(*nk));
+        if (!nk) {
+            diag_emit(DIAG_ERROR, E9010, fv ? fv->start : 0, fv ? fv->line : 0, fv ? fv->col : 0,
+                      "compiler limit exceeded: out of memory while recording a combinator adapter",
+                      (const char *)NULL);
+            return;
+        }
+        if (c->fvc_count) memcpy(nk, c->fvc_key, (size_t)c->fvc_count * sizeof(*nk));
+        c->fvc_key = nk; c->fvc_cap = ncap;
+    }
+    snprintf(c->fvc_key[c->fvc_count++], 32, "%s", key);
+}
 /* Build the adapter key for function value `fv` handed to a combinator
  * whose runtime calls it with `arity` i64 arguments, register it, and
  * write the adapter's symbol into `sym`. */
@@ -3516,22 +3567,7 @@ static void fvc_adapter(Ctx *c, const Node *fv, int arity, char *sym, int symsz)
     key[kl++] = cc; key[kl++] = rk; key[kl++] = (char)('0' + arity); key[kl++] = (char)('0' + np);
     for (int i = 0; i < np && kl < (int)sizeof key - 1; i++) key[kl++] = pk[i];
     key[kl] = '\0';
-    snprintf(sym, (size_t)symsz, "__tk_fvc_%s", key);
-    for (int i = 0; i < c->fvc_count; i++)
-        if (!strcmp(c->fvc_key[i], key)) return;
-    if (c->fvc_count == c->fvc_cap) {
-        int ncap = c->fvc_cap ? c->fvc_cap * 2 : 16;
-        char (*nk)[32] = (char (*)[32])arena_alloc(c->arena, (size_t)ncap * sizeof(*nk));
-        if (!nk) {
-            diag_emit(DIAG_ERROR, E9010, fv ? fv->start : 0, fv ? fv->line : 0, fv ? fv->col : 0,
-                      "compiler limit exceeded: out of memory while recording a combinator adapter",
-                      (const char *)NULL);
-            return;
-        }
-        if (c->fvc_count) memcpy(nk, c->fvc_key, (size_t)c->fvc_count * sizeof(*nk));
-        c->fvc_key = nk; c->fvc_cap = ncap;
-    }
-    snprintf(c->fvc_key[c->fvc_count++], 32, "%s", key);
+    fvc_register(c, fv, key, sym, symsz);
 }
 /* One adapter call of the function value through pointer `%fp` (already
  * cast); the result widened to i64 into `%r<tag>`. */
@@ -3634,6 +3670,201 @@ static int emit_task_spawn(Ctx *c, int scope_v, const Node *fn_n) {
     fprintf(c->out, "  %%t%d = call i64 @tk_task_spawn_fv(i64 %%t%d, i64 %%t%d, i64 %%t%d)\n",
             t, scope_v, ap, fv);
     return t;
+}
+
+/* ── 127.571 (ADR-0017 D5, D6): the task expression `sc E` and its read ────
+ *
+ * `sc f(a;b)` lowers to
+ *     env = { rc=1, mask of the function-valued slots, @__tk_sct_N, a, b }
+ *     task = tk_sc_start(scope, adapter, env+1, flags)
+ * where env has a closure's layout (124.0c item 3) and @__tk_sct_N(env) is the
+ * compiler-built call thunk: `<f(a;b)` (`<f(a;b)!` for a fallible call) over
+ * the values in env, as a function of its own.  The adapter is 127.548's, so
+ * the result reaches the runtime as a defined i64.  A fallible thunk is a
+ * `T!E` function like any other, so whatever convention the callee reports
+ * failure by, the task reports it on the error channel, and `h()` is read as
+ * a call of a `T!E` function value is (fnval_call_err). */
+static const Type *sc_result_type(const Type *h) {
+    const Type *r = h ? h->elem : NULL;
+    return r && r->kind == TY_ERROR_TYPE ? r->elem : r;
+}
+static void sc_oom(const Node *at) {
+    diag_emit(DIAG_ERROR, E9010, at->start, at->line, at->col,
+              "compiler limit exceeded: out of memory while lowering an sc task",
+              (const char *)NULL);
+}
+/* Does a node of `kind` belong to this sc block: not one of a nested sc
+ * block, nor of a closure (its body is its own function)? */
+static int sc_body_has(const Node *n, NodeKind kind) {
+    if (!n) return 0;
+    if (n->kind == kind) return 1;
+    if (n->kind == NODE_SCOPE_STMT || n->kind == NODE_CLOSURE) return 0;
+    for (int i = 0; i < n->child_count; i++) if (sc_body_has(n->children[i], kind)) return 1;
+    return 0;
+}
+/* Close the open scopes above `base`, innermost first (a fall-through or a
+ * `br`; the emitter's stack is unchanged). */
+static void sc_close_down_to(Ctx *c, int base) {
+    for (int i = c->sc_depth - 1; i >= base; i--)
+        fprintf(c->out, "  call void @tk_sc_close(i64 %%t%d)\n", c->sc_stack[i]);
+}
+/* A literal the thunk may lower itself: nothing in it is evaluated. */
+static int sct_is_pure(Ctx *c, const Node *n) {
+    switch (n->kind) {
+    case NODE_INT_LIT: case NODE_FLOAT_LIT: case NODE_BOOL_LIT: case NODE_FUNC_REF:
+    case NODE_TYPE_IDENT: case NODE_TYPE_EXPR:
+        return 1;
+    case NODE_STR_LIT:
+        for (int i = 0; i + 1 < n->tok_len; i++)
+            if (c->src[n->tok_start + i] == '\\' && c->src[n->tok_start + i + 1] == '(') return 0;
+        return 1;
+    case NODE_IDENT: {
+        /* a constant, or a function named by its bare name (114.36) */
+        char nm[NAME_BUF]; tok_cp(c->src, n, nm, sizeof nm);
+        return const_decl_for(c, n) || (!name_is_local(c, nm) && !lookup_global(c, nm));
+    }
+    default: return 0;
+    }
+}
+static const char *arena_str(Ctx *c, const char *s) {
+    size_t l = s ? strlen(s) : 0;
+    char *p = (char *)arena_alloc(c->arena, l + 1);
+    if (!p) return "";
+    if (l) memcpy(p, s, l);
+    p[l] = '\0';
+    return p;
+}
+/* Evaluate operand `n` into the next slot; *vals gets its i64 word. */
+static void sct_add(Ctx *c, SctInfo *si, int *vals, const Node *n) {
+    if (!n || sct_is_pure(c, n)) return;
+    SctSlot *s = &si->slot[si->nslot];
+    char nm[NAME_BUF] = "";
+    s->node = n; s->name = NULL;
+    if (n->kind == NODE_IDENT) {
+        tok_cp(c->src, n, nm, sizeof nm);
+        if (name_is_local(c, nm)) {
+            for (int i = 0; i < si->nslot; i++)
+                if (si->slot[i].name && !strcmp(si->slot[i].name, nm)) return;
+            s->node = NULL; s->name = arena_str(c, nm);
+        }
+    }
+    s->isfn = fnv_expr(c, n);
+    int v = s->isfn ? emit_owned(c, n) : emit_expr(c, n);   /* +1: the environment's */
+    const char *ty = expr_llvm_type(c, n);
+    if (!strcmp(ty, "void")) ty = "i64";
+    const char *tag = NULL;
+    if (s->name) {
+        const char *ln = get_llvm_name(c, nm);
+        tag = ln ? ptr_local_struct_type(c, ln) : NULL;
+        if (!tag) tag = ptr_local_struct_type(c, nm);
+    }
+    if (!tag) tag = expr_struct_type(c, n);
+    s->ty = canon_llvm_ty(ty);
+    s->tag = arena_str(c, tag);
+    v = coerce_value(c, v, ty, "i64");
+    /* An error binding, or a message out of one, is this thread's storage.
+     * `$err:e` is an i64 slot holding the box's address, a record is an i8*. */
+    TypeKind tk = n->rtype ? n->rtype->kind : TY_UNKNOWN;
+    if ((tk == TY_STRUCT || tk == TY_STR || tk == TY_UNKNOWN) && !s->isfn
+        && (!strcmp(s->ty, "i8*") || !strcmp(s->ty, "i64"))
+        && n->kind != NODE_STRUCT_LIT && n->kind != NODE_ARRAY_LIT && n->kind != NODE_MAP_LIT) {
+        int a = next_tmp(c);
+        fprintf(c->out, "  %%t%d = call i64 @tk_sc_arg(i64 %%t%d)\n", a, v);
+        v = a;
+    }
+    vals[si->nslot++] = v;
+}
+static int emit_sc_start(Ctx *c, const Node *n) {
+    const Node *call = n->child_count > 0 ? n->children[0] : NULL;
+    int is_get = call && call->kind == NODE_INDEX_EXPR;   /* `x.get(k)` */
+    if (!call || (call->kind != NODE_CALL_EXPR && !is_get) || call->child_count < 1
+        || c->sc_depth < 1) {
+        /* the checker rejects both (E4085, E4082) */
+        diag_emit(DIAG_ERROR, E9002, n->start, n->line, n->col,
+                  "internal compiler error: a task expression that is not a call inside an sc block "
+                  "reached code generation (127.571)", (const char *)NULL);
+        int t = next_tmp(c);
+        fprintf(c->out, "  %%t%d = add i64 0, 0\n", t);
+        return t;
+    }
+    int max = call->child_count + 1;
+    SctInfo *si = (SctInfo *)arena_alloc(c->arena, sizeof *si);
+    SctSlot *slots = (SctSlot *)arena_alloc(c->arena, (size_t)max * sizeof *slots);
+    int *vals = (int *)arena_alloc(c->arena, (size_t)max * sizeof *vals);
+    if (c->sct_count == c->sct_cap) {
+        int ncap = c->sct_cap ? c->sct_cap * 2 : 16;
+        SctInfo **ns = (SctInfo **)arena_alloc(c->arena, (size_t)ncap * sizeof *ns);
+        if (ns && c->sct_count) memcpy(ns, c->sct, (size_t)c->sct_count * sizeof *ns);
+        if (ns) { c->sct = ns; c->sct_cap = ncap; }
+    }
+    if (!si || !slots || !vals || c->sct_count == c->sct_cap) { sc_oom(n); return 0; }
+    si->task = n; si->nslot = 0; si->slot = slots;
+    /* the callee: a value, or the receiver of `x.m(..)` (not of `alias.m(..)`) */
+    const Node *callee = call->children[0];
+    if (is_get || (callee->kind == NODE_FIELD_EXPR && callee->child_count > 0)) {
+        const Node *b = is_get ? callee : callee->children[0];
+        int is_mod = 0;
+        if (b->kind == NODE_IDENT && !alias_is_value(c, b)) {
+            char al[NAME_BUF]; tok_cp(c->src, b, al, sizeof al);
+            for (int i = 0; i < c->import_count; i++)
+                if (!strcmp(c->imports[i].alias, al)) { is_mod = 1; break; }
+        }
+        if (!is_mod) sct_add(c, si, vals, b);
+    } else {
+        sct_add(c, si, vals, callee);
+    }
+    for (int i = 1; i < call->child_count; i++) sct_add(c, si, vals, call->children[i]);
+
+    int id = c->sct_count;
+    c->sct[c->sct_count++] = si;
+    const Type *ht = sc_handle_type(n), *rt = sc_result_type(ht);
+    char rk = fvc_code(rt);
+    const char *rty = fvc_llvm(rk, 1);
+
+    int basep = next_tmp(c), hb = next_tmp(c);
+    fprintf(c->out, "  %%t%d = call i8* @malloc(i64 %d) ; 127.571 task thunk %d\n",
+            basep, (3 + si->nslot) * 8, id);
+    fprintf(c->out, "  %%t%d = bitcast i8* %%t%d to i64*\n", hb, basep);
+    unsigned long long mask = 0;
+    for (int i = 0; i < si->nslot; i++)
+        if (si->slot[i].isfn && i < 62) mask |= 1ull << i;   /* past the mask: held forever */
+    int fp = next_tmp(c);
+    fprintf(c->out, "  store i64 1, i64* %%t%d ; reference count\n", hb);
+    fprintf(c->out, "  %%t%d = ptrtoint %s (i8*)* @__tk_sct_%d to i64\n", fp, rty, id);
+    int g = next_tmp(c);
+    fprintf(c->out, "  %%t%d = getelementptr inbounds i64, i64* %%t%d, i32 1\n", g, hb);
+    fprintf(c->out, "  store i64 %lld, i64* %%t%d ; function-valued operands\n", (long long)mask, g);
+    g = next_tmp(c);
+    fprintf(c->out, "  %%t%d = getelementptr inbounds i64, i64* %%t%d, i32 2\n", g, hb);
+    fprintf(c->out, "  store i64 %%t%d, i64* %%t%d\n", fp, g);
+    for (int i = 0; i < si->nslot; i++) {
+        g = next_tmp(c);
+        fprintf(c->out, "  %%t%d = getelementptr inbounds i64, i64* %%t%d, i32 %d\n", g, hb, i + 3);
+        fprintf(c->out, "  store i64 %%t%d, i64* %%t%d\n", vals[i], g);
+    }
+    int bi = next_tmp(c), fv = next_tmp(c), ap = next_tmp(c), t = next_tmp(c);
+    fprintf(c->out, "  %%t%d = ptrtoint i8* %%t%d to i64\n", bi, basep);
+    fprintf(c->out, "  %%t%d = add i64 %%t%d, 17\n", fv, bi);
+    char key[8], asym[64];
+    snprintf(key, sizeof key, "f%c00", rk);
+    fvc_register(c, n, key, asym, sizeof asym);
+    fprintf(c->out, "  %%t%d = ptrtoint i64 (i64)* @%s to i64\n", ap, asym);
+    int flags = (ht && ht->elem && ht->elem->kind == TY_ERROR_TYPE ? 1 : 0)
+              | (tk_type_is_fnval(rt) ? 2 : 0)
+              | (rt && (rt->kind == TY_STR || rt->kind == TY_STRUCT) ? 4 : 0);
+    fprintf(c->out, "  %%t%d = call i64 @tk_sc_start(i64 %%t%d, i64 %%t%d, i64 %%t%d, i64 %d)\n",
+            t, c->sc_stack[c->sc_depth - 1], ap, fv, flags);
+    return t;
+}
+/* `h()`: join the task; its widened result narrowed back to T, the inverse of
+ * the adapter's widening (fvc_emit_call). */
+static int emit_sc_read(Ctx *c, const Node *n) {
+    const Node *h = n->children[0];
+    const char *ty = fnv_llvm_ty(sc_result_type(sc_handle_type(h)));
+    int hv = coerce_value(c, emit_expr(c, h), expr_llvm_type(c, h), "i64");
+    int t = next_tmp(c);
+    fprintf(c->out, "  %%t%d = call i64 @tk_sc_read(i64 %%t%d)\n", t, hv);
+    return strcmp(ty, "void") ? coerce_value(c, t, "i64", ty) : t;
 }
 
 /* 127.8: classify the receiver of `.len` / `.len()`. Returns "str", "map", or
@@ -3970,7 +4201,6 @@ static void closure_sig(Ctx *c, const Node *clos, char *out, int sz, const char 
     }
     if (off < sz) snprintf(out + off, sz - off, ")");
 }
-static const char *expr_struct_type(Ctx *c, const Node *n);
 static const char *make_unique_name(Ctx *c, const char *toke_name);
 
 /*
@@ -4578,7 +4808,13 @@ static void fallible_local_premint(Ctx *c, const char *lname)
 static int emit_expr(Ctx *c, const Node *n)
 {
     char tb[256]; int t, t2, t3;
+    if (c->sct_cur) {                       /* 127.571: evaluated by the starting thread */
+        int si = sct_operand(c, n);
+        if (si >= 0) return c->sct_reg[si];
+    }
     switch (n->kind) {
+    case NODE_SC_TASK_EXPR:                 /* 127.571 */
+        return emit_sc_start(c, n);
     case NODE_INT_LIT:
         tok_cp(c->src, n, tb, sizeof tb);
         t = next_tmp(c);
@@ -5648,6 +5884,8 @@ static int emit_expr(Ctx *c, const Node *n)
         return t;
     }
     case NODE_CALL_EXPR: {
+        if (n->child_count > 0 && sc_handle_type(n->children[0]))   /* 127.571: h() */
+            return emit_sc_read(c, n);
         /* 124.0a: indirect call through a closure value — a direct application
          * of a closure literal `fn(..){..}(args)`, or a call of a closure-bound
          * local `let f=fn(..){..}; f(args)`. Both are an i8* env box whose slot 0
@@ -5714,7 +5952,9 @@ static int emit_expr(Ctx *c, const Node *n)
                  * the spot, `fn(x){..}(7)`, holds its only reference in this
                  * call, and captures are copies, so the result cannot point
                  * into it.  Release it here. */
-                if (callee->kind == NODE_CLOSURE)
+                /* 127.571: in a task's thunk the closure is the environment's,
+                 * and goes with it. */
+                if (callee->kind == NODE_CLOSURE && sct_operand(c, callee) < 0)
                     fnv_release(c, box, "i8*");
                 return t;
             }
@@ -7770,7 +8010,7 @@ static int emit_expr(Ctx *c, const Node *n)
                 NodeKind ck = n->children[i]->kind;
                 if (ck == NODE_TYPE_IDENT || ck == NODE_TYPE_EXPR ||
                     ck == NODE_ARRAY_TYPE || ck == NODE_MAP_TYPE ||
-                    ck == NODE_FUNC_TYPE  || ck == NODE_PTR_TYPE)
+                    ck == NODE_FUNC_TYPE  || ck == NODE_PTR_TYPE || ck == NODE_SC_TYPE)
                     continue;
                 int ev = emit_expr(c, n->children[i]);
                 const char *aety = expr_llvm_type(c, n->children[i]);
@@ -7819,7 +8059,7 @@ static int emit_expr(Ctx *c, const Node *n)
             NodeKind ck = n->children[i]->kind;
             if (ck == NODE_TYPE_IDENT || ck == NODE_TYPE_EXPR ||
                 ck == NODE_ARRAY_TYPE || ck == NODE_MAP_TYPE ||
-                ck == NODE_FUNC_TYPE  || ck == NODE_PTR_TYPE)
+                ck == NODE_FUNC_TYPE  || ck == NODE_PTR_TYPE || ck == NODE_SC_TYPE)
                 continue; /* skip type annotations */
             int ev = emit_expr(c, n->children[i]);
             /* Array elements stored as i64 — coerce if needed (Story 57.13.2) */
@@ -9309,6 +9549,10 @@ static const char *sum_payload_tag(Ctx *c, const Node *scr, const StructInfo *ss
 /* 127.52: the checker's type first; the legacy string inference only where
  * the checker left the node untyped or its type has no tag. */
 static const char *expr_struct_type(Ctx *c, const Node *n) {
+    if (c->sct_cur) {                       /* 127.571 */
+        int si = sct_operand(c, n);
+        if (si >= 0) return c->sct_cur->slot[si].tag[0] ? c->sct_cur->slot[si].tag : NULL;
+    }
     if (n && n->rtype) {
         const char *tag = type_backend_tag(c, n->rtype);
         if (tag) return tag;
@@ -9332,7 +9576,7 @@ static const char *expr_struct_type_legacy(Ctx *c, const Node *n) {
             NodeKind ck = n->children[i]->kind;
             if (ck == NODE_TYPE_IDENT || ck == NODE_TYPE_EXPR ||
                 ck == NODE_ARRAY_TYPE || ck == NODE_MAP_TYPE ||
-                ck == NODE_FUNC_TYPE  || ck == NODE_PTR_TYPE) {
+                ck == NODE_FUNC_TYPE  || ck == NODE_PTR_TYPE || ck == NODE_SC_TYPE) {
                 /* Bug 114.1: a typed-EMPTY float-array literal `@($f64)` must
                  * be marked "@f64" so `.get()` bitcasts i64→double (102.29b)
                  * and arithmetic on its elements isn't lowered as integer mul
@@ -10168,6 +10412,10 @@ static const char *get_local_type(Ctx *c, const char *name) {
  */
 static const char *expr_llvm_type(Ctx *c, const Node *n) {
     if (!n) return "i64";
+    if (c->sct_cur) {                       /* 127.571 */
+        int si = sct_operand(c, n);
+        if (si >= 0) return c->sct_cur->slot[si].ty;
+    }
     switch (n->kind) {
     case NODE_BOOL_LIT:
         return "i1";
@@ -10240,6 +10488,10 @@ static const char *expr_llvm_type(Ctx *c, const Node *n) {
         return "i64";
     case NODE_CALL_EXPR: {
         if (n->child_count < 1) return "i64";
+        if (sc_handle_type(n->children[0])) {                /* 127.571: h() */
+            const char *rt = fnv_llvm_ty(sc_result_type(sc_handle_type(n->children[0])));
+            return strcmp(rt, "void") ? rt : "i64";
+        }
         /* 124.0c: an indirect call yields its target's return type — a
          * closure literal applied directly, a closure-bound local, or a
          * function-reference local.  Answering i64 for an f64 closure made
@@ -11188,7 +11440,9 @@ static int la_bad_use(Ctx *c, const Node *n, const char *x, int strict, int dept
     if (!n) return 0;
     if (n->kind == NODE_IDENT)
         return la_ident_is(c, n, x);   /* a bare ident reached here = a use */
-    if (n->kind == NODE_CLOSURE || n->kind == NODE_SPAWN_EXPR)
+    /* 127.571 (ADR-0017 O1): a value passed to a task is read by it while
+     * this function goes on, so it is an alias like a closure's capture. */
+    if (n->kind == NODE_CLOSURE || n->kind == NODE_SPAWN_EXPR || n->kind == NODE_SC_TASK_EXPR)
         return la_mentions(c, n, x);    /* any capture of x is unsafe */
     /* 127.307: `<$T{d:x;..}` is a terminal return like `<x`: the function
      * ends, so x is never updated again and the struct holds the only live
@@ -11588,6 +11842,60 @@ static char *release_closure_envs(const char *buf, long len, long *out_len) {
     }
     out[w] = '\0';
     *out_len = w;
+    return out;
+}
+
+/*
+ * close_sc_scopes (127.571, ADR-0017 D2.1) -- the join on every exit edge.
+ * The text of an sc block lies between its `; tk.sc.open %tN` and
+ * `; tk.sc.end` markers, contiguously (what a function defers -- closures,
+ * thunks -- goes to the module tail), so a `ret` between them leaves the
+ * block: every scope open there is closed just before it, innermost first,
+ * after the return value has been computed.  Deciding it on the text covers
+ * every place the emitter writes a `ret`, present and future, as
+ * release_closure_envs does.  Returns a new buffer, NULL when no block opened
+ * a scope, or sets *oom: dropping a join would be wrong code.
+ */
+static char *close_sc_scopes(const char *buf, long len, long *out_len, int *oom) {
+    *oom = 0;
+    if (!strstr(buf, "  ; tk.sc.open ")) return NULL;
+    long cap = len * 2 + 4096, w = 0;
+    char *out = (char *)malloc((size_t)cap + 1);
+    int *open = NULL, nopen = 0, ocap = 0;
+    if (!out) { *oom = 1; return NULL; }
+    const char *p = buf, *end = buf + len;
+    while (p < end) {
+        const char *eol = ll_next_line(p, end);
+        long ll = (long)(eol - p);
+        if (ll > 17 && !memcmp(p, "  ; tk.sc.open %t", 17)) {
+            if (nopen == ocap) {
+                int nc = ocap ? ocap * 2 : 16;
+                int *no = (int *)realloc(open, (size_t)nc * sizeof *no);
+                if (!no) { free(open); free(out); *oom = 1; return NULL; }
+                open = no; ocap = nc;
+            }
+            open[nopen++] = atoi(p + 17);
+        } else if (ll >= 13 && !memcmp(p, "  ; tk.sc.end", 13)) {
+            if (nopen) nopen--;
+        }
+        int is_ret = nopen > 0 && ll >= 6 && !memcmp(p, "  ret ", 6);
+        long need = ll + (is_ret ? (long)nopen * 64 : 0);
+        if (w + need >= cap) {
+            cap = (w + need) * 2;
+            char *nb = (char *)realloc(out, (size_t)cap + 1);
+            if (!nb) { free(open); free(out); *oom = 1; return NULL; }
+            out = nb;
+        }
+        if (is_ret)
+            for (int k = nopen - 1; k >= 0; k--)
+                w += snprintf(out + w, (size_t)(cap - w),
+                              "  call void @tk_sc_close(i64 %%t%d)\n", open[k]);
+        memcpy(out + w, p, (size_t)ll); w += ll;
+        p = eol;
+    }
+    out[w] = '\0';
+    *out_len = w;
+    free(open);
     return out;
 }
 
@@ -12003,7 +12311,7 @@ static void emit_stmt(Ctx *c, const Node *n)
                     NodeKind ck = lit->children[i]->kind;
                     if (ck == NODE_TYPE_IDENT || ck == NODE_TYPE_EXPR ||
                         ck == NODE_ARRAY_TYPE || ck == NODE_MAP_TYPE ||
-                        ck == NODE_FUNC_TYPE  || ck == NODE_PTR_TYPE) typed = 1;
+                        ck == NODE_FUNC_TYPE  || ck == NODE_PTR_TYPE || ck == NODE_SC_TYPE) typed = 1;
                 }
                 if (sidx < 0 && !typed && ecount <= TKC_MAX_PARAMS) {
                     const char *ln = get_llvm_name(c, tb);
@@ -12237,7 +12545,7 @@ static void emit_stmt(Ctx *c, const Node *n)
              * slots — their releases go before the `ret`, and nothing may
              * sit between a musttail call and its `ret`. */
             if (n->children[0]->kind == NODE_CALL_EXPR && c->cur_fn_name[0] &&
-                c->crel_count == 0 &&
+                c->crel_count == 0 && c->sc_depth == 0 &&   /* 127.571: the close goes there too */
                 n->children[0]->children[0]->kind != NODE_FIELD_EXPR) {
                 char callee_name[256];
                 tok_cp(c->src, n->children[0]->children[0], callee_name, sizeof callee_name);
@@ -12367,6 +12675,7 @@ static void emit_stmt(Ctx *c, const Node *n)
         c->term = 1;
         break;
     case NODE_BREAK_STMT:
+        sc_close_down_to(c, c->sc_loop_base);   /* 127.571: the sc blocks inside the loop */
         fprintf(c->out, "  br label %%loop_exit%d\n", c->break_lbl);
         c->term = 1;
         break;
@@ -12523,9 +12832,10 @@ static void emit_stmt(Ctx *c, const Node *n)
         }
         fprintf(c->out, "loop_body%d:\n", L);
         int save_break = c->break_lbl; c->break_lbl = L;
+        int save_scb = c->sc_loop_base; c->sc_loop_base = c->sc_depth;   /* 127.571 */
         c->term = 0;
         emit_stmt(c, body);
-        c->break_lbl = save_break;
+        c->break_lbl = save_break; c->sc_loop_base = save_scb;
         /* emit loop step (e.g. i=i+1) before branching back to header.
          *
          * 127.70: only when the body did not already terminate its block.  A
@@ -12559,18 +12869,47 @@ static void emit_stmt(Ctx *c, const Node *n)
         fputs("  ; arena end\n", c->out);
         break;
     case NODE_SCOPE_STMT: {
-        /* sc { ... } — structured concurrency block (story 76.1.1b)
-         * 1. Create scope handle via tk_task_scope()
-         * 2. Emit body (spawn exprs use the scope handle)
-         * 3. Await all spawned tasks via tk_task_awaitall(scope) */
-        int sc_handle = next_tmp(c);
-        fprintf(c->out, "  %%t%d = call i64 @tk_task_scope()\n", sc_handle);
+        /* sc { ... } — structured concurrency block (76.1.1b; ADR-0017).
+         * 127.571: a block that starts `sc E` tasks opens a scope of the
+         * runtime (tk_sc_open) and closes it -- which joins every task -- on
+         * every edge that leaves it: here for falling off the end, at a `br`
+         * (sc_close_down_to), and before each `ret` inside, wherever it comes
+         * from (`<`, an mt arm's `<`, a `!` that propagates), which
+         * close_sc_scopes() inserts from the two markers below.
+         * The withdrawn `spawn` form keeps std.task's scope until 127.572. */
+        const Node *sb = n->child_count > 0 ? n->children[0] : NULL;
+        int has_task = sc_body_has(sb, NODE_SC_TASK_EXPR);
+        int has_spawn = sc_body_has(sb, NODE_SPAWN_EXPR);
         int prev_sc = c->sc_scope;
-        c->sc_scope = sc_handle;
-        if (n->child_count > 0) emit_stmt(c, n->children[0]);
-        int aw = next_tmp(c);
-        fprintf(c->out, "  %%t%d = call i64 @tk_task_awaitall(i64 %%t%d)\n", aw, sc_handle);
+        if (has_task) {
+            int sv = next_tmp(c);
+            fprintf(c->out, "  %%t%d = call i64 @tk_sc_open()\n", sv);
+            if (c->sc_depth == c->sc_cap) {
+                int ncap = c->sc_cap ? c->sc_cap * 2 : 16;
+                int *ns = (int *)arena_alloc(c->arena, (size_t)ncap * sizeof *ns);
+                if (!ns) { sc_oom(n); break; }
+                if (c->sc_depth) memcpy(ns, c->sc_stack, (size_t)c->sc_depth * sizeof *ns);
+                c->sc_stack = ns; c->sc_cap = ncap;
+            }
+            c->sc_stack[c->sc_depth++] = sv;
+            fprintf(c->out, "  ; tk.sc.open %%t%d\n", sv);
+        }
+        if (has_spawn) {
+            c->sc_scope = next_tmp(c);
+            fprintf(c->out, "  %%t%d = call i64 @tk_task_scope()\n", c->sc_scope);
+        }
+        c->term = 0;
+        if (sb) emit_stmt(c, sb);
+        if (has_spawn && !c->term) {
+            int aw = next_tmp(c);
+            fprintf(c->out, "  %%t%d = call i64 @tk_task_awaitall(i64 %%t%d)\n", aw, c->sc_scope);
+        }
         c->sc_scope = prev_sc;
+        if (has_task) {
+            if (!c->term) sc_close_down_to(c, c->sc_depth - 1);
+            fprintf(c->out, "  ; tk.sc.end\n");
+            c->sc_depth--;
+        }
         break;
     }
     case NODE_MATCH_STMT: {
@@ -13500,11 +13839,76 @@ static void emit_lifted_closure(Ctx *c, const Node *clos, int cid) {
     c->cur_fn_ret = NULL; c->cur_fn_name[0] = '\0'; c->cur_fn_err[0] = '\0';
 }
 
-/* Drain the pending-closure list; nested closures append during emission. */
+/* 127.571: the thunk of one task (see emit_sc_start).  Its body is the
+ * statement `<E` or `<E!`, lowered from two nodes made here around the call,
+ * so a task's call takes the paths every call takes. */
+static void emit_sct_thunk(Ctx *c, const SctInfo *si, int id) {
+    const Node *call = si->task->children[0];
+    const Type *ht = sc_handle_type(si->task), *rt = sc_result_type(ht);
+    const char *ret = fvc_llvm(fvc_code(rt), 1);
+    locals_cap_flush(c, NULL, "the module's top level");
+    c->ptr_count = 0; c->local_count = 0; c->alias_count = 0; c->fall_count = 0;
+    c->fref_lcount = 0; c->fnv_count = 0; c->crel_count = 0;
+    c->name_scope = 0; c->term = 0; c->linear_arr_count = 0;
+    c->cur_fn_ret = ret; c->cur_fn_err[0] = '\0';
+    int fallible = ht && ht->elem && ht->elem->kind == TY_ERROR_TYPE;
+    if (fallible) {
+        const char *en = ht->elem->name;
+        if (en && en[0] == '$') en++;
+        snprintf(c->cur_fn_err, NAME_BUF, "%s", en && en[0] ? en : "str");
+    }
+    snprintf(c->cur_fn_name, NAME_BUF, "sc task");   /* no callee has this name: never a tail call */
+    { char sn[NAME_BUF]; snprintf(sn, sizeof sn, "__tk_sct_%d", id);
+      ir_decl_record(sn, "sc task", si->task, 0); }
+    fprintf(c->out, "\n; 127.571: the call of an sc task\n"
+                    "define internal fastcc %s @__tk_sct_%d(i8* %%__env) nounwind #0 {\nbb.entry:\n",
+            ret, id);
+    if (fallible) fprintf(c->out, "  ; tk.fallible !$%s\n", c->cur_fn_err);
+    int *regs = (int *)arena_alloc(c->arena, (size_t)(si->nslot + 1) * sizeof *regs);
+    Node *ex = (Node *)arena_alloc(c->arena, sizeof *ex);
+    Node *rs = (Node *)arena_alloc(c->arena, sizeof *rs);
+    const Node **ck = (const Node **)arena_alloc(c->arena, 2 * sizeof *ck);
+    if (!regs || !ex || !rs || !ck) { sc_oom(si->task); fputs("  unreachable\n}\n", c->out); return; }
+    int envb = next_tmp(c);
+    fprintf(c->out, "  %%t%d = bitcast i8* %%__env to i64*\n", envb);
+    for (int i = 0; i < si->nslot; i++) {
+        const SctSlot *s = &si->slot[i];
+        int gi = next_tmp(c), lv = next_tmp(c);
+        fprintf(c->out, "  %%t%d = getelementptr inbounds i64, i64* %%t%d, i32 %d\n", gi, envb, i + 1);
+        fprintf(c->out, "  %%t%d = load i64, i64* %%t%d\n", lv, gi);
+        regs[i] = coerce_value(c, lv, "i64", s->ty);
+        if (!s->name) continue;
+        const char *cn = make_unique_name(c, s->name);
+        set_local_type(c, cn, s->ty);
+        if (s->tag[0]) mark_ptr_with_type(c, cn, s->tag);
+        fprintf(c->out, "  %%%s = alloca %s\n  store %s %%t%d, %s* %%%s\n",
+                cn, s->ty, s->ty, regs[i], s->ty, cn);
+        if (s->isfn) fnv_mark_local(c, cn);
+    }
+    c->sct_cur = si; c->sct_reg = regs;
+    *rs = *si->task; rs->kind = NODE_RETURN_STMT; rs->rtype = NULL;
+    rs->children = (Node **)&ck[0]; rs->child_count = 1;
+    ck[0] = call;
+    if (fallible) {
+        *ex = *call; ex->kind = NODE_PROPAGATE_EXPR; ex->rtype = (Type *)rt;
+        ex->children = (Node **)&ck[1]; ex->child_count = 1;
+        ck[1] = call; ck[0] = ex;
+    }
+    emit_stmt(c, rs);
+    fputs("}\n", c->out);
+    c->sct_cur = NULL; c->sct_reg = NULL;
+    locals_cap_flush(c, si->task, "an sc task's call");
+    c->cur_fn_ret = NULL; c->cur_fn_name[0] = '\0'; c->cur_fn_err[0] = '\0';
+}
+
+/* Drain the pending closures and task thunks; a closure body may add both. */
 static void emit_lifted_closures(Ctx *c) {
     c->in_lifted = 1;
-    for (int i = 0; i < c->pend_clos_count; i++)
-        emit_lifted_closure(c, c->pend_clos[i], i);
+    int i = 0, k = 0;
+    while (i < c->pend_clos_count || k < c->sct_count) {
+        if (i < c->pend_clos_count) { emit_lifted_closure(c, c->pend_clos[i], i); i++; }
+        else { emit_sct_thunk(c, c->sct[k], k); k++; }
+    }
     c->in_lifted = 0;
 }
 
@@ -13903,6 +14307,17 @@ timeparts_done:
     /* 124.0c item 3: free each releasable closure env before every ret of
      * the function that owns it (compute_closure_releases). */
     { long nl = 0; char *nb = release_closure_envs(body_buf, body_len, &nl);
+      if (nb) { free(body_buf); body_buf = nb; body_len = nl; } }
+    /* 127.571: and join the tasks of every sc block a `ret` leaves. */
+    { long nl = 0; int oom = 0; char *nb = close_sc_scopes(body_buf, body_len, &nl, &oom);
+      if (oom) {
+          diag_emit(DIAG_ERROR, E9010, 0, 0, 0,
+                    "compiler limit exceeded: out of memory while closing the module's sc blocks",
+                    (const char *)NULL);
+          free(body_buf); fclose(f);
+          if (!ctx.arena) { free(ctx.fns); free(ctx.ptrs); free_structs(&ctx); free(ctx.imports); free(ctx.locals); free(ctx.aliases); free(ctx.globals); } free(ctx.str_globals); ctx.str_globals = NULL;
+          return -1;
+      }
       if (nb) { free(body_buf); body_buf = nb; body_len = nl; } }
     hoist_allocas(body_buf, body_len);
 

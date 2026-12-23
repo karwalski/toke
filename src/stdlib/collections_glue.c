@@ -39,7 +39,10 @@
  * NULL-safe.
  */
 void tk_array_retain(int64_t h) {
-    if (h) ((int64_t *)(intptr_t)h)[-3] += 1;
+    /* 127.571 (ADR-0017 O2): an atomic relaxed add -- two `sc` tasks may
+     * duplicate one array at once, and a plain += is a C data race even
+     * though a lost increment would still leave rc >= 2. */
+    if (h) __atomic_fetch_add(&((int64_t *)(intptr_t)h)[-3], 1, __ATOMIC_RELAXED);
 }
 
 /* ── Map runtime (tk_map_new / tk_map_put / tk_map_get) ────────────── */

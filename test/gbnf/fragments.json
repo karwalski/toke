@@ -1,7 +1,7 @@
 {
  "story": "131.52",
  "generator": "scripts/gbnf_gate.py --write-fragments",
- "count": 2653,
+ "count": 2657,
  "fragments": [
   {
    "id": "19d7a1a4de0e",
@@ -8137,6 +8137,26 @@
    "id": "cffb0697ee95",
    "src": "diagnostics/D799#0~ws",
    "text": "m=test;\nf=g(c:bool):i64{<mt c{$yes:v 1}};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "be7584a08237",
+   "src": "diagnostics/D810#0",
+   "text": "m=test;\ni=tm:std.time;\nf=now():i64{<tm.nowms()};\nf=main():i64{\n  let r=mut.0;\n  sc{\n    let a=sc now();\n    r=a();\n    let b=sc tm.nowms();\n    b();\n  };\n  <r-r\n};\n"
+  },
+  {
+   "id": "1e5665be6ac0",
+   "src": "diagnostics/D810#0~del",
+   "text": "m=test;\ni=tm:std.time;\nf=now():i64{<tm.nowms()};\nf=main():i64{\n  let r=mut.0;\n  sc{\n    let a=sc now();\n    r=a);\n    let b=sc tm.nowms();\n    b();\n  };\n  <r-r\n};\n"
+  },
+  {
+   "id": "ad876aa08903",
+   "src": "diagnostics/D810#0~ins",
+   "text": "m=test;\ni=tm:std.time;\nf=now():i64{<tm.nowms()};\nf=main():i64{\n  let r=mut.0;\n  sc{\n    let a=sc now();\n    r=a();\n    let b=sc tm.nowms();\n    b();\n  };\n  <r-&r\n};\n"
+  },
+  {
+   "id": "6edc7144ba8a",
+   "src": "diagnostics/D810#0~ws",
+   "text": "m=test;\ni=tm:std.time;\nf=now():i64{<tm.nowms()};\nf=main():i64{\n  let r=mut.0;\n  sc{\n    let a=sc now();\n    r=a();\n    let b=sc tm.nowms();\n    b();};\n  <r-r\n};\n"
   },
   {
    "id": "6b6a46956827",

@@ -3138,9 +3138,12 @@ static Type *map_getor_type(Ctx *cx, const Node *call) {
      * function value are.  Left unknown, the call lowered as its argument
      * and printed 4 for 8. */
     if (func_has_sig(rt->field_types[0])) return rt->field_types[0];
+    /* 127.571: and a map of task handles, whose element is read as `h()`. */
+    if (rt->field_types[0] && rt->field_types[0]->kind == TY_TASK) return rt->field_types[0];
     return repr_value_type(rt->field_types[0]);
 }
 
+static int known_value_type(Type *t);
 static Type *mt_ok_payload_type(Ctx *cx, const Node *scr, int depth) {
     if (!scr || depth > 2) return NULL;
     if (scr->kind == NODE_IDENT) {
@@ -3178,6 +3181,15 @@ static Type *mt_ok_payload_type(Ctx *cx, const Node *scr, int depth) {
     }
     if (scr->kind != NODE_CALL_EXPR || scr->child_count < 1 || !scr->children[0])
         return NULL;
+    /* 127.571: a read `h()` of a handle sc():T!E answers T.  The callee was
+     * typed when the scrutinee was inferred. */
+    {
+        const Type *ht = scr->children[0]->rtype;
+        if (ht && ht->kind == TY_TASK) {
+            Type *u = ht->elem;
+            return u && u->kind == TY_ERROR_TYPE && known_value_type(u->elem) ? u->elem : NULL;
+        }
+    }
     const Node *callee = scr->children[0];
     if (callee->kind == NODE_FIELD_EXPR) {
         if (callee->child_count < 2 || !callee->children[0]
@@ -4305,7 +4317,7 @@ static Type *bind_init_type(Ctx *cx, const Node *bn) {
  *   * a name bound to one: `let h=sc w(x); h()`, an annotated
  *     `let h:sc():i64=..`, a copy `let g=h`, an element `let g=hs.get(0)`;
  *   * an element read in place: `hs.get(i)()` (the `.get` spelling is a
- *     NODE_INDEX_EXPR).
+ *     NODE_INDEX_EXPR), or `m.getor(k;h)()`.
  *
  * Only answered when the program holds an `sc` form (cx->has_sc), so every
  * other call is judged exactly as before.  An INDEX_EXPR callee is inferred
@@ -4347,15 +4359,19 @@ static Type *handle_callee_type(Ctx *cx, const Node *callee) {
             return t && t->kind == TY_TASK ? t : NULL;
         }
         const Node *init = b->child_count > 1 ? b->children[1] : NULL;
+        /* 127.571: also a handle chosen by an `mt` or `if` expression, or
+         * answered by a collection's method (`m.getor(k;h)`); the call used
+         * to go unrecognised and fail in clang (undefined @h). */
         if (!init || (init->kind != NODE_SC_TASK_EXPR && init->kind != NODE_INDEX_EXPR
-                      && init->kind != NODE_IDENT)) return NULL;
+                      && init->kind != NODE_IDENT && init->kind != NODE_MATCH_STMT
+                      && init->kind != NODE_IF_STMT && init->kind != NODE_CALL_EXPR)) return NULL;
         if (cx->bind_infer_depth >= MAX_BIND_INFER_DEPTH) return NULL;
         cx->bind_infer_depth++;
         Type *t = bind_init_type(cx, b);
         cx->bind_infer_depth--;
         return t && t->kind == TY_TASK ? t : NULL;
     }
-    if (callee->kind == NODE_INDEX_EXPR) {
+    if (callee->kind == NODE_INDEX_EXPR || callee->kind == NODE_CALL_EXPR) {
         Type *saved = callee->rtype;
         Type *t = infer(cx, callee);
         if (t && t->kind == TY_TASK) return t;
@@ -6898,6 +6914,83 @@ static Type *std_slot_union(Ctx *cx, const Node *call) {
 }
 
 /*
+ * sc_iface_type (127.571) -- the result type of a task's call `alias.f(..)`
+ * from the interface it was imported with, or NULL.
+ *
+ * A direct call of another module's function is often left untyped here (see
+ * call_decl_ret_type) and the emitter reads its result off the callee's own
+ * record.  A handle has no callee to ask: its type is all that `h()` is read
+ * by, and all that E4084 knows a fallible task by.  Left unknown,
+ * `let h=sc lib.f(0)` with `f():str!$e` was a handle sc():?, whose failure
+ * nothing required to be read and whose result was read as an integer.  So
+ * for a task -- and only there, so no direct call's typing moves -- the
+ * declared spelling is read in full: scalars, collections, records, sums and
+ * `T!E`.  A `"gen":"abi"` record states a toke type only when it says `str`.
+ */
+static const Type *recv_method_recv(Ctx *cx, const Node *call, char member[128]);
+static Type *sc_iface_spelled(Ctx *cx, const char *sp, size_t len) {
+    if (len == 4 && !memcmp(sp, "void", 4)) return mk_type(cx->env->arena, TY_VOID);
+    Type *t = tki_compound_type(cx, sp, len, 0);
+    if (t) return t;
+    char nb[128];
+    if (len == 0 || len >= sizeof nb) return NULL;
+    memcpy(nb, sp, len); nb[len] = '\0';
+    t = imported_sum_param_type(cx, nb);
+    return t ? t : std_record_array_type(cx, nb, 0);
+}
+static Type *sc_iface_type(Ctx *cx, const Node *call) {
+    if (!call || call->kind != NODE_CALL_EXPR || call->child_count < 1) return NULL;
+    const Node *cal = call->children[0];
+    if (!cal || cal->kind != NODE_FIELD_EXPR || cal->child_count < 2 || !cal->children[0]
+        || cal->children[0]->kind != NODE_IDENT || !cal->children[1]
+        || alias_shadowed(cx, cal->children[0])) return NULL;
+    char ab[128]; TOKSTR(ab, cx->src, cal->children[0]);
+    char mb[128]; TOKSTR(mb, cx->src, cal->children[1]);
+    const ImportedFunc *f = imported_func_lookup(cx->env->names, ab, mb);
+    if (!f) return NULL;
+    /* An abi record's i64 is any one-word value; its `str` is a C string. */
+    if (f->abi_ret) return f->ret && !strcmp(f->ret, "str") ? mk_type(cx->env->arena, TY_STR) : NULL;
+    const char *ok = f->okret && f->okret[0] ? f->okret : f->ret;
+    if (!ok || !ok[0]) return NULL;
+    const char *bang = strchr(ok, '!');
+    size_t okl = bang ? (size_t)(bang - ok) : strlen(ok);
+    const char *err = f->errty && f->errty[0] ? f->errty : bang ? bang + 1 : NULL;
+    Type *t = sc_iface_spelled(cx, ok, okl);
+    if (!err) return t;
+    Type *u = mk_type(cx->env->arena, TY_ERROR_TYPE);
+    if (!u) return NULL;
+    u->elem = t ? t : mk_type(cx->env->arena, TY_UNKNOWN);
+    u->name = ty_intern(cx->env->arena, err);
+    return u;
+}
+/* The members recv_method_result_type leaves untyped because a direct call
+ * needs no type for them: what the lowering returns, for a task's handle. */
+static Type *sc_recv_type(Ctx *cx, const Node *call) {
+    char m[128];
+    const Type *rt = recv_method_recv(cx, call, m);
+    if (!rt || (rt->kind != TY_ARRAY && rt->kind != TY_MAP && rt->kind != TY_STR)) return NULL;
+    Arena *A = cx->env->arena;
+    if (!strcmp(m, "contains")) return mk_type(A, TY_BOOL);
+    if (!strcmp(m, "indexof") || !strcmp(m, "len")) return mk_type(A, TY_I64);
+    if (!strcmp(m, "set") && rt->kind != TY_STR) return (Type *)rt;
+    if (!strcmp(m, "keys") && rt->kind == TY_MAP && rt->elem) {
+        Type *at = mk_type(A, TY_ARRAY);
+        if (at) at->elem = rt->elem;
+        return at;
+    }
+    return NULL;
+}
+/* Is every part of a task's result type that its read depends on known? */
+static int sc_result_known(const Type *t) {
+    if (t && t->kind == TY_ERROR_TYPE) t = t->elem;
+    if (!t || t->kind == TY_UNKNOWN) return 0;
+    if (t->kind == TY_ARRAY) return sc_result_known(t->elem);
+    if (t->kind == TY_MAP)
+        return sc_result_known(t->elem) && t->field_count > 0 && sc_result_known(t->field_types[0]);
+    return 1;
+}
+
+/*
  * std_get_union (127.319) -- `args.get(i)` / `env.get(k)`: a one-argument
  * `alias.get(x)` on a std module alias parses as an index expression, not a
  * call, so std_slot_union never sees it.  The same union, from the module's
@@ -7249,6 +7342,30 @@ static Type *recv_reduce_result_type(Ctx *cx, const Type *rt, const Node *call) 
     return ret;
 }
 
+/* The established type of a receiver-method call's receiver, its member name in
+ * `member`, or NULL when the call is a module call or the type is unknown. */
+static const Type *recv_method_recv(Ctx *cx, const Node *call, char member[128]) {
+    if (!call || call->kind != NODE_CALL_EXPR || call->child_count < 1) return NULL;
+    const Node *callee = call->children[0];
+    if (!callee || callee->kind != NODE_FIELD_EXPR || callee->child_count < 2
+        || !callee->children[0] || !callee->children[1]) return NULL;
+    const Node *recv = callee->children[0];
+    if (!cx->env || !cx->env->names) return NULL;
+    char mb[128]; TOKSTR(mb, cx->src, callee->children[1]);
+    memcpy(member, mb, sizeof mb);
+    if (!member[0]) return NULL;
+    if (recv->kind == NODE_IDENT) {
+        char alias[128]; TOKSTR(alias, cx->src, recv);
+        char mbuf[256];
+        int shadowed = alias_shadowed(cx, recv);
+        if (!shadowed && import_module_path(cx, alias, mbuf, sizeof mbuf)) return NULL;
+        Decl *d = tc_lookup(cx->env->names->module_scope, alias, (int)strlen(alias));
+        if (!shadowed && d && d->kind == DECL_IMPORT_ALIAS) return NULL;
+        if (tki_subnamespace_member(cx->env->names, alias, member)) return NULL;
+        if (!recv_ident_is_bound(cx, alias)) return NULL;
+    }
+    return recv_value_type(cx, recv);
+}
 /*
  * recv_method_result_type (127.364) — the type of a receiver-method call's
  * RESULT, for the kind-preserving members only, or NULL.
@@ -7266,25 +7383,8 @@ static Type *recv_reduce_result_type(Ctx *cx, const Type *rt, const Node *call) 
  * exactly as check_recv_method_call leaves it.
  */
 static Type *recv_method_result_type(Ctx *cx, const Node *call) {
-    if (!call || call->kind != NODE_CALL_EXPR || call->child_count < 1) return NULL;
-    const Node *callee = call->children[0];
-    if (!callee || callee->kind != NODE_FIELD_EXPR || callee->child_count < 2
-        || !callee->children[0] || !callee->children[1]) return NULL;
-    const Node *recv = callee->children[0];
-    if (!cx->env || !cx->env->names) return NULL;
-    char member[128]; TOKSTR(member, cx->src, callee->children[1]);
-    if (!member[0]) return NULL;
-    if (recv->kind == NODE_IDENT) {
-        char alias[128]; TOKSTR(alias, cx->src, recv);
-        char mbuf[256];
-        int shadowed = alias_shadowed(cx, recv);
-        if (!shadowed && import_module_path(cx, alias, mbuf, sizeof mbuf)) return NULL;
-        Decl *d = tc_lookup(cx->env->names->module_scope, alias, (int)strlen(alias));
-        if (!shadowed && d && d->kind == DECL_IMPORT_ALIAS) return NULL;
-        if (tki_subnamespace_member(cx->env->names, alias, member)) return NULL;
-        if (!recv_ident_is_bound(cx, alias)) return NULL;
-    }
-    const Type *rt = recv_value_type(cx, recv);
+    char member[128];
+    const Type *rt = recv_method_recv(cx, call, member);
     if (!rt) return NULL;
     if (strcmp(member, "map") == 0) return recv_map_result_type(cx, rt, call);
     if (strcmp(member, "reduce") == 0 || strcmp(member, "fold") == 0)
@@ -10690,6 +10790,11 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
         Type *ht=mk_type(A,TY_TASK);
         Type *et=node->child_count>0?infer(cx,node->children[0]):mk_type(A,TY_UNKNOWN);
         if (!ht) return mk_type(A,TY_UNKNOWN);
+        if (!sc_result_known(et)) {                    /* 127.571 */
+            Type *it=node->child_count>0?sc_iface_type(cx,node->children[0]):NULL;
+            if (!it&&node->child_count>0) it=sc_recv_type(cx,node->children[0]);
+            if (it) et=it;
+        }
         ht->elem=et?et:mk_type(A,TY_UNKNOWN);
         return ht;
     }
@@ -11605,6 +11710,9 @@ static const char *sc_operand_got(const Node *e) {
     }
 }
 
+static const Type *sc_handle_elem(const Node *task) {
+    return task->rtype && task->rtype->kind == TY_TASK ? task->rtype->elem : NULL;
+}
 static void sc_task_rules(ScRules *sr, const Node *task) {
     Ctx *cx = sr->cx;
     const Node *e = task->child_count > 0 ? task->children[0] : NULL;
@@ -11613,6 +11721,17 @@ static void sc_task_rules(ScRules *sr, const Node *task) {
                   "the operand of an sc task must be a call: sc f(x) for a function, "
                   "sc g() for a function value, sc fn():T{..}() for an inline body",
                   "expected", "a call", "got", sc_operand_got(e), (const char *)NULL);
+        cx->had_error = 1;
+    }
+    /* 127.571: the read narrows the task's i64 word back to T, so T has to be
+     * known; reading it as something else would be a silent wrong value. */
+    else if (!cx->had_error && !sc_result_known(sc_handle_elem(task)) && tc_can_emit(cx)) {
+        diag_emit(DIAG_ERROR, E9036, task->start, task->line, task->col,
+                  "not yet implemented: the result type of this task's call is not known to the "
+                  "checker, so its handle could not be read; put the call in a function of this "
+                  "module that declares its return type, and start that function as the task",
+                  "expected", "a call whose result type is known",
+                  "got", sc_got(sr, task), (const char *)NULL);
         cx->had_error = 1;
     }
     int in_arena = 0;
@@ -11836,27 +11955,13 @@ static void sc_rules(Ctx *cx, const Node *root) {
     }
 }
 
-/* 127.570: see types.h.  One E9036 per construct; a nested form is not
- * reported again. */
-static int sc_unlowered_rec(const Node *n, int d) {
-    if (!n || d > 4000) return 0;
-    if (n->kind == NODE_SC_TASK_EXPR || n->kind == NODE_SC_TYPE) {
-        int task = n->kind == NODE_SC_TASK_EXPR;
-        diag_emit_span(DIAG_ERROR, E9036, n->start, n->line, n->col, n->tok_len,
-                  task ? "not yet implemented: the task expression `sc E` (ADR-0017) type-checks, "
-                         "but this compiler does not lower it until story 127.571 "
-                         "(stage S4); use std.task meanwhile"
-                       : "not yet implemented: the task handle type `sc():T` (ADR-0017) type-checks, "
-                         "but this compiler does not lower it until story 127.571 "
-                         "(stage S4); use std.task meanwhile",
-                  "got", task ? "sc E" : "sc():T", (const char *)NULL);
-        return 1;
-    }
-    int k = 0;
-    for (int i = 0; i < n->child_count; i++) k += sc_unlowered_rec(n->children[i], d + 1);
-    return k;
+/* 127.571: see types.h. */
+int sc_uses_pool(const Node *n) {
+    if (!n) return 0;
+    if (n->kind == NODE_SC_TASK_EXPR || n->kind == NODE_SPAWN_EXPR) return 1;
+    for (int i = 0; i < n->child_count; i++) if (sc_uses_pool(n->children[i])) return 1;
+    return 0;
 }
-int sc_forms_unlowered(const Node *ast) { return sc_unlowered_rec(ast, 0); }
 
 int type_check(const Node *ast, const char *src,
                NameEnv *names, Arena *arena, TypeEnv *out) {

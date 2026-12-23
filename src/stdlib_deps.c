@@ -402,6 +402,15 @@ static void append_vendor_sources(char *buf, size_t bufsz, const char *dir,
 
 /* ── resolve_stdlib_deps ────────────────────────────────────────────── */
 
+static int g_need_sc;
+void stdlib_deps_need_sc(void) { g_need_sc = 1; }
+/* Append the pool's module to the needed list when a program starts tasks. */
+static void need_sc_module(char *needed, size_t sz) {
+    if (!g_need_sc || word_in_list(needed, "task")) return;
+    size_t cur = strlen(needed);
+    snprintf(needed + cur, sz - cur, "%stask", cur ? " " : "");
+}
+
 int resolve_stdlib_deps(const char *stdlib_dir, const SymbolTable *st,
                         ResolvedDeps *out) {
     if (!stdlib_dir || !stdlib_dir[0]) return -1;
@@ -541,6 +550,8 @@ int resolve_stdlib_deps_imports_only(const char *stdlib_dir,
                      "%s%s", cur ? " " : "", mod);
         }
     }
+
+    need_sc_module(needed, sizeof needed);   /* 127.571 */
 
     /* Transitive closure over dependencies */
     int changed = 1;

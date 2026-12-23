@@ -124,6 +124,18 @@ void    tk_err_release(void);
 int64_t tk_err_keep(int64_t v, void *keep, int64_t nbytes);
 int64_t tk_err_rebox(int64_t v, int64_t nbytes);
 
+/* 127.571 (ADR-0017 O3): take a copy of this thread's error state (the slot,
+ * and a malloc'd copy of the box when the slot points at it; the caller frees
+ * the copy), make a taken state this thread's own, and set the whole state
+ * aside around a task.  tk_sc_arg gives a task its
+ * own copy of an error box passed to it.  See tk_runtime.c. */
+int64_t tk_err_take(void **copy, int64_t *len);
+void    tk_err_put(int64_t slot, const void *copy, int64_t len);
+typedef struct { int64_t slot; void *buf; int64_t cap; int heap; } tk_err_saved;
+int     tk_err_push(tk_err_saved *sv);
+void    tk_err_pop(const tk_err_saved *sv);
+int64_t tk_sc_arg(int64_t v);
+
 /* 127.102/127.241: format a raised error's message into a per-thread ring
  * slot that stays valid across the next 7 raises on the thread (tk_runtime.c).
  * For a message from a C core's static last-error buffer, which the next

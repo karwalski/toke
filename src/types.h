@@ -128,14 +128,11 @@ int type_check(const Node *ast, const char *src,
                NameEnv *names, Arena *arena, TypeEnv *out);
 
 /*
- * sc_forms_unlowered (127.570) -- the ADR-0017 forms the checker accepts
- * (the task expression `sc E` and the handle type `sc():T`) are not lowered
- * until story 127.571.  The driver calls this after a clean type check and
- * before code generation: it emits one E9036 per construct (no `fix`; the
- * program is not wrong) and returns how many, so such a program is checked
- * (`tkc --check` judges it) but never compiled into wrong code.
+ * sc_uses_pool (127.571) -- 1 when the program starts a task (`sc E`, or the
+ * withdrawn `spawn X`): it needs the pool's C file and -lpthread linked, which
+ * no import asks for (ADR-0017 D6; stdlib_deps_need_sc).
  */
-int sc_forms_unlowered(const Node *ast);
+int sc_uses_pool(const Node *ast);
 
 /*
  * tk_name_bound_at (127.214) — 1 when `name`, used at `use` inside `root`
