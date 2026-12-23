@@ -975,6 +975,12 @@ Tests: `C1860`–`C1866`, `D605`–`D608` (`6055e9ca`, `c79119a7`, `e5678505`, `
 
 ### Fixed — standard library
 
+- **A `std.zip`, `std.xlsx` or `std.pdf` failure belongs to the task whose
+  call failed** (127.645, the 127.598 rule for `std.csv` and `std.ocr`). Each
+  module kept one process-wide last-error record that its glue read back to
+  build the `$err` box, so with two `sc` tasks failing at once one task's arm
+  could bind the other's variant and message, or an empty one. The records are
+  thread-local. Test: C2672 (8 threads, and under ThreadSanitizer).
 - **`sse.emit` writes `retry` in full** (127.685). The `u64` went through a C
   int: `5000000000` was sent as `retry: 705032704`, and `4294967295` sent no
   `retry` line. Test: C2671.

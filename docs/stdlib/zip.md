@@ -164,6 +164,12 @@ f=listing(z:$ziparchive):i64{
 
 They are compile-time constants deliberately: a bound settable from toke would be under the control of whichever code path is handling the archive, which is the code path most likely to be wrong.
 
+**Concurrent tasks.** A failure's variant and message travel with that call's
+result: two `sc` tasks that call `std.zip` at once each get their own
+`$ziperr`. Until 127.645 the C runtime kept one process-wide last-error record,
+so one task's `$err` arm could bind the other's variant and message. The
+record now belongs to the calling thread.
+
 ## See Also
 
 - [std.encoding](/docs/stdlib/encoding) -- `encoding.b64decode` produces `@(byte)` for `zip.open`
