@@ -1461,9 +1461,30 @@ outlive the frame that raised it.
 **Ownership (127.109).** It is *not* `malloc`'d per error. Each thread owns
 exactly one error-box buffer (`tk_err_box`, `tk_runtime.c`), **reused by every
 raise on that thread**. A box is valid until the next raise on the same
-thread, and so is the `$err` arm's binding of it — so there is nothing to free
-per error. A `let`-bound fallible value is the one place a box must outlive
-later raises, and it keeps its own copy (127.103, §7.5 item 1).
+thread, so there is nothing to free per error. Two things outlive that and
+keep their own copy: a `let`-bound fallible value (127.103, §7.5 item 1) and
+an `$err:e` binding whose arm needs one (127.683, below). An error literal
+(`<$err{…}`) computes its field values first and takes the box last, so a
+field may read the error being replaced (`$err:e <$serr{$bad:e.msg}`) or call
+a function that raises (127.630).
+
+**The `$err:e` binding (127.683).** `e` keeps the error it was bound to for as
+long as the program can reach it. The compiler reads the arm's body, in
+evaluation order, and emits only what it needs:
+
+| The arm's body | `e` is |
+|---|---|
+| ignores `e`, or reads its fields before anything can raise | the thread's box itself; no copy |
+| reads `e` after something that can raise | a copy in the frame (`tk_err_keep`); no allocation |
+| stores `e`, passes it, captures it or yields it | a heap box (`tk_err_copy`), like any record value |
+| re-raises it (`<e`) | copied back into the thread's box (`tk_err_rebox`); no allocation |
+
+A std error's message is formatted into a per-thread ring of 8 (`tk_err_msg`),
+which later raises reuse. Where the arm reads a `str` out of `e` — and at a
+`let` whose error payload is read later — a message still in the ring is
+replaced by a string of its own (`tk_err_own`, `tk_err_own_str`); like every
+runtime string it is never freed. A message that is not in the ring is left as
+it is.
 
 **One thread-local object (127.504).** The slot and the box's buffer live in
 one TLS object, `TkErrTls {slot, buf, cap}` (`tk_runtime.h`), whose symbol is
@@ -1562,9 +1583,9 @@ These are limitations of the current lowering, not of the design:
    thread rewrote it, so `let a = g(0); let z = g(-1); mt a {…}` bound z's
    payload (`1099` for `77`, measured at `2e932d6`). The `let` now copies the
    box into a frame buffer the binding owns (`tk_err_keep`), and the `$err`
-   arm copies it back into the thread box (`tk_err_rebox`), so the bound `e`
-   has exactly the direct spelling's lifetime — valid until the next raise —
-   and never points into a frame it could outlive. No allocation: the copy is
+   arm copies it back into the thread box (`tk_err_rebox`), from which `e` is
+   bound exactly as in the direct spelling (127.683, §7.3), so it never points
+   into a frame it could outlive. No allocation: the copy is
    an entry-block `alloca`. `test/conform/C084` pins it, including a
    re-assigned binding and one inside a loop.
 2. ~~**The slot is process-wide, not thread-local.**~~ **Fixed, 127.101.**
@@ -1641,6 +1662,11 @@ All functions are declared in `tk_runtime.h` and linked from
 | `tk_str_cmp` | `i64 (ptr, ptr)` | NULL-safe three-way string compare; backs `==` `!=` `<` `>` `<=` `>=` on `$str`. NULL is the `?(T)` miss sentinel, is **not** equal to `""`, and orders before every string | None |
 | `tk_str_char_at` | `i64 (ptr, i64)` | Return char code at index (unsigned byte) | None |
 | `tk_overflow_trap` | `void (i32)` | Print RT002 diagnostic and exit(1) | None (terminates) |
+| `tk_err_keep` | `i64 (i64, ptr, i64)` | Copy an error box of N bytes into a frame buffer (§7.3); `0` and `1` pass through, here and below | None |
+| `tk_err_rebox` | `i64 (i64, i64)` | Copy an error box back into the thread's box | None |
+| `tk_err_copy` | `i64 (i64, i64)` | Copy an error box to the heap, for an `$err` binding that leaves its arm (127.683) | malloc -- never freed, like a record value |
+| `tk_err_own` | `void (i64, i64, i64)` | Give the `str` slots named by a mask their own copy of a message in the ring; the last argument says the box is a sum's `{tag, payload}` | one string per message still in the ring |
+| `tk_err_own_str` | `i64 (i64)` | The same for a `T!$str` message | as above |
 | `tk_match_trap` | `void (ptr, i64)` | Print RT012 diagnostic (sum name, tag) and exit(1) | None (terminates) |
 
 ---

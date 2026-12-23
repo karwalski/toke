@@ -782,6 +782,9 @@ const StdlibDecl g_stdlib_decls[] = {
     {"tk_err_box", "declare i8* @tk_err_box(i64)", 0},
     /* 127.103: a let-bound error keeps its own copy of the box. */
     {"tk_err_keep", "declare i64 @tk_err_keep(i64, i8*, i64)", 0},
+    {"tk_err_own", "declare void @tk_err_own(i64, i64, i64)", 0},
+    {"tk_err_own_str", "declare i64 @tk_err_own_str(i64)", 0},
+    {"tk_err_copy", "declare i64 @tk_err_copy(i64, i64)", 0},
     {"tk_err_rebox", "declare i64 @tk_err_rebox(i64, i64)", 0},
     /* Runtime: json/str */
     {"tk_json_parse", "declare i64 @tk_json_parse(i8*)", 0},

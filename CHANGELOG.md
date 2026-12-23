@@ -963,6 +963,18 @@ Tests: `C1860`–`C1866`, `D605`–`D608` (`6055e9ca`, `c79119a7`, `e5678505`, `
   succeeding, so `f=go(n:i64):i64!$e{chk(n)!$e;<n}` returned `$ok` when
   `chk` failed. It now reads the error slot, as for any `T!$E` callee.
   Tests: C2595.
+- **An error keeps its own payload** (127.630, 127.683). Every raise on a
+  thread reuses one error box, and two things read it too late. An error
+  literal took the box before its fields were computed, so
+  `$err:e <$serr{$bad:e.msg}` returned `""`, and a field value that called a
+  failing function overwrote the fields already stored. And `$err:e` bound the
+  box itself, so the next failure anywhere changed `e`: three errors appended
+  to an array read `3 3 3`, a closure over `e` answered for a later error, and
+  a message kept from a std error became another error's text after eight more
+  failures. An error literal now computes its fields first, and an arm gives
+  `e` a copy of its own when its body needs one. An arm that ignores `e`,
+  reads its scalar fields or re-raises it still allocates nothing.
+  Tests: C2660.
 
 ### Fixed — standard library
 
