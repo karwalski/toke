@@ -55,11 +55,11 @@ sheet, `--probe` to re-derive the character set against the built compiler).
 | `keywords` | **14** | `sed -n '/KEYWORDS_DEFAULT/,/};/p' src/lexer.c` — 10 reserved words (`if el lp br let mut as rt sc mt`) plus the 4 declaration heads `m= i= t= f=` |
 | `grammar_productions` | **56** | `grep -cE '^[A-Za-z][A-Za-z0-9_]*[[:space:]]*=' docs/spec/grammar.ebnf` |
 | `stdlib_modules` | **67** | `ls stdlib/*.tki \| wc -l` |
-| `conformance_cases_yaml` | **435** | `find test -name '*.yaml' \| wc -l` (grammar 107, diagnostics 252, lexical 37) |
+| `conformance_cases_yaml` | **444** | `find test -name '*.yaml' \| wc -l` (grammar 107, diagnostics 261, lexical 37) |
 | `conformance_cases_shell` | **703** | `ls test/conform/*.sh \| wc -l` |
-| `conformance_cases_total` | **1,138** | the two rows above; `make conform` runs both |
-| `diagnostic_codes_documented` | **94** | `grep -cE '^### [EW][0-9]{4}' docs/reference/errors.md` |
-| `diagnostic_codes_in_src` | **94** | `python3 scripts/check_error_codes.py --list` — codes `src/` defines or emits; the gate fails on any divergence from the documented set |
+| `conformance_cases_total` | **1,147** | the two rows above; `make conform` runs both |
+| `diagnostic_codes_documented` | **99** | `grep -cE '^### [EW][0-9]{4}' docs/reference/errors.md` |
+| `diagnostic_codes_in_src` | **99** | `python3 scripts/check_error_codes.py --list` — codes `src/` defines or emits; the gate fails on any divergence from the documented set |
 | `corpus_records_v04_frozen` | **23,382** | `jq .total ../toke-corpus/regen/freeze/freeze_129_summary.json` — freeze `129-freeze-2026-08-19`, reopened by Epic 131 |
 | `corpus_records_v02_2026_04` | **46,754** | `jq .total_entries ../toke-corpus/corpus/manifest.json` — the **v0.2-era** corpus of 2026-04-01, historical |
 | `patterns_catalogue_entries` | **47** | `jq '.entries \| length' patterns/catalogue.json` — the pattern catalogue the canonical paragraph names ("a 47-pattern catalogue"; story 131.145) |

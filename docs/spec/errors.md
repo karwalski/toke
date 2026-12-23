@@ -108,9 +108,14 @@ source and `docs/reference/errors.md` by `python3 scripts/check_error_codes.py
 | E4079 | error | type_check | `as str` cast of a composite (record / array / map) | n/s |
 | E4080 | error | type_check | Match on a record value names variants | n/s |
 | E4081 | error | type_check | task.spawn / spawn operand is not a function value taking no parameters | C2309 |
+| E4082 | error | type_check | A task expression `sc E` is not inside an `sc{...}` block of its own function body | D790 |
+| E4083 | error | type_check | A task handle escapes the `sc` block that started its task | D791, D792 |
+| E4084 | error | type_check | The result of a fallible task is not read on every path through its block | D793, D794 |
+| E4085 | error | type_check | The operand of an `sc` task is not a call | D795 |
 | E5001 | error | arena_check | Value escapes arena scope | D770, D771, C2250 |
 | W5001 | warning | arena_check | Value may escape arena scope | n/s |
 | E5002 | error | arena_check | Unreachable code after return | -- |
+| E5003 | error | arena_check | A task started inside an `{arena}` block belongs to an `sc` block outside it | D796 |
 | W8001 | warning | ffi | Extern function declaration — FFI unsafe | n/s |
 | E9001 | error | codegen | Failed to write interface file | -- |
 | E9002 | error | codegen | LLVM IR emission failed | -- |
@@ -141,7 +146,7 @@ source and `docs/reference/errors.md` by `python3 scripts/check_error_codes.py
 | E9033 | error | codegen | Circular package dependency | n/s |
 | E9034 | error | codegen | Two manifests give one package different sources | n/s |
 | E9035 | error | codegen | A package's modules could not be built | n/s |
-| E9036 | error | codegen | A construct the language specifies is not yet implemented by this compiler | n/s |
+| E9036 | error | codegen | A construct the language specifies is not yet implemented by this compiler | C2350 |
 
 **Legend:** `--` = no dedicated conformance test yet (code is exercised by compiler but not by a D/G-series test); `n/s` = not surveyed for this table — see `docs/reference/errors.md`.
 

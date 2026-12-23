@@ -113,9 +113,9 @@ that one task (Section 7.1). A handle type may be written only in a local
 `@($str:sc():i64)`); written anywhere else it is `[errors.md E4083]`
 (Section 7.1.6). A handle is not a `():T` function value, and neither
 converts to the other. The result is written as a function's is, so a
-fallible task's handle is `sc():$doc!$ioerr`. *Parsed since 127.569; typed
-by 127.570, and until then a handle type is `[errors.md E9036]`
-(Section 7.1, status note).*
+fallible task's handle is `sc():$doc!$ioerr`. *Parsed since 127.569 and
+typed since 127.570; until 127.571 lowers it, a build stops at a handle type
+with `[errors.md E9036]` (Section 7.1, status note).*
 
 ### 1.4 The Unknown Type
 
@@ -365,8 +365,8 @@ Two types are *equal* according to the following rules:
 6. **Maps:** `@($k1:$v1) == @($k2:$v2)` iff `K1 == K2` and `V1 == V2`, or if either
    key or value type is `unknown`.
 7. **Task handles:** `sc():T == sc():U` iff `T == U`. A handle type is never
-   equal to a function type: `sc():T != ():T` (ADR-0017 D4.1; implemented
-   by 127.570).
+   equal to a function type: `sc():T != ():T` (ADR-0017 D4.1; checked
+   since 127.570).
 8. **Error unions:** `T1!E1 == T2!E2` iff `T1 == T2`, or if either inner type
    is `unknown`.
 9. **Functions:** Two function types are equal iff their return types are equal.
@@ -688,15 +688,18 @@ body where they differ). It replaces the `spawn(f)` / `Task<T>` / `await`
 text that stood here, which no compiler has implemented since D4=B (story
 10.3.11).
 
-> **Implementation status (2026-11-28).** The rules below are not yet
+> **Implementation status (2026-12-23).** The rules below are not yet all
 > implemented by the reference compiler. Each is marked with the story that
 > implements it: **127.569** (parser), **127.570** (checker), **127.571**
 > (lowering and runtime) and **127.572** (withdrawal of `std.task`). The
 > parser has landed (127.569): the forms of Section 7.1.1 parse, the
 > productions are in `docs/spec/grammar.ebnf` and the GBNF grammars, and
-> `spawn` is an ordinary identifier. Until the checker lands, each task
-> expression and each handle type is `[errors.md E9036]` (not yet
-> implemented by this compiler), with no `fix`, and is never compiled.
+> `spawn` is an ordinary identifier. The checker has landed (127.570):
+> `--check` types the forms and reports E4082-E4085, E5003, and E4031 /
+> E4026 for a misused handle. Until lowering lands, a build stops before
+> code generation with `[errors.md E9036]` (not yet implemented by this
+> compiler) at each task expression and handle type, with no `fix`, so
+> such a program is never compiled.
 > Meanwhile the shipped compiler accepts the earlier form instead (an
 > `sc{ }` block holding `spawn &f`, `spawn g` or `spawn fn..` of a `():T` function
 > value, results read through `std.task`), which 127.572 withdraws. The
@@ -737,17 +740,17 @@ For `sc E`:
 1. `E` must be a call: a call of a named function, of a function value, a
    receiver method call, or a call of an immediately applied closure
    (`sc work(x)`, `sc g()`, `sc fn():i64{<a+b}()`). Otherwise it is
-   `[errors.md E4085]`, with no `fix`. *Checker: 127.570.*
+   `[errors.md E4085]`, with no `fix`. *Checker: 127.570 (landed).*
 2. The callee and the arguments are evaluated on the starting thread, left to
    right, exactly as for an ordinary call. Only the call itself runs on the
    task. *Lowering: 127.571.*
 3. The type of `sc E` is `sc():T`, where `T` is the type `E` would have as a
-   call (Section 1.3). *Checker: 127.570.*
+   call (Section 1.3). *Checker: 127.570 (landed).*
 4. A task belongs to the innermost `sc` block **of its own function body**. A
    task expression that is not inside an `sc` block of its own function body
    is `[errors.md E4082]`. A closure's body is a function body, so a task
    expression in a closure needs an `sc` block in that closure. The checker
-   decides this, not the parser. *Checker: 127.570.*
+   decides this, not the parser. *Checker: 127.570 (landed).*
 5. A task started only for its effect may stand as a statement (`sc log(x);`)
    and is still joined (Section 7.1.5). A fallible one may not
    (Section 7.1.7).
@@ -764,7 +767,7 @@ A handle `h : sc():T` is read by calling it: `h()` has type `T`.
 - `h(x)` is `[errors.md E4026]` (wrong argument count). A handle used as an
   operand of an arithmetic or comparison operator, in a string
   interpolation, or with `as` is `[errors.md E4031]`: a handle has no value
-  but its result. *Checker: 127.570.*
+  but its result. *Checker: 127.570 (landed).*
 - A result crosses back to the reader under the return rule
   (`memory-model.md` §2.3): a scalar by value, a heap value by reference to
   the same allocation.
@@ -794,7 +797,7 @@ A handle `h : sc():T` is read by calling it: `h()` has type `T`.
 A value whose type contains a handle type (a handle, or an array or map
 holding handles) may not outlive the innermost `sc` block that started its
 task. Every route out is `[errors.md E4083]`, with no `fix`
-(*checker: 127.570*):
+(*checker: 127.570, landed*):
 
 - writing `sc():T` in a function parameter, a return type, a record field, a
   function type, a map key, or a module-level binding (it may be written only
@@ -818,7 +821,7 @@ first and passes the value: `let a=h(); let k=sc next(a);`.
    is unwrapped like any union (Section 5): `h()!`, `mt h(){..}`, or a
    `let r=h();` that is later matched. Using it as a `$doc` is
    `[errors.md E4031]`. The error reaches the reader with its payload, as if
-   the reader had made the call. *Checker: 127.570; error state carried
+   the reader had made the call. *Checker: 127.570 (landed); error state carried
    across threads: 127.571.*
 2. **A fallible task's result must be read on every path.** When `sc` starts a
    call whose type is an error union, the handle must be read (`h()`, or a
@@ -827,7 +830,7 @@ first and passes the value: `let a=h(); let k=sc next(a);`.
    read, and a handle read on some paths only are `[errors.md E4084]`, with
    no `fix`: whether the read should be `!` or `mt` is the program's choice
    (ADR-0017 owner resolution 5, which replaces the flow-insensitive rule of
-   ADR D3.2). *Checker: 127.570.*
+   ADR D3.2). *Checker: 127.570 (landed).*
 3. **The block does not fail by itself.** No error is raised implicitly at
    the block's `}`. E4084 makes an unread error a compile error instead.
 4. **`!` inside the block** returns the error after the join
@@ -907,7 +910,7 @@ A task expression inside an `{arena}` block (Section 7.3) must belong to an
 `sc` block that is also inside that `{arena}` block. Otherwise it is
 `[errors.md E5003]`, with no `fix`: the region would be released at the
 `{arena}` exit while the task could still read values captured from it
-(ADR-0017 D5.4, ADR-0016 D4 E5). *Checker: 127.570.*
+(ADR-0017 D5.4, ADR-0016 D4 E5). *Checker: 127.570 (landed).*
 
 #### 7.1.10 The withdrawn surface
 
@@ -1150,18 +1153,18 @@ The following error codes are referenced by this specification:
 | E4052 | 7.1.10     | Retired (D4=B): spawned function has parameters; never reused |
 | E4080 | 8.1        | Match on a record value names variants      |
 | E4081 | 7.1.10     | task.spawn / spawn operand not a `():T` value; retired with `std.task` (127.572), number and meaning kept |
-| E4082 | 7.1.3      | Task expression `sc E` not inside an `sc` block of its own function body (planned: 127.570) |
-| E4083 | 1.3, 7.1.6 | Task handle escapes the `sc` block that started it (planned: 127.570) |
-| E4084 | 7.1.7      | Fallible task's result not read on every path through its block (planned: 127.570) |
-| E4085 | 7.1.3      | Operand of an `sc` task is not a call (planned: 127.570) |
+| E4082 | 7.1.3      | Task expression `sc E` not inside an `sc` block of its own function body (127.570) |
+| E4083 | 1.3, 7.1.6 | Task handle escapes the `sc` block that started it (127.570) |
+| E4084 | 7.1.7      | Fallible task's result not read on every path through its block (127.570) |
+| E4085 | 7.1.3      | Operand of an `sc` task is not a call (127.570) |
 | E5001 | 7.3        | Value escapes arena scope                   |
-| E5003 | 7.1.9      | Task inside an `{arena}` block belongs to an `sc` block outside it (planned: 127.570) |
-| E9036 | 7.1        | Construct specified but not yet implemented by this compiler: the `sc` task expression and handle type between 127.569 and 127.570 |
+| E5003 | 7.1.9      | Task inside an `{arena}` block belongs to an `sc` block outside it (127.570) |
+| E9036 | 7.1        | Construct specified but not yet implemented by this compiler: the `sc` task expression and handle type at build, until 127.571 lowers them |
 
 Codes marked *planned* are specified here before the compiler defines them.
 Their `docs/reference/errors.md` and `docs/spec/errors.md` entries land with
-the story that defines them in `src/` (127.570 for E4082-E4085 and E5003,
-127.572 for E2038), because `make check-error-codes` rejects a documented code
+the story that defines them in `src/` (127.570 defined E4082-E4085 and E5003;
+127.572 will define E2038), because `make check-error-codes` rejects a documented code
 that `src/` does not define. RT011 (a task descriptor could not be allocated,
 Section 7.1.5) is a run-time trap and lands with 127.571.
 
