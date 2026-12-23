@@ -46,7 +46,7 @@
 # 4 red naming tk_toon_{arr,bool,f64,i64,str}_w; adding tk_toon_str_w to
 # PAYLOADLESS on the fixed tree -> check 5 red naming it.
 #
-# Story: 127.238, 127.241, 127.246
+# Story: 127.238, 127.241, 127.246, 127.588
 
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -141,6 +141,7 @@ for w in ['tk_json_getbool_w', 'tk_json_getint_w', 'tk_json_geti64_w',
 FLAG = re.compile(r'tk_current_error\s*=(?!=)\s*(?:\(?\s*[1-9]\d*\s*\)?|[^;]*\?\s*[1-9]\d*\s*:\s*0)\s*;')
 flags = closure({n for n, b in bodies.items() if FLAG.search(b)})
 PAYLOADLESS = [  # 2026-09-30, 127.246 (2): measured on main at cde89021
+    # (the six tk_yaml_* entries left 2026-12-23: 127.601 fixed them)
     'tk_analytics_anomalies_w',
     'tk_analytics_corr_w',
     'tk_analytics_describe_w',
@@ -155,12 +156,6 @@ PAYLOADLESS = [  # 2026-09-30, 127.246 (2): measured on main at cde89021
     'tk_llmtool_chatwithtools_w',
     'tk_llmtool_parsetoolcalls_w',
     'tk_llmtool_submitresult_w',
-    'tk_yaml_arr_w',
-    'tk_yaml_bool_w',
-    'tk_yaml_dec_w',
-    'tk_yaml_f64_w',
-    'tk_yaml_i64_w',
-    'tk_yaml_str_w',
 ]
 for w, (f, ret) in sorted(te.items()):
     if w in bodies and w in fills and w in flags and w not in PAYLOADLESS:
