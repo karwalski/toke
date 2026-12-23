@@ -33,8 +33,15 @@ src/main.tk
 The search text is everything between the `<<<<<<< SEARCH` line and the `=======` line; the replace text is
 everything between the `=======` line and the `>>>>>>> REPLACE` line. Exactly one newline after each marker
 line and one before the next is framing; any other newline belongs to the text. Text before the first block
-(the path line) is not part of the edit. A text that contains a line consisting of a marker cannot be written
-in this framing; use the JSON framing, one object per block, which carries the same blocks:
+(the path line) is not part of the edit.
+
+A marker line is exactly the marker, with no blanks around it and an LF line end; the newline after the last
+marker may be missing. A patch is **refused** when a marker is out of place, when it ends inside a block, or
+when any line only reads as a marker: blanks at either end aside, four or more `=` and nothing else, or three
+or more `<` or `>` at the start (`<<<<<<< SEARCH` with a trailing blank or a CR, a marker with a character
+missing). Skipping such a line would drop a block, or write marker lines into the program, and still report
+success. So a text that has such a line, in a string literal or a comment, cannot be written in this framing;
+use the JSON framing, one object per block, which carries the same blocks:
 
 ```text
 {"path": "src/main.tk", "old": "  let a=1;\n", "new": "  let a=2;\n"}
@@ -213,6 +220,6 @@ That is story 131.156, which also holds the question of an `edit` family in the 
   text drops the comments of the region it rewrites in a commented file.
 - A text that `--min` spells differently from the source (a string literal with raw newlines, a legacy `#`
   comment) does not match across those layouts; the block is refused.
-- Block framing cannot carry a line that is exactly a marker; the JSON framing can.
+- Block framing cannot carry a line that reads as a marker (§2); the JSON framing can.
 - `tkc --fmt` and `tkc --min` do not yet agree on every program (story 131.157), so a check that compares a
   result with `tkc --min` is only as good as `--min` on that program.

@@ -414,14 +414,22 @@ def _significant(u):
     return bool(u.strip()) and bool(_sig(u)[0])
 
 
+def _near_marker(line):
+    """True for a line that reads as a block marker, exact or not: `=` signs
+    only (four or more), or three or more `<` or `>` at the start, blanks at
+    either end aside. No toke statement line has either form."""
+    t = line.strip()
+    return t.startswith(("<<<", ">>>")) or (len(t) >= 4 and not t.strip("="))
+
+
 def render_blocks(path, blocks, framing="block"):
     if framing == "json":
         return "".join(json.dumps({"path": path, "old": s, "new": r}, ensure_ascii=False) + "\n"
                        for s, r in blocks)
     for s, r in blocks:
         for t in (s, r):
-            if any(ln in (S_MARK, D_MARK, R_MARK) for ln in t.split("\n")):
-                raise ValueError("a line of the text is a block marker; use the json framing")
+            if any(_near_marker(ln) for ln in t.split("\n")):
+                raise ValueError("a line of the text reads as a block marker; use the json framing")
     out = [path + "\n"]
     for s, r in blocks:
         out.append(f"{S_MARK}\n{s}\n{D_MARK}\n{r}\n{R_MARK}\n")
@@ -436,20 +444,29 @@ def parse_blocks(text, framing="block"):
                 o = json.loads(line)
                 out.append((o["old"], o["new"]))
         return out
-    blocks, i = [], text.find(S_MARK + "\n")
-    while i >= 0:
-        j = i + len(S_MARK) + 1
-        d = text.find("\n" + D_MARK + "\n", j - 1)
-        if d < 0:
-            raise ApplyError("block without a ======= divider")
-        search = text[j:d] if d >= j else ""
-        k = d + len(D_MARK) + 2
-        e = text.find("\n" + R_MARK + "\n", k - 1)
-        if e < 0:
-            raise ApplyError("block without a >>>>>>> REPLACE marker")
-        replace = text[k:e] if e >= k else ""
-        blocks.append((search, replace))
-        i = text.find(S_MARK + "\n", e + len(R_MARK) + 2)
+    # A line is a marker only when it is exactly the marker; a line that
+    # merely reads as one (a trailing blank, a CR, a wrong count) or a marker
+    # out of place is refused. Skipping it would drop a block or put marker
+    # lines into the program and still report success.
+    blocks, part, search = [], None, []         # part: None, "search" or "replace"
+    want = {None: S_MARK, "search": D_MARK, "replace": R_MARK}
+    cur = []
+    for no, line in enumerate(text.split("\n"), 1):
+        if line == want[part]:
+            if part == "search":
+                search = cur
+            elif part == "replace":
+                blocks.append(("\n".join(search), "\n".join(cur)))
+            part = {None: "search", "search": "replace", "replace": None}[part]
+            cur = []
+        elif _near_marker(line):
+            raise ApplyError(f"block {len(blocks) + 1}: patch line {no} is {json.dumps(line[:80])} where only "
+                             f"{want[part]!r} can be a marker (exact text, no blanks, LF line ends); "
+                             "if it is program text, use the json framing")
+        elif part:
+            cur.append(line)
+    if part:
+        raise ApplyError(f"block {len(blocks) + 1}: the patch ends without its {want[part]!r} line")
     return blocks
 
 
@@ -846,7 +863,10 @@ def main(argv=None):
         if args.cmd == "apply":
             text, patch = _read(args.file), _read(args.patch)
             if args.dialect in ("srw", "sr", "srl"):
-                out = apply_blocks(text, parse_blocks(patch), "tokens" if args.dialect == "srw" else "exact",
+                blocks = parse_blocks(patch)
+                if not blocks:
+                    raise ApplyError("the patch holds no SEARCH/REPLACE block")
+                out = apply_blocks(text, blocks, "tokens" if args.dialect == "srw" else "exact",
                                    args.reverse)
             elif args.dialect == "v4a":
                 out = apply_v4a(text, patch, args.reverse)

@@ -87,6 +87,62 @@
    "expect": "m=main;f=main():i64{let a=2;<a};\n"
   },
   {
+   "name": "marker-trailing-blank",
+   "note": "a marker line with a trailing blank is refused, not skipped with its block",
+   "text": "let a=1;let b=1;",
+   "patch": "<<<<<<< SEARCH\na=1\n=======\na=2\n>>>>>>> REPLACE\n<<<<<<< SEARCH \nb=1\n=======\nb=2\n>>>>>>> REPLACE\n",
+   "error": true
+  },
+  {
+   "name": "marker-first-malformed",
+   "note": "the same when the malformed block comes first",
+   "text": "let a=1;let b=1;",
+   "patch": "<<<<<<< SEARCH \na=1\n=======\na=2\n>>>>>>> REPLACE\n<<<<<<< SEARCH\nb=1\n=======\nb=2\n>>>>>>> REPLACE\n",
+   "error": true
+  },
+  {
+   "name": "marker-crlf",
+   "note": "CRLF marker lines are refused",
+   "text": "let a=1;let b=1;",
+   "patch": "<<<<<<< SEARCH\na=1\n=======\na=2\n>>>>>>> REPLACE\n<<<<<<< SEARCH\r\nb=1\r\n=======\r\nb=2\r\n>>>>>>> REPLACE\r\n",
+   "error": true
+  },
+  {
+   "name": "marker-missing-end",
+   "note": "a block without its end marker does not swallow the next block's marker lines",
+   "text": "let a=1;let b=1;",
+   "patch": "<<<<<<< SEARCH\na=1\n=======\na=2\n<<<<<<< SEARCH\nb=1\n=======\nb=2\n>>>>>>> REPLACE\n",
+   "error": true
+  },
+  {
+   "name": "marker-missing-divider",
+   "note": "a block without its divider is refused",
+   "text": "let a=1;let b=1;",
+   "patch": "<<<<<<< SEARCH\na=1\na=2\n>>>>>>> REPLACE\n",
+   "error": true
+  },
+  {
+   "name": "marker-wrong-length",
+   "note": "a marker with the wrong number of characters is refused",
+   "text": "let a=1;let b=1;",
+   "patch": "<<<<<<< SEARCH\na=1\n=======\na=2\n>>>>>>> REPLACE\n<<<<<< SEARCH\nb=1\n=======\nb=2\n>>>>>>> REPLACE\n",
+   "error": true
+  },
+  {
+   "name": "patch-ends-mid-block",
+   "note": "a patch cut off inside a block is refused",
+   "text": "let a=1;let b=1;",
+   "patch": "<<<<<<< SEARCH\na=1\n=======\na=2\n>>>>>>> REPLACE\n<<<<<<< SEARCH\nb=1\n=======\nb=2\n",
+   "error": true
+  },
+  {
+   "name": "no-final-newline",
+   "note": "the last marker line needs no newline after it",
+   "text": "let a=1;let b=1;",
+   "patch": "<<<<<<< SEARCH\na=1\n=======\na=2\n>>>>>>> REPLACE",
+   "expect": "let a=2;let b=1;"
+  },
+  {
    "name": "dependent-blocks",
    "note": "the second block matches only the text the first one leaves",
    "text": "m=main;f=main():i64{let x=mut.5;x=x*2;x=x+1;<x};",

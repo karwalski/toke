@@ -169,6 +169,15 @@ def test_block_framing_refuses_a_marker_line():
     assert te.parse_blocks(te.render_blocks("f.tk", blocks, "json"), "json") == blocks
 
 
+@pytest.mark.parametrize("line", ["======= ", "=====", "<<<<<<< SEARCH\r", ">>>>>>>REPLACE"])
+def test_render_moves_near_markers_to_json(line):
+    """What parse_blocks refuses, the generator must not write."""
+    old, new = f'x("\n{line}\n");y=1;', f'x("\n{line}\n");y=1;x("\n{line}\n");'
+    p = te.Patch("srw", old, new)
+    assert p.framing == "json"
+    assert p.apply(old) == new and p.anti_apply(new) == old
+
+
 def test_udiff_no_newline_at_eof():
     p = te.Patch("udiff3", "a\nb", "a\nc")
     assert "\\ No newline at end of file" in p.text
@@ -237,6 +246,9 @@ def test_cli_diff_apply_reverse(tmp_path):
     m.write_text(NEW)
     r = subprocess.run(cli + ["apply", "--reverse", str(m), str(pf)], capture_output=True, text=True, check=True)
     assert r.stdout == OLD
+    (tmp_path / "e.txt").write_text("no block here\n")
+    r = subprocess.run(cli + ["apply", str(m), str(tmp_path / "e.txt")], capture_output=True, text=True)
+    assert r.returncode == 1 and "no SEARCH/REPLACE block" in r.stderr and r.stdout == ""
     m.write_text("m=other;")
     r = subprocess.run(cli + ["apply", str(m), str(pf)], capture_output=True, text=True)
     assert r.returncode == 1 and "block 1" in r.stderr
