@@ -1,0 +1,8 @@
+id: T042
+series: T
+description: "invalid: a closure parameter of type str returned as i64 is still E4031 when the enclosing function binds the same name to an i64 (127.625)"
+input: |
+  m=t;
+  f=k():i64{ let fv=fn(a:str):i64{<a}; let a=1; <fv("x") };
+expected_exit_code: 1
+expected_error_codes: ["E4031"]

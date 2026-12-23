@@ -1,6 +1,6 @@
 id: T009
 series: T
-description: "valid: receiver members on str, arrays and maps check clean"
+description: "valid: receiver members on str, arrays and maps check clean (127.650: m.set's result is the map, so its .get is unwrapped)"
 input: |
   m=t;
   f=use(s:str;a:@i64;w:@str;m:@(str:i64)):i64{
@@ -10,7 +10,8 @@ input: |
     let parts=s.split(",");
     let a2=a.set(0;1).append(2);
     let m2=m.set("k";1);
-    <n+a2.get(0)+m2.get("k")+parts.len as i64+w.indexof("q")
+    let v=mt m2.get("k"){$ok:x x;$err:e 0};
+    <n+a2.get(0)+v+parts.len as i64+w.indexof("q")
   };
 expected_exit_code: 0
 expected_error_codes: []

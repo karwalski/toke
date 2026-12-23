@@ -788,6 +788,8 @@ static const Node *find_binding_node(const Node *root, const char *src,
 static const Node *find_binding_before(const Node *root, const char *src,
                                        const char *name, int nlen,
                                        const Node *use);
+static const Node *tk_binder_at(const Node *root, const char *src, const Node *use,
+                                const char *name, int nlen, const Node *anchor);
 
 /* Shift a freshly-parsed sub-AST's token offsets by `delta` so they point into
  * the real source instead of the throwaway wrap buffer (123.11-fu).
@@ -1129,7 +1131,19 @@ static const Node *find_binding_before(const Node *root, const char *src,
         tree_anchor_rec(root, use->start, &a);
         if (a) use = a;
     }
-    if (use) find_binding_before_rec(root, src, name, nlen, use, &best);
+    /* 127.625: a closure parameter in force at the use answers, not a
+     * same-named `let` of the enclosing function.  The position search
+     * below sees only let/loop bindings, so in `let fv=fn(a:i64):i64{<a};
+     * let a="x"` (or with the `let` first) the closure's `a` was typed as
+     * the str: a false E4031 on a valid program.  The lexical binder
+     * (tk_binder_at, the walk name resolution follows) is asked first; a
+     * NODE_PARAM it returns is handed back as is, and every caller types
+     * only BIND/MUT_BIND/LOOP_INIT, so the name is left to the parameter. */
+    if (use) {
+        const Node *lb = tk_binder_at(root, src, use, name, nlen, NULL);
+        if (lb && lb->kind == NODE_PARAM) return lb;
+        find_binding_before_rec(root, src, name, nlen, use, &best);
+    }
     return best ? best : find_binding_node(root, src, name, nlen);
 }
 
@@ -7301,6 +7315,21 @@ static Type *recv_method_result_type(Ctx *cx, const Node *call) {
     if ((strcmp(member, "append") == 0 || strcmp(member, "push") == 0)
         && rt->kind == TY_ARRAY && call->child_count == 2)
         return (Type *)rt;
+    /* 127.650: so are `a.set(i;v)` and `a.pop()` on an ESTABLISHED array,
+     * and `m.set(k;v)` on an ESTABLISHED map.  tk_array_set_w returns a new
+     * array with element i replaced (check_array_store_elem has refused a v
+     * that is not a T), tk_array_pop_w a new array without the last element
+     * -- the array, not the element -- and tk_map_set_w the map handle
+     * itself.  Unmodelled, `{arena g=g.set(0;2)}` and `{arena g=g.pop()}` on
+     * a module-level array were not E5001 while `{arena g=@(3)}` was.  Only
+     * the receiver forms with their own arity are typed, and, as for
+     * .append, here rather than in recv_result_on, so the `mut`
+     * self-reassignment `x=x.set(..)` stays untyped (127.371). */
+    if (strcmp(member, "set") == 0 && call->child_count == 3
+        && (rt->kind == TY_ARRAY || rt->kind == TY_MAP))
+        return (Type *)rt;
+    if (strcmp(member, "pop") == 0 && rt->kind == TY_ARRAY && call->child_count == 1)
+        return (Type *)rt;
     return recv_result_on(cx, rt, member);
 }
 
@@ -8224,6 +8253,11 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
         if (((!d||!d->def_node)&&cx->fn_node)||shadow) {
             /* Search the function body for local bindings with type annotations. */
             const Node *bn=shadow?shadow:find_binding_before(cx->fn_node,cx->src,nb,nlen,node);
+            /* 127.625: a closure parameter in force here (find_binding_before
+             * hands it back) is of its declared type. */
+            if (bn && bn->kind==NODE_PARAM)
+                return bn->child_count>1&&bn->children[1]
+                     ? resolve_type(cx,bn->children[1]) : mk_type(A,TY_UNKNOWN);
             if (bn && (bn->kind==NODE_BIND_STMT||bn->kind==NODE_MUT_BIND_STMT)) {
                 /* Annotated `let x:T=init` → type at [1]. */
                 if (bn->child_count>2&&bn->children[1]) return resolve_type(cx,bn->children[1]);
@@ -8924,7 +8958,34 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
                  * passed --check and printed `3 262913 0 0`.  Inferring it
                  * runs every check the same call gets anywhere else, and
                  * gives recv_value_type the result type to judge. */
-                if (rv&&rv->kind==NODE_CALL_EXPR) infer(cx,rv);
+                Type *rvt=NULL;
+                if (rv&&rv->kind==NODE_CALL_EXPR) rvt=infer(cx,rv);
+                /* 127.611: an error union `T!E` as the RECEIVER of a method
+                 * (`let y=g(); y.upper()`, `g().split(",")`,
+                 * `str.slice(s;0;3).upper()`) reads the value of a fallible
+                 * result exactly as a field read of it does (127.602): the
+                 * glue was handed the zero filler on a failure.  E4031 via
+                 * union_value_use, no `fix` (register 1.1).  A receiver named
+                 * like an import alias is a module call, not a value, and a
+                 * map lookup (`m.get(k).upper()`) stays with 127.610 as
+                 * union_access_base leaves it. */
+                if (rv&&rv->kind==NODE_IDENT&&!rvt) {
+                    char ab[128]; TOKSTR(ab,cx->src,rv);
+                    char mb[256];
+                    int sh=alias_shadowed(cx,rv);
+                    Decl *ad=tc_lookup(cx->env->names->module_scope,ab,(int)strlen(ab));
+                    if ((sh||(!import_module_path(cx,ab,mb,sizeof mb)
+                              &&!(ad&&ad->kind==DECL_IMPORT_ALIAS)))
+                        &&recv_ident_is_bound(cx,ab))
+                        rvt=infer_impl(cx,rv);
+                }
+                if (rvt&&rvt->kind==TY_ERROR_TYPE&&rvt->name!=MAP_LOOKUP_ERR
+                    &&cal->child_count>=2&&cal->children[1]) {
+                    char mn[128]; TOKSTR(mn,cx->src,cal->children[1]);
+                    char what[200];
+                    snprintf(what,sizeof what,"the receiver of the method '.%s'",mn);
+                    union_value_use(cx,rv,rvt,NULL,what);
+                }
             }
             /* 127.1/127.96/127.115/127.128: and, for a call whose receiver is
              * a VALUE rather than a module, enforce the receiver dispatch. */

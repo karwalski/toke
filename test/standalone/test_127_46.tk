@@ -1,7 +1,9 @@
 (* test_127_46.tk -- Epic 127.46: a FRESH binding of a `.set` result
  * (`let m2=m.set(k;v)`) was untagged, so m2's later map ops dispatched as
  * arrays and trapped RT003. The assign form `m=m.set(…)` always worked. The
- * result now carries the receiver's map tag, key and value kinds included. *)
+ * result now carries the receiver's map tag, key and value kinds included.
+ * 127.650: the checker types that result as the receiver's map, so its
+ * `.get` is the union V!$err and is unwrapped with `mt` like any lookup. *)
 m=test.m12746;
 i=io:std.io;
 i=s:std.str;
@@ -16,7 +18,7 @@ f=main():$i64{
   let m=@("a":1);
   let m2=m.set("b";2);
   cks("fresh-set-len";"\(m2.len)";"2");
-  cks("fresh-set-get";"\(m2.get("b"))";"2");
+  cks("fresh-set-get";"\(mt m2.get("b"){$ok:v v;$err:e 0})";"2");
   (* NB: `m.len` is deliberately not asserted here — tk_map_set_w mutates the
    * receiver in place, so the old binding sees the new key. That is a separate
    * (map value-semantics) question from 127.46's result tagging. *)
@@ -25,14 +27,14 @@ f=main():$i64{
   cks("fresh-set-keys";"\(m2.keys.len)";"2");
   let t=@("x":"y");
   let t2=t.set("p";"q");
-  cks("fresh-set-str-value";"\(t2.get("p"))";"q");
-  cks("fresh-set-str-value-kept";"\(t2.get("x"))";"y");
+  cks("fresh-set-str-value";"\(mt t2.get("p"){$ok:v v;$err:e ""})";"q");
+  cks("fresh-set-str-value-kept";"\(mt t2.get("x"){$ok:v v;$err:e ""})";"y");
   let n=@(1:10);
   let n2=n.set(2;20);
-  cks("fresh-set-int-key";"\(n2.get(2)) \(n2.len)";"20 2");
+  cks("fresh-set-int-key";"\(mt n2.get(2){$ok:v v;$err:e 0}) \(n2.len)";"20 2");
   cks("fresh-set-int-keys-prop";"\(n2.keys.0)";"1");
   let m3=m2.set("c";3);
-  cks("chained-fresh-set";"\(m3.len) \(m3.get("c"))";"3 3");
+  cks("chained-fresh-set";"\(m3.len) \(mt m3.get("c"){$ok:v v;$err:e 0})";"3 3");
   let a=mut.@("k":1);
   a=a.set("k2";2);
   cks("assign-form-unchanged";"\(a.len)";"2");

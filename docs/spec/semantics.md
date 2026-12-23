@@ -550,6 +550,11 @@ A value of an error union type is read only after it is unwrapped -- by an
   (`let y=yaml.fromjson(s); y.len`, `g().len`, `p.x` of a `$pt!$e`,
   `let ks=json.keys(o); ks.get(0)`, `let d=c.slice(1;3); d.len`; story
   127.602) -- except a map lookup, below;
+- as the receiver of a method call, in place or through a `let`
+  (`let y=g(); y.upper()`, `g().split(",")`, `str.slice(s;0;3).upper()`,
+  `let u=str.slice(s;0;3); u.upper()`; story 127.611): the method's glue
+  reads the value, the zero filler on a failure -- except a map lookup,
+  below;
 - assigned to an untyped `mut` binding, unless the binding is consumed as a
   union somewhere in the function: as an `mt` scrutinee, as the operand of a
   postfix `!`, or as the value of `<` in a function (or closure) whose return
@@ -571,10 +576,9 @@ all (a statement) is not a use.
 Not judged; each of these reads the value as `T`, the zero filler on a
 failure:
 
-- a map lookup as the base of a field read or a subscript (`m.get(k).len`,
-  `mm.get(k).get(i)`, `let v=m.get(k); v.len`; story 127.610);
-- an error union as the receiver of a method call
-  (`str.slice(s;0;3).upper()`, or `let u=str.slice(s;0;3); u.upper()`);
+- a map lookup as the base of a field read or a subscript, or as the
+  receiver of a method call (`m.get(k).len`, `mm.get(k).get(i)`,
+  `let v=m.get(k); v.len`, `m.get(k).upper()`; story 127.610);
 - the other reads of a `mut` binding that is consumed as a union, as above:
   a read before the assignment is the binding's plain value, so a
   flow-insensitive rule would reject correct programs (story 127.323);
@@ -1102,8 +1106,9 @@ passing it to a stdlib call, testing it as a condition or with `!`, comparing
 it (`m.get(a)==m.get(b)`), casting it with `as`, and assigning it to an
 untyped `mut` binding that is not consumed as a union are E4031 as well
 (story 127.323, 5.1). Not judged yet: a lookup used as the base of a field
-read or a subscript (`mm.get(k).get(i)`), as listed in 5.1 (story 127.610;
-every other `T!E` base is E4031 since 127.602). Its repairs
+read or a subscript (`mm.get(k).get(i)`) or as a method receiver
+(`m.get(k).upper()`), as listed in 5.1 (story 127.610; every other `T!E`
+base is E4031 since 127.602, and every other `T!E` receiver since 127.611). Its repairs
 carry the value type `$v` when it is a `str`, `bool`, `f64`, a map, or an
 array of those: `m.getor(k;d)` (story 127.320) and the `$ok` binding of
 `mt m.get(k){…}` (story 127.322), so `mm.getor(k;d).get(i)` and

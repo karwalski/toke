@@ -1,0 +1,11 @@
+id: T044
+series: T
+description: "valid: an error union unwrapped before its method call (mt $ok binding, ! in a fallible function) is not judged as a receiver (127.611)"
+input: |
+  m=p;
+  t=$e{$x:$str};
+  f=g():$str!$e{<"abc"};
+  f=a():$str{<mt g(){$ok:v v.upper();$err:e ""}};
+  f=b():$str!$e{let y=g()!$e; <y.upper()};
+expected_exit_code: 0
+expected_error_codes: []
