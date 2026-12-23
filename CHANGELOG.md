@@ -401,6 +401,10 @@ programs only, never a recommendation, a `--fix` rule or a diagnostic `fix`.
 
 ### Build and CI gates
 
+- **The ASAN+UBSAN CI job is gating** (127.449). It was `continue-on-error` from
+  123.9 until its findings reached zero; Z222 fixed the last three, and ci.yml run
+  46160442350 passed every step of it, the sanitized conformance run included.
+
 - **C663 and C850 no longer fail because the host is busy** (127.558). At load
   averages of 60-250, 4 of C850's 17 checks failed because a compile ran past its 20 s
   alarm and left no binary. C663 failed with "largest delay 400" because 3 s of
@@ -963,6 +967,13 @@ Tests: D730–D734, C2101 (a differential of each fix over every sign combinatio
   C1884 case 8.
 
 ### Documentation and claim gates
+
+- **The v0.4 sample pairs are re-cut** (127.473). `docs/about/samples-v04/vowels.tk` read
+  each character with `t.slice(i;i+1)`, which is now `str!$sliceerr` (127.462), and failed
+  `--check`; it reads the byte with `t.charat(i)` instead. Under cl100k_base the four pairs
+  are now toke 338 vs Python 264 (1.28x, was 344 vs 264, 1.30x; N = 4, a cross-language
+  density ratio under one shared tokenizer, TEMSpec §2.3), o200k 1.30x, bytes 689 vs 753
+  (0.92x). Source: `docs/metrics-baseline.md`, 2026-12-23 row.
 
 - **The memory model describes the allocation model that ships** (127.524, owner answer
   1.13 (b)). `docs/spec/memory-model.md` promised a per-function arena freed at scope exit
