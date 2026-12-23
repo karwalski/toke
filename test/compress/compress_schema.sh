@@ -6,10 +6,11 @@
 #   2. JSON arrays of objects use the schema once, values positionally.
 #   3. CSV input emits the header schema once, rows as positional tuples.
 #   4. detect_input_type correctly classifies JSON, CSV, and prose.
-#   5. Schema compression achieves meaningful token reduction vs raw input.
+#   5. Schema compression achieves meaningful token reduction vs raw input
+#      (JSON); the CSV form does not expand past its magic (127.675).
 #   6. Unrecognised input falls back to prose compression.
 #
-# Story: 13.1.5
+# Story: 13.1.5; CSV bounds 127.675
 set -uo pipefail
 
 TKC="$(cd "$(dirname "$0")/../.." && pwd)/tkc"
@@ -165,9 +166,44 @@ else
     FAIL=$((FAIL+1))
 fi
 
-check_compression_ratio "CSV compression ratio" \
+# CSV already states its header once and its rows positionally, so the
+# documented TK:CSV form (header once, tab-separated tuples) is the input
+# with ',' -> '\t' one for one, plus the "TK:CSV:<n> " magic.  It cannot
+# reach a fixed ratio below 100 %; the 85 % bound this check carried until
+# 127.675 never held (the parser padded every header and row to 32 columns,
+# so in=182 gave out=332).  What the form does guarantee is no expansion
+# past the magic, and that is what is checked: out <= in + 12.
+check_csv_no_expansion() {
+    local desc="$1" input="$2"
+    local in_len=${#input} out out_len
+    out=$(printf '%s' "$input" | "$TKC" --compress 2>/dev/null)
+    out_len=${#out}
+    if [ "$out_len" -le $(( in_len + 12 )) ]; then
+        echo "PASS [$desc] no expansion past the magic (in=$in_len out=$out_len)"
+        PASS=$((PASS+1))
+    else
+        echo "FAIL [$desc] output too large (in=$in_len out=$out_len limit=$(( in_len + 12 )))"
+        FAIL=$((FAIL+1))
+    fi
+}
+check_csv_no_expansion "CSV compression ratio" "$CSV_INPUT"
+
+# The column count is the header's, not the 32-column cap (127.675).
+check_output_contains "CSV column count" \
     "$CSV_INPUT" \
-    85
+    "TK:CSV:4 name,email,department,salary"
+
+# A short row is not padded to the column count: one-byte rows under a
+# two-column header.  Padding made each 2-byte row cost the column count in
+# bytes, past main.c's ilen*4+128 output buffer (127.675).
+SHORT_ROWS="a,b$(printf '\n1%.0s' $(seq 1 2000))"
+check_csv_no_expansion "CSV short rows are not padded" "$SHORT_ROWS"
+short_tabs=$(printf '%s' "$SHORT_ROWS" | "$TKC" --compress 2>/dev/null | tr -cd '\t' | wc -c | tr -d ' ')
+if [ "$short_tabs" = 0 ]; then
+    echo "PASS [CSV short rows carry no padding tabs]"; PASS=$((PASS+1))
+else
+    echo "FAIL [CSV short rows carry $short_tabs padding tabs, expected 0]"; FAIL=$((FAIL+1))
+fi
 
 # ── Prose fallback ────────────────────────────────────────────────────
 
