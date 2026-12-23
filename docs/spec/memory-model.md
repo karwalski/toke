@@ -29,6 +29,8 @@ A toke program does not allocate in per-function or per-scope arenas. Every valu
 
 An error value is boxed in a per-thread buffer that is reused (127.109). A string literal is static (§1.4).
 
+A struct or sum box that a function returns may instead be built in its caller's stack frame, when the compiler proves that no toke value can reach the box once that frame returns (the return slot, story 127.236, `docs/runtime-abi.md` §5.1). The frame's exit releases it, which §1.3 permits. A program cannot observe the difference.
+
 ### 1.2 The `{arena}` Block
 
 `{arena ... }` is a statement whose body is a statement list. It is parsed and type-checked, and the checker reports E5001 for a value that escapes it under the rule of §2.4. **It does not release memory.** Its body runs as any other block does, and the values made in it live under the same rules as values made anywhere else (§1.3).
