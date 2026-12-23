@@ -836,6 +836,22 @@ Tests: `C1860`–`C1866`, `D605`–`D608` (`6055e9ca`, `c79119a7`, `e5678505`, `
 
 ### Fixed — standard library
 
+- **A server out of file descriptors refuses, reports and recovers instead
+  of spinning or stopping** (127.597). `accept()` failing `EMFILE`/`ENFILE`
+  leaves the connection queued on Linux, so the listener stayed ready: the
+  `http.serve*` accept loop and `router.serve` retried at 100% CPU and
+  answered nothing until a descriptor freed, and `tls.listen` returned and
+  stopped listening, silently. All three now hold a reserve descriptor
+  (`src/stdlib/tk_accept.h`): each connection they cannot take is accepted
+  into the reserve's slot and answered `503` with `Connection: close` (TLS:
+  closed), and the episode is reported once at each end,
+  `DIAGNOSTIC: kind=accept_fd_exhausted server=S errno=E limit=N` and
+  `DIAGNOSTIC: kind=accept_resumed server=S refused=K`. `tls.listen` now
+  retries transient accept failures and, on one it cannot recover from,
+  says so on stderr before returning. Docs: `docs/stdlib/http.md`,
+  `router.md`, `tls.md`. Test: C2423 (RLIMIT_NOFILE 64 in a child, table
+  filled exactly; no timer in the verdict).
+
 - **A `std.csv` or `std.ocr` failure belongs to the call that failed, in
   every task** (127.598; the 127.594 rule for `std.file`). `csv.c` kept one
   process-wide last-error record (`g_csv_err` / `g_csv_kind` /

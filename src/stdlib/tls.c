@@ -27,6 +27,7 @@
 #include "tls.h"
 #include "capabilities.h"   /* 124.4c2: net capability gate */
 #include "tk_bind.h"       /* 135.34 (3): bind without shadowing a live listener */
+#include "tk_accept.h"     /* 127.597: accept() without stopping on EMFILE */
 #include "tk_ssl_host.h"   /* 121.104: OpenSSL 3 and 4 */
 #include "tk_tls_groups.h" /* 122.15: tk_tls_set_groups() */
 #include "tk_ssl_nosigpipe.h" /* 127.351: tk_ssl_set_fd_nosigpipe() */
@@ -665,13 +666,29 @@ int tls_listen(int32_t port, TlsConfig cfg, TlsConnCallback cb)
         return 0;
     }
 
-    /* Accept loop */
+    /* Accept loop.  127.597: any accept() failure but EINTR used to end it,
+     * so a server whose connection threads had filled the descriptor table
+     * returned from tls_listen and stopped listening, with nothing said.
+     * Exhaustion (EMFILE/ENFILE) now refuses the waiting connection through
+     * a reserve descriptor and carries on (tk_accept.h); a transient
+     * ECONNABORTED/EAGAIN/EPROTO is retried.  Any other failure still
+     * ends the loop, now with a line saying why. */
+    TkAcceptGuard ag;
+    tk_accept_guard_init(&ag, "tls", NULL);
     for (;;) {
         struct sockaddr_in peer_addr;
         socklen_t peer_len = sizeof(peer_addr);
-        int connfd = accept(listenfd, (struct sockaddr *)&peer_addr, &peer_len);
+        int backoff = 0;
+        int connfd = tk_accept(&ag, listenfd, (struct sockaddr *)&peer_addr, &peer_len, &backoff);
         if (connfd < 0) {
-            if (errno == EINTR) continue;
+            int e = errno;
+            if (backoff) { (void)poll(NULL, 0, backoff); continue; }   /* "NO SPARE" */
+            if (e == EINTR || e == EAGAIN || e == ECONNABORTED
+#ifdef EPROTO
+                || e == EPROTO
+#endif
+               ) continue;
+            fprintf(stderr, "error: tls.listen: accept failed: %s\n", strerror(e));
             break;
         }
 
@@ -708,6 +725,7 @@ int tls_listen(int32_t port, TlsConfig cfg, TlsConnCallback cb)
         }
     }
 
+    tk_accept_guard_close(&ag);
     close(listenfd);
     SSL_CTX_free(ctx);
     return 0; /* only reached on accept error */

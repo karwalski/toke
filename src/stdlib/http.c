@@ -13,6 +13,7 @@
 #include "encoding.h"
 #include "capabilities.h"   /* 124.4c2: net capability gate (server + client) */
 #include "tk_bind.h"       /* 135.32/135.33: tk_bind_exclusive() */
+#include "tk_accept.h"     /* 127.597: accept() without spinning on EMFILE */
 #include "tk_gzip_type.h"  /* 121.89: tk_gzip_skip_type() */
 #include "tk_http_field.h" /* 121.92: tk_http_field_name_ok/_value_ok */
 #include "tk_strhdr.h"     /* 127.295: tk_strlen, tks_dup (runtime-abi §3.1) */
@@ -2162,6 +2163,13 @@ static void reopen_logs_if_requested(void)
  * start that fails releases the mask first, so the signal then has the
  * disposition it had before the call.
  *
+ * DESCRIPTOR EXHAUSTION (127.597).  accept() through tk_accept(): when it
+ * fails EMFILE/ENFILE the waiting connection is refused through a reserve
+ * descriptor (plain HTTP with a 503; `tls` set, a close) instead of left
+ * queued, which kept the listener readable and spun this loop at 100% CPU.
+ * One "DIAGNOSTIC: kind=accept_fd_exhausted" line starts an episode and one
+ * "kind=accept_resumed" ends it; see tk_accept.h.
+ *
  * Returns 0 on a requested shutdown, -1 when the pipe cannot be made (after
  * an "error:" line on stderr, as for a failed bind).  Either way the signal
  * mask is `restore` (when not NULL) on return.
@@ -2193,7 +2201,7 @@ static int serve_set_nonblock(int fd, int on)
 }
 
 static int serve_accept_loop(int srv_fd, ServeConnFn conn, void *ctx,
-                             const sigset_t *restore)
+                             const sigset_t *restore, int tls)
 {
     int wp[2];
     if (pipe(wp) != 0) {
@@ -2219,28 +2227,40 @@ static int serve_accept_loop(int srv_fd, ServeConnFn conn, void *ctx,
 
     (void)serve_set_nonblock(srv_fd, 1);
 
+    /* 127.597: descriptor exhaustion is refused per connection, not spun on
+     * (tk_accept.h).  A TLS worker (tls != 0) cannot afford a handshake to
+     * say so, so its refusal is the close alone. */
+    TkAcceptGuard ag;
+    tk_accept_guard_init(&ag, tls ? "tls" : "http",
+                         tls ? NULL : TK_ACCEPT_REFUSAL_503);
+    int backoff = 0;
+
     for (;;) {
         reopen_logs_if_requested();                             /* step 3 */
         if (g_shutdown_requested) break;
 
+        /* With no spare (tk_accept.h, "NO SPARE") wait on the pipe alone,
+         * so a shutdown still ends the wait at once. */
         struct pollfd pf[2];
         pf[0].fd = srv_fd; pf[0].events = POLLIN; pf[0].revents = 0;
         pf[1].fd = wp[0];  pf[1].events = POLLIN; pf[1].revents = 0;
-        int n = poll(pf, 2, -1);
+        int n = backoff ? poll(&pf[1], 1, backoff) : poll(pf, 2, -1);
         if (n < 0) continue;            /* EINTR: the flags are tested above */
         if (pf[1].revents) {
             char drain[64];
             while (read(wp[0], drain, sizeof drain) > 0) { }
         }
-        if (!(pf[0].revents & POLLIN)) continue;
+        if (!backoff && !(pf[0].revents & POLLIN)) continue;
 
-        int fd = accept(srv_fd, NULL, NULL);
-        if (fd < 0) continue;   /* EAGAIN: another worker took it; or EINTR */
+        int fd = tk_accept(&ag, srv_fd, NULL, NULL, &backoff);
+        if (fd < 0) continue;   /* EAGAIN: another worker took it, or it was
+                                 * refused (127.597); or EINTR */
         if (g_shutdown_requested) { close(fd); break; }
         (void)serve_set_nonblock(fd, 0);
         conn(fd, ctx);
     }
 
+    tk_accept_guard_close(&ag);
     g_wake_wr = -1;
     close(wp[0]);
     close(wp[1]);
@@ -2280,7 +2300,7 @@ int http_serve(uint16_t port) {
         close(srv);return -1;
     }
 
-    int rc = serve_accept_loop(srv, serve_plain_conn, NULL, &held);   /* 127.591 */
+    int rc = serve_accept_loop(srv, serve_plain_conn, NULL, &held, 0);   /* 127.591 */
     close(srv); return rc;
 }
 
@@ -2540,7 +2560,7 @@ static int worker_loop(int srv_fd, TkHttpRouter *r, const sigset_t *restore)
         route_count = r->count;
         memcpy(route_table, r->routes, (size_t)r->count * sizeof(Route));
     }
-    return serve_accept_loop(srv_fd, serve_plain_conn, NULL, restore);   /* 127.591 */
+    return serve_accept_loop(srv_fd, serve_plain_conn, NULL, restore, 0);   /* 127.591 */
 }
 
 TkHttpErr http_serve_workers(TkHttpRouter *r, const char *host,
@@ -6951,7 +6971,7 @@ static int tls_worker_loop(int srv_fd, TkHttpRouter *r, SSL_CTX *ssl_ctx,
         route_count = r->count;
         memcpy(route_table, r->routes, (size_t)r->count * sizeof(Route));
     }
-    return serve_accept_loop(srv_fd, serve_tls_conn, ssl_ctx, restore);   /* 127.591 */
+    return serve_accept_loop(srv_fd, serve_tls_conn, ssl_ctx, restore, 1);   /* 127.591 */
 }
 
 TkHttpErr http_serve_tls(TkHttpRouter *r, const char *host,
