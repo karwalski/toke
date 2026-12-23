@@ -1,0 +1,16 @@
+id: G114
+series: G
+description: "spawn&x with a binding named spawn is the bitwise and inside an sc block too: the parser no longer reads spawn followed by & as the withdrawn form (127.603; E9003 in clang before)"
+input: |
+  m=test;
+  i=task:std.task;
+  f=main():i64{
+    let spawn=6;
+    let x=3;
+    let n=mut.0;
+    sc{ let y=spawn&x; n=y; };
+    <n
+  };
+expected_exit_code: 0
+expected_error_codes: []
+expected_absent_codes: ["E2002", "E2003", "E3011", "E4081"]
