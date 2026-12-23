@@ -186,9 +186,15 @@ f=i64(y:$yamlval;key:$str):i64!$yamlerr
 f=f64(y:$yamlval;key:$str):f64!$yamlerr
 f=bool(y:$yamlval;key:$str):bool!$yamlerr
 f=arr(y:$yamlval;key:$str):@$yamlval!$yamlerr
-f=fromjson(s:$str):$str
+f=fromjson(s:$str):$str!$yamlerr
 f=tojson(s:$str):$str
 ```
+
+`$yamlerr` is `$parse`, `$type`, `$missing` or `$toolarge` (each `$str`).
+`fromjson` indents every element two columns per level of nesting; it returns
+`$toolarge`, never a truncated document, when the YAML would exceed 1 MiB + 64
+bytes per input byte or 256 MiB, whichever is smaller, or a value is nested
+more than 256 levels deep (127.577; `docs/stdlib/yaml.md`).
 
 ### std.i18n
 

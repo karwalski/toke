@@ -136,10 +136,27 @@ int64_t tk_yaml_arr_w(int64_t v, int64_t key) {
     return h;
 }
 
+/* 127.577: yaml.fromjson(s:$str):$str!$yamlerr.  A failure stores a
+ * {tag, msg} box of $yamlerr's sum layout -- the tag is YamlErrKind itself
+ * ($parse 0, $type 1, $missing 2, $toolarge 3; yaml.h) -- so the $err arm
+ * binds the variant, as toon_raise does for $toonerr (127.241).  The YAML is
+ * refused, never truncated, past 1 MiB + 64 bytes per input byte (at most
+ * 256 MiB) or past 256 levels of nesting: $toolarge, whose messages are
+ * literals in yaml.c. */
+static int64_t yaml_raise(YamlErrKind kind, const char *msg) {
+    int64_t *box = (int64_t *)tk_err_box(2 * (int64_t)sizeof(int64_t));
+    box[0] = (int64_t)kind;
+    box[1] = (int64_t)(intptr_t)(msg && *msg ? msg : "yaml: parse error");
+    tk_current_error = (int64_t)(intptr_t)box;
+    return 0;
+}
+
 int64_t tk_yaml_fromjson_w(int64_t json) {
-    if (!json) return 0;
-    const char *s = yaml_from_json((const char *)(intptr_t)json);
-    return (int64_t)(intptr_t)s;
+    if (!json) return yaml_raise(YAML_ERR_PARSE, "yaml.fromjson: null input");
+    StrYamlResult r = yaml_from_json_r((const char *)(intptr_t)json);
+    if (r.is_err) return yaml_raise(r.err.kind, r.err.msg);
+    tk_current_error = 0;   /* 127.123: an ok return MUST clear the slot. */
+    return (int64_t)(intptr_t)r.ok;
 }
 
 int64_t tk_yaml_tojson_w(int64_t v) {

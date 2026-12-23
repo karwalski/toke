@@ -30,6 +30,7 @@ A sum type representing YAML operation failures.
 | $parse | $str | The input string is not valid YAML |
 | $type | $str | The value exists but is not the expected type |
 | $missing | $str | The requested key does not exist in the mapping |
+| $toolarge | $str | `yaml.fromjson`: the YAML would exceed the output bound, or the JSON nests more than 256 levels deep (see below) |
 
 ## Functions
 
@@ -140,19 +141,46 @@ f=demo(y:$yamlval):i64{
 };
 ```
 
-### yaml.fromjson(json: $str): $str
+### yaml.fromjson(json: $str): $str!$yamlerr
 
-Converts a JSON string to YAML format.
+Converts a JSON string to YAML format: objects become block mappings and
+arrays block sequences, each level indented two columns further.
 
 ```toke
 m=app;
 i=yaml:std.yaml;
 f=demo():i64{
   let j="{\"name\":\"Alice\",\"age\":30}";
-  let y=yaml.fromjson(j);
+  let y=mt yaml.fromjson(j) {$ok:s s;$err:e ""};
   < 0
 };
 ```
+
+**Output bound.** Every element is indented two columns per level of
+nesting, so the YAML can be far longer than the JSON: a 60 KB array nested
+256 deep around 30,000 one-byte elements would be 15.5 MB of YAML, and the
+growth is linear in the input, so a 4 MiB request body would be about 1 GB.
+`yaml.fromjson` therefore returns `$yamlerr.$toolarge` when the YAML would be
+longer than **1 MiB + 64 bytes per byte of input**, and never longer than
+**256 MiB** whatever the input. The length is measured before any output is
+allocated, so an input past the bound costs no more memory than its own size.
+
+**Depth limit.** A value inside more than **256** nested arrays or objects is
+refused with `$yamlerr.$toolarge` as well (its message says the JSON nests
+too deep). Either way the call returns the error instead of a document: never
+a truncated or partial one, since a cut YAML document would be a silent wrong
+answer. Before 127.577 a document past the depth limit came back with its
+deeper levels missing.
+
+The bound is far from ordinary data. Every JSON document in the toke
+repositories, pretty-printed or minified, converts at about 2.1 bytes of YAML
+per byte of JSON or less and nests at most 9 levels deep; minified arrays of
+one-byte values convert at any size up to 63 levels deep; and any
+document whose YAML is under 1 MiB and nests at most 256 levels always
+converts.
+
+A malformed element still ends the conversion with the document written
+before it, as before.
 
 ### yaml.tojson(y: $str): $str
 

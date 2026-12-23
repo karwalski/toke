@@ -27,7 +27,10 @@
 #   1. yaml.fromjson / yaml.tojson / yaml.dec+str of the fuzz artifact, of a
 #      sequence nested 400 deep (past the depth cap), of `{"b":[1,2@]}` and
 #      `[1@]`, and of a 60 KiB sequence of 30,000 elements ending in '@':
-#      each returns, exit 0, with the exact expected output lengths.
+#      each returns, exit 0, with the exact expected output lengths.  Since
+#      127.577 yaml.fromjson is $str!$yamlerr and the 400-deep sequence is
+#      refused (fj=-1, $toolarge) instead of returning its first 256 levels;
+#      C2360 tests the depth limit and the output bound themselves.
 #   2. controls that must convert exactly as before (text taken from base
 #      eca5062f): `{"a":1,"b":[1,2]}`, `[1,[2,3],{"k":"v"}]`, `{}`, `[]`, and
 #      the elided elements `[1,,2]`, `{"a":,"b":1}`, `[[1,,2],3]`, and
@@ -50,7 +53,7 @@
 # and pass every control (with TK_CONFORM_RUN_SECS=5 the hang guard fires
 # after 5 s, instead of 120 s of an ever-growing heap per case).
 #
-# Story: 127.542, 127.559, 127.561
+# Story: 127.542, 127.559, 127.561, 127.577
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
@@ -84,10 +87,10 @@ i=yaml:std.yaml;
 f=main():i64{
   let path=mt args.get(1) {$ok:v v;$err:e ""};
   let s=mt file.read(path) {$ok:v v;$err:e ""};
-  let fj=yaml.fromjson(s);
+  let fj=mt yaml.fromjson(s) {$ok:y y.len;$err:e 0-1};
   let tj=yaml.tojson(s);
   let k=mt yaml.dec(s) {$ok:y mt yaml.str(y;"k") {$ok:v v.len;$err:x 0-1};$err:x 0-2};
-  io.println("in=\(s.len) fj=\(fj.len) tj=\(tj.len) k=\(k)");
+  io.println("in=\(s.len) fj=\(fj) tj=\(tj.len) k=\(k)");
   <0
 };
 TOKE
@@ -116,7 +119,7 @@ run() {
 
 # ── 1. inputs that never returned ───────────────────────────────────────────
 run "fuzz artifact crash-yaml-oom-bcd1502b (35 bytes)" "${ART}" "in=35 fj=25 tj=45 k=-1"
-run "sequence nested 400 deep (past the depth cap)" "${DEEP}" "in=801 fj=66562 tj=2 k=-1"
+run "sequence nested 400 deep (past the depth cap)" "${DEEP}" "in=801 fj=-1 tj=2 k=-1"
 printf '{"b":[1,2@]}' > obj.json
 run "{\"b\":[1,2@]}" obj.json "in=12 fj=20 tj=18 k=-1"
 printf '[1@]' > seq.json
@@ -129,27 +132,28 @@ cat > c.tk <<'TOKE'
 m=c;
 i=io:std.io;
 i=yaml:std.yaml;
+f=y(s:$str):$str{<mt yaml.fromjson(s) {$ok:v v;$err:e "ERR"}};
 f=main():i64{
-  io.println(yaml.fromjson("{\"a\":1,\"b\":[1,2]}"));
+  io.println(y("{\"a\":1,\"b\":[1,2]}"));
   io.println("--");
-  io.println(yaml.fromjson("[1,[2,3],{\"k\":\"v\"}]"));
+  io.println(y("[1,[2,3],{\"k\":\"v\"}]"));
   io.println("--");
-  io.println(yaml.fromjson("{}"));
-  io.println(yaml.fromjson("[]"));
+  io.println(y("{}"));
+  io.println(y("[]"));
   io.println("--");
-  io.println(yaml.fromjson("[1,,2]"));
+  io.println(y("[1,,2]"));
   io.println("--");
-  io.println(yaml.fromjson("{\"a\":,\"b\":1}"));
+  io.println(y("{\"a\":,\"b\":1}"));
   io.println("--");
-  io.println(yaml.fromjson("[[1,,2],3]"));
+  io.println(y("[[1,,2],3]"));
   io.println("--");
-  io.println(yaml.fromjson("[{\"a\":},1]"));
+  io.println(y("[{\"a\":},1]"));
   io.println("--");
-  io.println(yaml.fromjson("{\"x\":{\"a\":},\"y\":1}"));
+  io.println(y("{\"x\":{\"a\":},\"y\":1}"));
   io.println("--");
-  io.println(yaml.fromjson("[{\"a\": }, {\"b\":3}]"));
+  io.println(y("[{\"a\": }, {\"b\":3}]"));
   io.println("--");
-  io.println(yaml.fromjson("[[{\"a\":],2]"));
+  io.println(y("[[{\"a\":],2]"));
   <0
 };
 TOKE

@@ -443,56 +443,134 @@ static const char *json_skip_value(const char *p) {
     return p;
 }
 
+/*
+ * 127.577: the output bound of yaml_from_json.  A block element is indented
+ * two columns per level, so an element d arrays deep costs 2d + 1 bytes of
+ * YAML besides its own text, however short its JSON: a 60,511-byte array nested 256 deep around 30,000
+ * one-byte elements made 15,485,534 bytes of YAML (255.9x, 35 MB RSS), and a
+ * 4 MiB request body would make about 1 GB.  The YAML may be at most
+ * YAML_JSON_FLOOR + YAML_JSON_RATIO x the input length, and never more than
+ * YAML_JSON_CEIL; past that the call returns YAML_ERR_TOOLARGE and no
+ * document, never a truncated one (a cut document is a silent wrong answer).
+ *
+ * Why these numbers (the same as toon.tojson's, 127.546): every JSON document
+ * in the workspace outside the adversarial fuzz inputs (the toke tree, ooke,
+ * the website, toke-test-programs and toke-mcp: 12,916 documents counting
+ * each file as found and minified, the JSON blocks of the docs and each YAML
+ * config re-encoded as JSON) converts at 2.13x or less, and nests at most 9
+ * levels deep.  64 lets minified arrays of one-byte scalars through at any
+ * size up to 63 levels deep (2d + 2 bytes of YAML for each 2 of JSON); the
+ * 1 MiB floor means no input whose YAML is under 1 MiB is ever refused, and
+ * the 256 MiB ceiling caps what any one call can make the process allocate.
+ *
+ * The length is measured first, by a pass that writes nothing, so an input
+ * past the bound is refused before any output is allocated; the second pass
+ * writes exactly that many bytes into a buffer reserved once.
+ *
+ * The depth cap (YAML_MAX_INDENT, 121.6) is the same kind of limit: a value
+ * inside more than 256 nested arrays or objects is refused with
+ * YAML_ERR_TOOLARGE too.  Until 127.577 the converter stopped there and
+ * returned the document written so far (a 400-deep array: 66,562 bytes of
+ * YAML with its innermost 144 levels missing), which is also a silent wrong
+ * answer.
+ */
+#define YAML_JSON_RATIO 64u
+#define YAML_JSON_FLOOR ((size_t)1 << 20)   /* 1 MiB */
+#define YAML_JSON_CEIL  ((size_t)1 << 28)   /* 256 MiB */
+
+static const char YAML_JSON_TOOLARGE[] =
+    "yaml.fromjson: the YAML would exceed the output bound "
+    "(1 MiB + 64 bytes per input byte, at most 256 MiB)";
+static const char YAML_JSON_TOODEEP[] =
+    "yaml.fromjson: the JSON nests more than 256 levels deep";
+
+/* The most bytes yaml_from_json may return for an input of `inlen` bytes. */
+static size_t yaml_json_bound(size_t inlen) {
+    if (inlen > (YAML_JSON_CEIL - YAML_JSON_FLOOR) / YAML_JSON_RATIO)
+        return YAML_JSON_CEIL;
+    return YAML_JSON_FLOOR + inlen * YAML_JSON_RATIO;
+}
+
+/* Why the converter stopped (YSink.code). */
+enum { YJ_OK = 0, YJ_NOPROGRESS = 1, YJ_TOODEEP = 2, YJ_TOOLARGE = 3 };
+
+/* Where json_to_yaml_r writes: b NULL only counts. */
+typedef struct {
+    TkStrBuf *b;
+    size_t    n;       /* bytes produced so far */
+    size_t    limit;   /* yaml_json_bound of the input, + 1 (see below) */
+    int       code;    /* YJ_*: nonzero stops every frame */
+    int       lead;    /* the first byte produced is the newline that
+                          yaml_from_json_r trims */
+} YSink;
+
+static void ys_put(YSink *o, const char *s, size_t n) {
+    if (o->code) return;
+    if (n > o->limit - o->n) { o->code = YJ_TOOLARGE; return; }
+    if (o->n == 0 && n > 0) o->lead = s[0] == '\n';
+    o->n += n;
+    if (o->b) strbuf_appendn(o->b, s, n);
+}
+
+/* A newline and `indent` spaces. */
+static void ys_line(YSink *o, int indent) {
+    static const char sp[] = "                                "; /* 32 */
+    ys_put(o, "\n", 1);
+    while (indent > 0) {
+        int k = indent < 32 ? indent : 32;
+        ys_put(o, sp, (size_t)k);
+        indent -= k;
+    }
+}
+
 /* Recursive JSON-to-YAML with indentation.
  *
  * 127.542: every loop iteration below must consume input.  An element that
  * is none of { [ " and no literal json_skip_value knows (the fuzz input
- * `{"b":[1,2@]}`: '@'), and any element past the YAML_MAX_INDENT depth cap,
- * comes back with *pp unmoved; the sequence loop then saw the same byte, not
- * ']', and appended "\n- " forever (libFuzzer OOM at 2 GiB).  The sequence
- * loop now stops when an element made no progress and *stop unwinds every
- * enclosing frame, so no parent goes on to parse the bytes a child left
- * behind.  The object loop needs no such guard: each of its iterations
- * consumes a key's '"' or breaks.  The work is linear in the input and the
- * output is bounded by it (at most YAML_MAX_INDENT + a few bytes per input
- * byte).  An empty element on a comma
- * (`[1,,2]`, `{"a":,"b":1}`) consumes the comma and converts as before. */
-static void json_to_yaml_r(const char **pp, TkStrBuf *ob, int indent,
-                           int *stop) {
-    if (indent > YAML_MAX_INDENT) return;   /* 121.6: bound recursion depth */
+ * `{"b":[1,2@]}`: '@') comes back with *pp unmoved; the sequence loop then
+ * saw the same byte, not ']', and appended "\n- " forever (libFuzzer OOM at
+ * 2 GiB).  The sequence loop now stops when an element made no progress
+ * (YJ_NOPROGRESS), and a nonzero o->code unwinds every enclosing frame, so no
+ * parent goes on to parse the bytes a child left behind.  The object loop
+ * needs no such guard: each of its iterations consumes a key's '"' or
+ * breaks.  The work is linear in the input.  An empty element on a comma
+ * (`[1,,2]`, `{"a":,"b":1}`) consumes the comma and converts as before.
+ * 127.577: a value past the depth cap sets YJ_TOODEEP, and an output past
+ * o->limit YJ_TOOLARGE; both make yaml_from_json_r return an error. */
+static void json_to_yaml_r(const char **pp, YSink *o, int indent) {
+    if (o->code) return;
+    if (indent > YAML_MAX_INDENT) { o->code = YJ_TOODEEP; return; }   /* 121.6 */
     const char *p = json_skip_ws(*pp);
 
     if (*p == '{') {
         p++;
         p = json_skip_ws(p);
-        if (*p == '}') { *pp = p + 1; strbuf_appendf(ob, "{}"); return; }
-        int first = 1;
+        if (*p == '}') { *pp = p + 1; ys_put(o, "{}", 2); return; }
         while (*p && *p != '}') {
-            if (!first) { /* already on new line */ }
-            first = 0;
             /* Key */
             p = json_skip_ws(p);
             if (*p != '"') break;
             p++;
             const char *ks = p;
             while (*p && *p != '"') p++;
-            strbuf_appendf(ob, "\n%*s%.*s: ",
-                            indent, "", (int)(p - ks), ks);
+            ys_line(o, indent);
+            ys_put(o, ks, (size_t)(p - ks));
+            ys_put(o, ": ", 2);
             if (*p == '"') p++;
             p = json_skip_ws(p);
             if (*p == ':') p++;
             p = json_skip_ws(p);
             /* Value */
-            json_to_yaml_r(&p, ob, indent + 2, stop);
+            json_to_yaml_r(&p, o, indent + 2);
             /* Only a stop from below ends this loop: it cannot spin, because
              * every iteration consumes a key's '"' or breaks at the key check
              * above, so a value that consumes nothing (`{"a":}`) still
              * converts as before. */
-            if (*stop) break;
+            if (o->code) break;
             p = json_skip_ws(p);
             if (*p == ',') p++;
         }
-        if (!*stop && *p == '}') p++;
+        if (!o->code && *p == '}') p++;
         *pp = p;
         return;
     }
@@ -500,18 +578,20 @@ static void json_to_yaml_r(const char **pp, TkStrBuf *ob, int indent,
     if (*p == '[') {
         p++;
         p = json_skip_ws(p);
-        if (*p == ']') { *pp = p + 1; strbuf_appendf(ob, "[]"); return; }
+        if (*p == ']') { *pp = p + 1; ys_put(o, "[]", 2); return; }
         while (*p && *p != ']') {
             p = json_skip_ws(p);
-            strbuf_appendf(ob, "\n%*s- ", indent, "");
+            ys_line(o, indent);
+            ys_put(o, "- ", 2);
             const char *before = p;
-            json_to_yaml_r(&p, ob, indent + 2, stop);
+            json_to_yaml_r(&p, o, indent + 2);
+            if (o->code) break;
             /* 127.542: no progress (except on a comma) -- stop everything */
-            if (*stop || (p == before && *p != ',')) { *stop = 1; break; }
+            if (p == before && *p != ',') { o->code = YJ_NOPROGRESS; break; }
             p = json_skip_ws(p);
             if (*p == ',') p++;
         }
-        if (!*stop && *p == ']') p++;
+        if (!o->code && *p == ']') p++;
         *pp = p;
         return;
     }
@@ -520,7 +600,7 @@ static void json_to_yaml_r(const char **pp, TkStrBuf *ob, int indent,
         p++;
         const char *vs = p;
         while (*p && !(*p == '"' && *(p - 1) != '\\')) p++;
-        strbuf_appendf(ob, "%.*s", (int)(p - vs), vs);
+        ys_put(o, vs, (size_t)(p - vs));
         if (*p == '"') p++;
         *pp = p;
         return;
@@ -529,22 +609,58 @@ static void json_to_yaml_r(const char **pp, TkStrBuf *ob, int indent,
     /* Number, boolean, null — copy literally */
     const char *start = p;
     p = json_skip_value(p);
-    strbuf_appendf(ob, "%.*s", (int)(p - start), start);
+    ys_put(o, start, (size_t)(p - start));
     *pp = p;
 }
 
+static StrYamlResult yaml_json_err(const char *msg) {
+    StrYamlResult r; r.ok = NULL; r.is_err = 1;
+    r.err = make_err(YAML_ERR_TOOLARGE, msg);
+    return r;
+}
+
 /*
- * yaml_from_json — convert JSON to YAML.
+ * yaml_from_json_r — convert JSON to YAML.
+ *
+ * .ok is a sealed string, or "" for a NULL input or an allocation failure
+ * (unchanged behaviour).  A malformed element still ends the conversion with
+ * the document written before it (127.542).  .is_err with YAML_ERR_TOOLARGE
+ * when the YAML would exceed yaml_json_bound(), or a value is nested more than
+ * 256 levels deep (127.577); no document is returned then.
  */
-const char *yaml_from_json(const char *json) {
-    if (!json) return "";
-    TkStrBuf ob = TK_STRBUF_INIT;
+StrYamlResult yaml_from_json_r(const char *json) {
+    StrYamlResult res; res.ok = ""; res.is_err = 0;
+    res.err = make_err(YAML_ERR_PARSE, NULL);
+    if (!json) return res;
+
+    /* Pass 1: measure, writing nothing.  The bound is on the document
+     * returned, which loses the leading newline a top-level mapping or
+     * sequence starts with: count to one past it, then judge what is left. */
+    const size_t bound = yaml_json_bound(tk_strlen(json));
+    YSink m = { NULL, 0, bound + 1, YJ_OK, 0 };
     const char *p = json;
-    int stop = 0;
-    json_to_yaml_r(&p, &ob, 0, &stop);
+    json_to_yaml_r(&p, &m, 0);
+    if (m.code == YJ_TOODEEP)  return yaml_json_err(YAML_JSON_TOODEEP);
+    if (m.code == YJ_TOOLARGE || m.n - (size_t)m.lead > bound)
+        return yaml_json_err(YAML_JSON_TOOLARGE);
+
+    /* Pass 2: the same walk, into a buffer of exactly that size. */
+    TkStrBuf ob = TK_STRBUF_INIT;
+    if (strbuf_reserve(&ob, m.n) < 0) { strbuf_free(&ob); return res; }
+    YSink w = { &ob, 0, m.limit, YJ_OK, 0 };
+    p = json;
+    json_to_yaml_r(&p, &w, 0);
     /* Trim the leading newline a top-level mapping starts with. */
     size_t skip = (!ob.oom && ob.len && ob.buf[0] == '\n') ? 1 : 0;
-    return seal_buf(&ob, skip, "");
+    res.ok = seal_buf(&ob, skip, "");
+    return res;
+}
+
+/* yaml_from_json — yaml_from_json_r's document, or NULL when it is refused
+ * for exceeding the output bound or the depth cap (127.577). */
+const char *yaml_from_json(const char *json) {
+    StrYamlResult r = yaml_from_json_r(json);
+    return r.is_err ? NULL : r.ok;
 }
 
 /*
