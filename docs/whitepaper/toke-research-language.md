@@ -227,8 +227,8 @@ informational):
 | comparison | cl100k_base | N | source |
 |---|---:|---:|---|
 | 60 Gate-1 tasks, hand-written v0.4 toke vs equivalent Python | 4,787 vs 3,565 → **1.34× [1.22, 1.48]** | 60 | 133.4, `toke-eval/docs/gate1-60-v04.md` |
-| four execution-verified sample pairs, toke `--min` vs Python | 344 vs 264 → **1.30×** (o200k 1.32×) | 4 | 132.0(b), `docs/about/samples-v04.md` |
-| the same four pairs, raw UTF-8 bytes | 693 vs 753 → **0.92×** | 4 | 132.0(b) |
+| four execution-verified sample pairs, toke `--min` vs Python | 338 vs 264 → **1.28×** (o200k 1.30×) | 4 | 132.0(b), re-cut 127.473, `docs/about/samples-v04.md` |
+| the same four pairs, raw UTF-8 bytes | 689 vs 753 → **0.92×** | 4 | 132.0(b), 127.473 |
 
 **Under the general-purpose tokenizers models actually use — cl100k_base, o200k_base,
 Qwen2.5-Coder — toke currently costs about 30% more tokens than Python on these N = 4 sample

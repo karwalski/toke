@@ -631,9 +631,9 @@ Table of Contents
    toke v0.4 (tkc --min) vs Python, 60 Gate-1 tasks  4,787 : 3,565   60
       ratio                                          1.34x
       [bootstrap 95% CI 1.22, 1.48]
-   toke v0.4 (tkc --min) vs Python, sample pairs        344 : 264     4
-      ratio                                          1.30x
-   the same pairs, raw UTF-8 bytes                      693 : 753     4
+   toke v0.4 (tkc --min) vs Python, sample pairs        338 : 264     4
+      ratio                                          1.28x
+   the same pairs, raw UTF-8 bytes                      689 : 753     4
       ratio                                          0.92x
    ----------------------------------------------------------------- 
 ```

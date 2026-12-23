@@ -23,7 +23,11 @@ python3 scripts/about/samples_v04.py     # writes samples-v04.json and the block
 - **Sources:** `docs/about/samples-v04/<name>.{tk,py}` — four task pairs.
 - **Verification:** every pair is **execution-verified** — the toke binary and the Python
   program are run and their stdout must be byte-identical before any number is emitted.
-  All four toke programs are `tkc --check` clean and `tkc --lint` clean under **toke 2.8.0**.
+  All four toke programs are `tkc --check` clean and `tkc --lint` clean under **toke 2.8.0**
+  (first cut, 2026-09-19) and under the 3.3.0 development tree (re-cut 2026-12-23, story
+  127.473: `vowels.tk` read each character with the receiver `t.slice(i;i+1)`, which 3.3.0
+  types as the union `str!$sliceerr` (127.462), and now reads the byte with `t.charat(i)`;
+  the other three are unchanged and count the same).
 - **toke basis:** the `tkc --min` canonical form (116/B2: measuring readable source
   understated toke by 28.2%; `--min` is the form a model emits).
 - **Python basis:** the source as written — PEP 8, type hints, no comments or docstrings.
@@ -49,11 +53,11 @@ unmasked text; TEMSpec string-body-masked counts for the toke side are in the JS
 | fizzbuzz | Python 3 | 247 | 189 | 193 | 74 | 72 | 72 |
 | sumeven | toke v0.4 (`--min`) | 168 | 37 | 43 | 95 | 93 | 96 |
 | sumeven | Python 3 | 168 | 132 | 118 | 75 | 74 | 74 |
-| vowels | toke v0.4 (`--min`) | 221 | 63 | 75 | 108 | 106 | 106 |
+| vowels | toke v0.4 (`--min`) | 217 | 54 | 64 | 111 | 100 | 100 |
 | vowels | Python 3 | 198 | 147 | 135 | 68 | 68 | 68 |
-| **total (4)** | **toke v0.4 (`--min`)** | **693** | **178** | **203** | **355** | **344** | **349** |
+| **total (4)** | **toke v0.4 (`--min`)** | **689** | **169** | **192** | **358** | **338** | **343** |
 | **total (4)** | **Python 3** | **753** | **567** | **538** | **268** | **264** | **264** |
-| **toke / Python** | **density ratio** | 0.92× | 0.31× | 0.38× | 1.32× | 1.30× | 1.32× |
+| **toke / Python** | **density ratio** | 0.92× | 0.30× | 0.36× | 1.34× | 1.28× | 1.30× |
 <!-- samples-v04:end -->
 
 ## How to read this table — and how not to
@@ -63,21 +67,21 @@ unmasked text; TEMSpec string-body-masked counts for the toke side are in the JS
    quoted as one. A same-tokenizer reduction compares two texts under one tokenizer; this
    compares two languages.
 2. **Under a general-purpose tokenizer, toke costs more than Python on these samples.**
-   cl100k: 344 vs 264 → **toke / Python = 1.30×**. o200k 1.32×, Qwen2.5-Coder 1.32×. This
+   cl100k: 338 vs 264 → **toke / Python = 1.28×**. o200k 1.30×, Qwen2.5-Coder 1.34×. This
    matches the independent KERN finding (≈1.76× on the Gate-1 60 before the v0.4 rewrite)
    and story 133.4's post-rewrite **1.34×** on those 60 programs. The site's "42% reduction
    vs Python" is the opposite of what a same-tokenizer measurement shows, and story **132.6**
    tracks removing it everywhere.
 3. **The `proxy8k` and `tokenizer_v03` columns cannot be used for the Python side at all.**
    Both were trained on toke text; applied to Python they are out-of-domain and inflate the
-   Python count mechanically (proxy8k: 567 for Python vs 178 for toke). Those two columns
-   are meaningful only *within* the toke side — e.g. toke under proxy8k (178) vs toke under
-   cl100k (344). Quoting proxy8k-on-toke against cl100k-on-Python is exactly the error the
+   Python count mechanically (proxy8k: 567 for Python vs 169 for toke). Those two columns
+   are meaningful only *within* the toke side — e.g. toke under proxy8k (169) vs toke under
+   cl100k (338). Quoting proxy8k-on-toke against cl100k-on-Python is exactly the error the
    current site copy makes.
 4. **`tokenizer_v03` is lossy** — its null `unk_token` silently drops backslashes
    (`docs/metrics-baseline.md`, 131.20). It is listed for continuity with the v0.3 site
    figures, not as a basis for any claim.
-5. **Bytes are the one lane with no tokenizer assumption:** toke 693 vs Python 753
+5. **Bytes are the one lane with no tokenizer assumption:** toke 689 vs Python 753
    (**0.92×**) across these four samples. It is also the narrowest margin, which is the
    honest shape of the result at this sample size.
 6. **N = 4.** These are illustrative samples, not a benchmark. The benchmarked set is the
