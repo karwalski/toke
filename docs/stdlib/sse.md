@@ -33,7 +33,7 @@ The `std.sse` module provides Server-Sent Events (SSE) support. Emit structured 
 |-------|------|---------|
 | msg | $str | Error description |
 
-`sse.emit` and `sse.emitdata` return `void!E`: the `$ok`/`$err` arm is chosen on the call's status, and the `$err` arm binds the record, so `e.msg` says why (127.588; until then it died `RT005: nil dereference`). A closed context is `sse.emit: context is closed`; a failed write names the connection.
+`sse.emit` and `sse.emitdata` return `void!E`: the `$ok`/`$err` arm is chosen on the call's status, and the `$err` arm binds the record, so `e.msg` says why (127.588; until then it died `RT005: nil dereference`). A closed context is `sse.emit: context is closed`; a failed write names the connection. Inside a function declared `!$sseerr`, the postfix `!` propagates a failure with the same record and lets a success through (127.637; until then a failure was dropped and a success was propagated as an error).
 
 ## Functions
 

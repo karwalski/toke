@@ -64,7 +64,7 @@ not a terminator — `opcode` is 1 for a text frame and 2 for a binary one, and
 |-------|------|---------|
 | msg | $str | Error description |
 
-`ws.send` and `ws.sendbytes` return `void!E`: the `$ok`/`$err` arm is chosen on the call's status, and the `$err` arm binds the record, so `e.msg` says why (127.588; until then it died `RT005: nil dereference`). A value `ws.connect` did not make is `ws.send: not an open connection`; a failed send carries the frame layer's reason.
+`ws.send` and `ws.sendbytes` return `void!E`: the `$ok`/`$err` arm is chosen on the call's status, and the `$err` arm binds the record, so `e.msg` says why (127.588; until then it died `RT005: nil dereference`). A value `ws.connect` did not make is `ws.send: not an open connection`; a failed send carries the frame layer's reason. Inside a function declared `!$wserr`, the postfix `!` propagates a failure with the same record and lets a success through (127.637; until then a failure was dropped and a success was propagated as an error).
 
 ## Functions
 

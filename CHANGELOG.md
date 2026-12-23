@@ -857,6 +857,20 @@ Tests: `C1860`–`C1866`, `D605`–`D608` (`6055e9ca`, `c79119a7`, `e5678505`, `
   whole expression), so the staged std.task path is unchanged. `spawn &w|1`
   inside `sc` is E3011 for `spawn` (E4031 before). Tests: G114, C2466.
 
+### Fixed — code generation
+
+- **`!` on a `void!E` std call propagates the failure** (127.637).
+  `sse.emit`, `sse.emitdata`, `ws.send`, `ws.sendbytes`, `router.serve` and
+  `dashboard.serve` return a status word (0 for success, -1 for failure,
+  127.95), and `!` tested it as a value, so both directions were wrong:
+  `f=go(c:$ssectx):i64!$sseerr{sse.emitdata(c;"x")!$sseerr;<1}` on a closed
+  context took `$ok` with 1, and on an open context wrote the event and then
+  returned a payload-less error (the caller's `e.msg` died `RT005`). `!` now
+  tests the status and passes the `{msg}` box the glue raised through to the
+  caller, so `e.msg` reads `sse.emitdata: context is closed`. (The seventh
+  `void!E` export, `json.streamemit`, is quarantined.) A program that does
+  not use `!` on these calls is unchanged. Tests: C2594.
+
 ### Fixed — standard library
 
 - **Every std function whose interface declares `T!E` now binds a real
