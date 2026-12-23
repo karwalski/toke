@@ -521,14 +521,13 @@ m=demo;
 i=str:std.str;
 f=main():i64{
   let s=str.slice("hello";1;3);
-  if(s.isErr){
-    <1
-  };
-  <0
+  <mt s {$ok:v 0;$err:e 1}
 };
 ```
 
-Check the error case explicitly before using the value.
+Check the error case explicitly before using the value: match the result
+with `$ok`/`$err` arms (or propagate it with `!` from a fallible function).
+A union has no `isErr` property; reading a field of it is E4031 (127.602).
 
 **Auto-fix (`toke lint --fix`):** No. Error handling strategy (propagate, panic, default value) is context-dependent and cannot be inferred mechanically.
 

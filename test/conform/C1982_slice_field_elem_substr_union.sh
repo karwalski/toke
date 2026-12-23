@@ -22,15 +22,17 @@
 #   6. module str.substr under another alias     -> E4031
 #   7. `mt` on each new shape                    -> clean, and at run time the
 #      out-of-range slice takes $err, the in-range one $ok
-#   8. controls, not judged: an @i64 field .slice (clamps), `.len` of an
-#      element substr (base of a field read), a statement call, a user
-#      function named substr, a map lookup in mt   -> clean
-#   9. no `fix` on any of the E4031s above
+#   8. controls, not judged: an @i64 field .slice (clamps), a statement
+#      call, a user function named substr, a map lookup in mt   -> clean;
+#      except 8b, `.len` of an element substr (the base of a field read),
+#      judged since 127.602 (C2450)                 -> E4031
+#   9. no `fix` on any of the seven E4031s above
 #
 # Negative control: TKC=<v3.2.0 tkc> fails 1-6 and 9 (checks clean); 7 and 8
-# pass on both by design.
+# pass on both by design, but for 8b, which a checker before 127.602 passes
+# clean (so 8b and 9 fail on 36fc3cac).
 #
-# Story: 127.475
+# Story: 127.475 (case 8b: 127.602)
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
@@ -80,13 +82,13 @@ if "${TKC}" --check "${WORK}/7.tk" >/dev/null 2>&1 && "${TKC}" "${WORK}/7.tk" --
     expect "7-mt-runs" "$("${WORK}/b7" | tr '\n' ' ')" "ERR ok:ab ok:bc ERR "
 else expect "7-mt-runs" "build failed" "ERR ok:ab ok:bc ERR "; fi
 clean "8a-array-field-slice" 'let r=p.items.slice(0;1);io.println("\(r.len)");'
-clean "8b-elem-substr-len"   'let n=xs.get(1).substr(0;1).len;'
+judged "8b-elem-substr-len"  'let n=xs.get(1).substr(0;1).len;'   # 127.602
 clean "8c-statement"         'str.substr(s;0;1);'
 clean "8d-map-mt"            'let m=@("k":"abc");io.println(mt m.get("k"){$ok:v v;$err:e ""});'
 printf 'm=q;i=io:std.io;f=substr(a:$str;b:i64;c:i64):$str{<a};\nf=main():i64{io.println(substr("abc";0;1));<0};\n' > "${WORK}/8e.tk"
 o8e="$("${TKC}" --check "${WORK}/8e.tk" 2>&1)"; expect "8e-user-substr" "rc=$? ${o8e}" "rc=0 "
 nfix="$(printf '%s' "${ALLOUT}" | grep -c '"error_code":"E4031"')"
 wfix="$(printf '%s' "${ALLOUT}" | grep '"error_code":"E4031"' | grep -c '"fix"')"
-expect "9-six-e4031-no-fix" "${nfix} ${wfix}" "6 0"
+expect "9-seven-e4031-no-fix" "${nfix} ${wfix}" "7 0"
 echo "C1982: ${PASS} passed, ${FAIL} failed"
 [ "${FAIL}" -eq 0 ]

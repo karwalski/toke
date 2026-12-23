@@ -85,7 +85,7 @@ source and `docs/reference/errors.md` by `python3 scripts/check_error_codes.py
 | E4025 | error | type_check | Struct has no field with that name | D092, T001 |
 | E4026 | error | type_check | Wrong argument count in function call | C035, D710-D713, C2057 |
 | E4027 | error | type_check | Module has no exported member with that name | D093, C038, C219, T002 |
-| E4031 | error | type_check | Type mismatch | D086, D570-D574, C038, C249, C1810, C2313, C2314 |
+| E4031 | error | type_check | Type mismatch | D086, D570-D574, C038, C249, C1810, C2313, C2314, C2450 |
 | E4032 | error | type_check | Cannot interpolate a composite value into a string | n/s |
 | E4033 | error | type_check | A type name used where a value is required | T003 |
 | E4034 | error | type_check | Field access on a layout the compiler cannot establish | T003 |
@@ -938,7 +938,7 @@ member is carried in the `got` field.
 | **Severity** | error |
 | **Message** | `type mismatch: expected '<T1>', got '<T2>'` |
 | **Fix field** | present (contextual, e.g. `"cast RHS to i64 using 'as'"`; for `x==@()` / `x!=@()`, the rewritten comparison `"x.len==0"` / `"x.len!=0"`) |
-| **Conformance test** | D086, D570-D574, C038, C249, C1810, C2313, C2314 |
+| **Conformance test** | D086, D570-D574, C038, C249, C1810, C2313, C2314, C2450 |
 
 **Notes:** The workhorse type error. Emitted for mismatched operands in binary
 expressions, mismatched function arguments, mismatched binding annotations,
@@ -994,6 +994,16 @@ named arrays, a handle, a str, a map, `@()` against `@()`, and an array operand
 that is not an identifier (a field, a call, an index) get no fix: element-wise
 comparison is not a rewrite the compiler can choose, and `.len` is not the test
 for a handle or a str.
+
+**An error union read as its value** (`T!E`: a user fallible call, a std call
+whose interface declares `T!E`, a map lookup) is E4031 in the positions
+semantics.md 5.1 lists, with the message `type mismatch: expected '<T>', got
+'<T>!$<E>' -- <position> reads the value of a fallible result; unwrap it first
+('mt' with $ok/$err arms, or '!' in a fallible function)` and no fix (register
+1.1). Since story 127.602 the position includes the base of a field read or a
+subscript (`the field read '.len'`, `the subscript`): `let y=yaml.fromjson(s);
+y.len` read `0` on a refused conversion. One diagnostic per base; the access is
+then typed on `T`. A map lookup as the base is not judged yet (story 127.610).
 
 ---
 

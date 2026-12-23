@@ -6631,8 +6631,41 @@ static const char *std_nonscalar_ret(Ctx *cx, const Node *call, char *buf, size_
  * `$ok` binding, mt_ok_payload_type), which judging this form needed first.
  * Any other base is returned unchanged.
  */
+/* MAP_LOOKUP_ERR (127.602) -- the error-type name map_get_union gives a map
+ * lookup's union; compared by address, so no std `$err` record matches. */
+static const char MAP_LOOKUP_ERR[] = "err";
+
 static Type *slot_union_base(Type *t) {
     return (t && t->slot_lower) ? t->slot_lower : t;
+}
+
+/*
+ * union_access_base (127.602) -- the base of a field read (`y.len`, `p.x`)
+ * or a subscript (`y.get(0)`) that is an error union `T!E` -- a user `T!E`
+ * call, a std `T!E` call (yaml.fromjson, json.at), a map lookup, in place
+ * or through a `let` -- reads the value of a fallible result: on a failure
+ * it read the zero filler, so `let y=yaml.fromjson(s); y.len` checked clean
+ * and printed 0 for refused input.  E4031 (union_value_use, the 127.323
+ * rule and message; no `fix`, register 1.1), then the access is typed --
+ * and lowered -- on the union's value type exactly as before
+ * (slot_union_base), so one root cause draws one diagnostic and the rest of
+ * the expression is still checked.  `what` names the access.
+ *
+ * A map lookup (`m.get(k).len`, `mm.get(k).get(i)`, map_get_union) is the
+ * same defect and is NOT judged here yet: its in-tree uses include the
+ * canonical fixture patterns/coll-group-by/a.tk, which toke-tokenizer's
+ * must-merge list is pinned to (check_mustmerge_pins.py), and re-deriving
+ * that list is tokenizer work held by Epic 140.  Story 127.610 owns it; it
+ * stays as 127.244 typed it (slot_union_base).
+ */
+static Type *union_access_base(Ctx *cx, const Node *at, Type *t,
+                               const char *what) {
+    if (t && t->kind == TY_ERROR_TYPE && t->name != MAP_LOOKUP_ERR) {
+        union_value_use(cx, at, t, NULL, what);
+        if (t->slot_lower) return t->slot_lower;
+        return t->elem ? t->elem : t;
+    }
+    return slot_union_base(t);
 }
 
 /*
@@ -6902,7 +6935,7 @@ static Type *map_get_union(Ctx *cx, Type *v) {
     Type *u = mk_type(A, TY_ERROR_TYPE);
     if (!u) return v;
     u->elem = v;
-    u->name = "err";
+    u->name = MAP_LOOKUP_ERR;   /* 127.602: union_access_base tells it apart */
     u->slot_lower = v;
     return u;
 }
@@ -8891,7 +8924,7 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
             }
         }
         Type *base=node->child_count>0?infer(cx,node->children[0]):mk_type(A,TY_UNKNOWN);
-        base=slot_union_base(base);   /* 127.244 */
+        base=union_access_base(cx,node,base,"the subscript");   /* 127.602 */
         Type *idx=node->child_count>1?infer(cx,node->children[1]):mk_type(A,TY_UNKNOWN);
         /* 113.B.12: indexing a map (incl. a map stored in a struct field) by
          * key — `m.get(k)` desugars to NODE_INDEX_EXPR. The index is the KEY
@@ -8996,9 +9029,14 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
      * ──────────────────────────────────────────────────────────────────── */
     case NODE_FIELD_EXPR: {
         Type *base=node->child_count>0?infer(cx,node->children[0]):mk_type(A,TY_UNKNOWN);
-        base=slot_union_base(base);   /* 127.244 */
-        if (node->child_count<2||!node->children[1]) return mk_type(A,TY_UNKNOWN);
+        if (node->child_count<2||!node->children[1])
+            return mk_type(A,TY_UNKNOWN);
         char fname[128]; TOKSTR(fname,cx->src,node->children[1]);
+        {   /* 127.602 */
+            char what[200];
+            snprintf(what,sizeof what,"the field read '.%s'",fname);
+            base=union_access_base(cx,node,base,what);
+        }
         /*
          * 127.90: `Point.x` names the TYPE, not an instance.  There is no
          * value to take a field of, so the expression has no meaning — yet it

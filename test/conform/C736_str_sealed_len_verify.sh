@@ -103,7 +103,7 @@ f=work():i64{
     s.add(bl;b);
     s.add(bl;a);
     let c=s.build(bl);
-    let d=c.slice(1;c.len-1);
+    let d=mt c.slice(1;c.len-1){$ok:v v;$err:e ""};
     tot=tot+a.len+b.len+c.len+d.len+s.indexfrom(c;"|";0)
   };
   <tot
