@@ -1829,11 +1829,13 @@ static Type *resolve_type(Ctx *cx, const Node *n) {
          * the type its variant literals and its returned values get
          * (imported_sum_param_type), so a parameter or binding of it is
          * judged as a same-module `$sh` one is -- E4031 in a str slot,
-         * E4010 for a match missing a variant.  A std sum is left as it
-         * was. */
+         * E4010 for a match missing a variant.  127.585: a std sum
+         * (`e:$fileerr`) is typed the same way, so a value of it is judged
+         * for coverage wherever it flows (a `mut.` copy, a user function
+         * that returns one), not only where cov_scr_sum follows it. */
         const ImportedType *sit = cx->env->names
             ? imported_type_lookup(cx->env->names, nb) : NULL;
-        if (sit && sit->is_sum && !sit->is_std) {
+        if (sit && sit->is_sum) {
             Type *sst = imported_sum_param_type(cx, nb);
             if (sst) return sst;
         }
@@ -3513,10 +3515,20 @@ static Type *sum_variant_payload_type(Ctx *cx, const Type *scr, const Node *arm)
     return NULL;
 }
 
+static Type *cov_err_sum(Ctx *cx, const Node *scr, int depth);   /* 127.585 */
 static Type *arm_bind_type(Ctx *cx, const Node *m, const Node *arm) {
     Type *u = mk_type(cx->env->arena, TY_UNKNOWN);
     if (!arm->children[0] || m->child_count < 1) return u;
     char tag[16]; TOKSTR(tag, cx->src, arm->children[0]);
+    /* 127.585: the `$err:e` binding of a call whose error type is a SUM
+     * (std, user-module or local) is that sum, so a value of it is judged
+     * wherever it flows -- a `mut.` copy, an argument, a return -- not only
+     * where cov_scr_sum follows it.  A record error, or an error type not
+     * known here, stays unknown, as before. */
+    if (!strcmp(tag, "err") || !strcmp(tag, "Err")) {
+        Type *es = cov_err_sum(cx, m->children[0], 0);
+        return (es && es->field_count > 0 && es->field_names) ? es : u;
+    }
     if (strcmp(tag, "ok") != 0 && strcmp(tag, "Ok") != 0) return u;
     Type *t = mt_ok_payload_type(cx, m->children[0], 0);
     if (!t) t = std_i64_ok_payload(cx, m->children[0], 0);   /* 127.337 */
@@ -3579,6 +3591,13 @@ static Type *arm_bind_lookup(Ctx *cx, const char *nb, int nlen, const Node *use)
  *   - an immutable `let` initialised from one of the above.
  * NULL for anything else, which is left as before.  The binding's own type
  * is not changed here -- only which variants its match must cover.
+ *
+ * 127.585: the value itself is now typed -- resolve_type gives a std sum
+ * name its TY_STRUCT, and arm_bind_type gives the `$err` binding
+ * cov_err_sum's answer -- so a scrutinee this lookup does not follow (a
+ * `mut.` copy, a record field, a user function's std-sum result) is judged
+ * by its inferred type.  This lookup stays as the fallback for an identifier
+ * whose inferred type is not a sum.
  */
 static const char *import_module_path(Ctx *cx, const char *alias,
                                       char *buf, size_t bufsz);
@@ -7478,11 +7497,80 @@ static int reraise_records_agree(const Type *a, const Type *b) {
     return 1;
 }
 
+/*
+ * 127.587 -- `!` inside a function declaring `T!$s`, `$s` a SUM, on a std
+ * call (or on a value already bound from one) whose error type is not `$s`.
+ * Codegen re-raises a std error that does not pass through (llvm.c
+ * stdlib_err_passes_through: the same type, or two records of one layout --
+ * never into a sum) payload-less: a `$s` box with no variant (tag -1).
+ * `f=viasum(s:str):i64!$serr{let v=toml.load(s)!$serr;<1}` and
+ * `json.bool(o;k)!$s4` passed --check; a match on the re-raised value took
+ * its last arm (C083 once asserted that) and, since 127.581, traps RT012.  A
+ * record or a str error cannot become one of a sum's variants, nor can a
+ * variant of a different sum, any more than a user error can (127.225):
+ * E4076, judged as the user -> user re-raise is.  The error type of a std
+ * call is its interface's "error" key or the spelling after '!'; of any
+ * other operand that is not a call (`let r=toml.load(s); r!$serr`), the
+ * union type the checker gave it.  A record target is not judged here (a
+ * std record of the same layout passes through, and a let-bound user error
+ * keeps its RT010 backstop).  No `fix`: as for 127.225, the repair is a
+ * choice.
+ */
+static void reraise_into_sum_check(Ctx *cx, const Node *node, const char *from,
+                                   const char *what) {
+    const char *to = cx->fn_ret->name[0] == '$' ? cx->fn_ret->name + 1 : cx->fn_ret->name;
+    if (!from || !*to || reraise_err_shape(cx, to) != 2) return;
+    const char *fn = from[0] == '$' ? from + 1 : from;
+    if (!*fn || !strcmp(fn, to)) return;
+    int fs = reraise_err_shape(cx, fn);
+    int is_str = !strcmp(fn, "str");
+    if (!fs && !is_str) return;               /* an error type not known here */
+    if (!tc_first_report(cx, node) || !tc_can_emit(cx)) return;
+    char msg[512], exp[160], got[160];
+    snprintf(got, sizeof got, "%s%s", is_str ? "" : "$", fn);
+    snprintf(msg, sizeof msg,
+             "'!' re-raises the error of %s, of type '%s', into this "
+             "function's error type '$%s'; %s cannot become a variant of the "
+             "sum '$%s'. Declare the function '!%s', or match the error and "
+             "return a '$%s' value", what, got, to,
+             is_str ? "a str" : fs == 2 ? "a variant of another sum" : "a record",
+             to, got, to);
+    snprintf(exp, sizeof exp, "$%s", to);
+    diag_emit(DIAG_ERROR, E4076, node->start, node->line, node->col, msg,
+              "expected", exp, "got", got, (const char *)NULL);
+}
+static void check_std_reraise_into_sum(Ctx *cx, const Node *node,
+                                       const char *ab, const char *mb) {
+    const ImportedFunc *f = imported_func_lookup(cx->env->names, ab, mb);
+    if (!f) return;
+    char from[128] = {0};
+    if (f->errty && f->errty[0]) snprintf(from, sizeof from, "%s", f->errty);
+    else {
+        const char *bang = (f->ret && !f->abi_ret) ? strchr(f->ret, '!') : NULL;
+        if (!bang || !bang[1]) return;
+        snprintf(from, sizeof from, "%s", bang + 1);
+    }
+    char what[300];
+    snprintf(what, sizeof what, "std call '%s.%s'", ab, mb);
+    reraise_into_sum_check(cx, node, from, what);
+}
+
 static void check_reraise_type(Ctx *cx, const Node *node, const Type *inner) {
     if (!cx->fn_ret || cx->fn_ret->kind != TY_ERROR_TYPE || !cx->fn_ret->name) return;
     if (node->child_count < 1 || !node->children[0]) return;
     const Node *call = node->children[0];
-    if (call->kind != NODE_CALL_EXPR || call->child_count < 1 || !call->children[0]) return;
+    if (call->kind != NODE_CALL_EXPR) {                     /* 127.587 */
+        if (inner && inner->kind == TY_ERROR_TYPE && inner->name) {
+            char what[160] = "this value";
+            if (call->kind == NODE_IDENT && call->tok_len > 0 && call->tok_len < 120) {
+                char nb[128]; TOKSTR(nb, cx->src, call);
+                snprintf(what, sizeof what, "'%s'", nb);
+            }
+            reraise_into_sum_check(cx, node, inner->name, what);
+        }
+        return;
+    }
+    if (call->child_count < 1 || !call->children[0]) return;
     const Node *callee = call->children[0];
     char from[128] = {0};
     const Type *from_rec = NULL;
@@ -7498,7 +7586,11 @@ static void check_reraise_type(Ctx *cx, const Node *node, const Type *inner) {
         char mb[128]; TOKSTR(mb, cx->src, callee->children[1]);
         char pb[256];
         const char *mp = import_module_path(cx, ab, pb, sizeof pb);
-        if (!mp || !strncmp(mp, "std.", 4) || !strcmp(mp, "std")) return;
+        if (!mp) return;
+        if (!strncmp(mp, "std.", 4) || !strcmp(mp, "std")) {
+            check_std_reraise_into_sum(cx, node, ab, mb);   /* 127.587 */
+            return;
+        }
         const ImportedFunc *f = imported_func_lookup(cx->env->names, ab, mb);
         if (!f || !f->errty) return;
         snprintf(from, sizeof from, "%s", f->errty);
@@ -9949,20 +10041,21 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
                     (const char*)NULL);
             }
         }
-        /* Bool exhaustiveness check */
+        /* Bool exhaustiveness check.  127.586: no `fix` -- errors.md gives
+         * E4010 none, and "add a match arm for 'true'" was advice, not a
+         * repair: what the arm's body should be is not decidable (AGENTS
+         * §6; 127.581 dropped the same prose fix from the sum path). */
         if (scr->kind==TY_BOOL&&!has_t) {
             if (tc_can_emit(cx))
                 diag_emit(DIAG_ERROR,E4010,node->start,node->line,node->col,
                     "non-exhaustive match: missing arm for 'true'",
-                    "expected","true arm","got","missing",
-                    "fix","add a match arm for 'true'",(const char*)NULL);
+                    "expected","true arm","got","missing",(const char*)NULL);
         }
         if (scr->kind==TY_BOOL&&!has_f) {
             if (tc_can_emit(cx))
                 diag_emit(DIAG_ERROR,E4010,node->start,node->line,node->col,
                     "non-exhaustive match: missing arm for 'false'",
-                    "expected","false arm","got","missing",
-                    "fix","add a match arm for 'false'",(const char*)NULL);
+                    "expected","false arm","got","missing",(const char*)NULL);
         }
         /* 127.367: a match on a RECORD value whose arms name variants.  A
          * record has fields, not variants, so `$a:n` cannot select anything;

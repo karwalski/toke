@@ -102,7 +102,7 @@ source and `docs/reference/errors.md` by `python3 scripts/check_error_codes.py
 | E4073 | error | type_check | Nested interpolation the interpolation lowering cannot delimit | n/s |
 | E4074 | error | type_check | A comparison stands as a statement: its result is discarded | n/s |
 | E4075 | error | type_check | Regex pattern literal is not in the supported regex language | n/s |
-| E4076 | error | type_check | `!` re-raises a user error into a different error type | n/s |
+| E4076 | error | type_check | `!` re-raises a user error into a different error type, or a std error into a sum of another type | C2481 |
 | E4077 | error | type_check | Struct literal leaves out a declared field | n/s |
 | E4078 | error | type_check | Struct literal gives a field more than once | n/s |
 | E4079 | error | type_check | `as str` cast of a composite (record / array / map) | n/s |
@@ -778,9 +778,11 @@ once per missing arm).
 A match on a value of a sum type must have an arm for every variant (story
 127.581). This holds for every sum whose variants the checker can establish,
 declared in this module, in another user module, or in a std interface: a
-value of the sum, the `$err` binding of a fallible call whose error type is a
-sum (`mt file.read(p){$ok:v ..;$err:e mt e {..}}` must list every `$fileerr`
-variant), a parameter annotated with the sum, and the flat form
+value of the sum wherever it flows (since 127.585 a std sum is typed like a
+user one: a parameter, a `let` or `mut.` copy, a record field, an array
+element, a function result), the `$err` binding of a fallible call whose error
+type is a sum (`mt file.read(p){$ok:v ..;$err:e mt e {..}}` must list every
+`$fileerr` variant), and the flat form
 (`mt json.dec(s){$ok:v ..;$parse:m ..;$type:m ..;$missing:m ..}`). The grammar
 has no wildcard arm; an `$err:e` arm that does not match on `e` covers the
 whole error side. The message names the missing variants; there is no `fix`,

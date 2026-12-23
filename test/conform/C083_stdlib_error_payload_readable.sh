@@ -23,15 +23,16 @@
 #
 # WHAT IS ASSERTED.  The parser's / decoder's OWN message text, not merely a
 # non-empty string: direct match, let-bound match, `!` into a same-layout
-# record, `!` into a sum, and the success path of each module still taking $ok.
+# record, and the success path of each module still taking $ok.
 #
 # 127.581: `!` into a sum re-raises the error payload-less, a box with no
 # variant (tag -1).  It fell through to the match's LAST arm (`$worse`, `$d`)
-# -- a variant it is not.  It now stops with RT012 (runtime-abi.md section 9);
-# the two cases run as programs of their own (sum_toml.tk, sum_json.tk), since
-# the trap ends the program.
+# -- a variant it is not -- and then stopped with RT012.  127.587: the
+# re-raise itself is E4076 at --check (a record, or another sum's variant,
+# cannot become one of the sum's variants); sum_toml.tk and sum_json.tk
+# assert that.
 #
-# Stories: 135.5b, 127.182
+# Stories: 135.5b, 127.182, 127.587
 
 set -uo pipefail
 
@@ -62,18 +63,8 @@ i=image:std.image;
 i=io:std.io;
 i=str:std.str;
 t=$cerr{msg:$str};
-t=$serr{$bad:$str;$worse:i64};
-t=$s4{$a:i64;$b:i64;$c:$str;$d:i64};
-f=jsum(o:$jsonval):bool!$s4{
-  let v=json.bool(o;"nope")!$s4;
-  <v
-};
 f=viarec(s:$str):i64!$cerr{
   let v=toml.load(s)!$cerr;
-  <1
-};
-f=viasum(s:$str):i64!$serr{
-  let v=toml.load(s)!$serr;
   <1
 };
 f=main():i64{
@@ -124,14 +115,8 @@ fi
 cat > sum_toml.tk <<'EOF'
 m=p;
 i=toml:std.toml;
-i=json:std.json;
 i=io:std.io;
 t=$serr{$bad:$str;$worse:i64};
-t=$s4{$a:i64;$b:i64;$c:$str;$d:i64};
-f=jsum(o:$jsonval):bool!$s4{
-  let v=json.bool(o;"nope")!$s4;
-  <v
-};
 f=viasum(s:$str):i64!$serr{
   let v=toml.load(s)!$serr;
   <1
@@ -143,35 +128,28 @@ f=main():i64{
 EOF
 cat > sum_json.tk <<'EOF'
 m=p;
-i=toml:std.toml;
 i=json:std.json;
 i=io:std.io;
-t=$serr{$bad:$str;$worse:i64};
 t=$s4{$a:i64;$b:i64;$c:$str;$d:i64};
 f=jsum(o:$jsonval):bool!$s4{
   let v=json.bool(o;"nope")!$s4;
   <v
 };
-f=viasum(s:$str):i64!$serr{
-  let v=toml.load(s)!$serr;
-  <1
-};
 f=main():i64{
   let jo=mt json.dec("{\"a\":1}"){$ok:v v;$err:e 0};
-  mt jsum(jo){$ok:v io.println("json via foreign sum: ok");$err:e mt e{$a:x io.println("json via foreign sum: a");$b:x io.println("json via foreign sum: b");$c:m io.println("json via foreign sum: c (a JsonErr box read as this sum)");$d:x io.println("json via foreign sum: last arm")}};
+  mt jsum(jo){$ok:v io.println("json via foreign sum: ok");$err:e mt e{$a:x io.println("a");$b:x io.println("b");$c:m io.println("c");$d:x io.println("last arm")}};
   <0
 };
 EOF
-for c in toml:serr json:s4; do
-    k="${c%%:*}"; sn="${c#*:}"
-    if "${TKC}" --allow-all --out "sum_${k}_bin" "sum_${k}.tk" >compile.log 2>&1; then
-        ./sum_${k}_bin >/dev/null 2>e.txt; rc=$?; got="$(head -1 e.txt) rc=${rc}"
-        want="RT012: match on a \$${sn} value: no arm for its variant (tag -1) rc=1"
-        if [ "${got}" = "${want}" ]; then echo "  PASS: ${k} via sum traps RT012"; PASS=$((PASS + 1))
-        else echo "  FAIL: ${k} via sum: expected [${want}], got [${got}]"; FAIL=$((FAIL + 1)); fi
-    else
-        echo "  FAIL: sum_${k}.tk did not compile"; FAIL=$((FAIL + 1))
-    fi
+# 127.587: the std error cannot become one of the user sum's variants; the
+# re-raise is E4076 at --check (expected the sum, got the std error type).
+for c in toml:serr:tomlerr json:s4:jsonerr; do
+    k="${c%%:*}"; r="${c#*:}"; sn="${r%%:*}"; en="${r#*:}"
+    "${TKC}" --check "sum_${k}.tk" > chk.log 2>&1; rc=$?
+    got="rc=${rc} $(grep -o '"error_code":"[A-Z0-9]*"' chk.log | head -1 | cut -d'"' -f4) $(grep -o '"expected":"[^"]*","got":"[^"]*"' chk.log | head -1)"
+    want="rc=1 E4076 \"expected\":\"\$${sn}\",\"got\":\"\$${en}\""
+    if [ "${got}" = "${want}" ]; then echo "  PASS: ${k} via sum is E4076"; PASS=$((PASS + 1))
+    else echo "  FAIL: ${k} via sum: expected [${want}], got [${got}]"; FAIL=$((FAIL + 1)); fi
 done
 
 echo "--------------------------------------"

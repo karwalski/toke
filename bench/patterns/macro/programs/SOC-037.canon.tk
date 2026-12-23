@@ -35,14 +35,14 @@ f=feedresponse(id:$str):$str{
 };
 
 (* Parse the request and dispatch by action.
-   Errors from JSON decoding/lookup propagate as $apperr. *)
+   Errors from JSON decoding/lookup return $apperr. *)
 f=handle(raw:$str):$str!$apperr{
-  let req=j.dec(raw)!$apperr;
-  let action=j.str(req;"action")!$apperr;
+  let req=mt j.dec(raw){$ok:v v;$err:e <$apperr{$bad:"json"}};
+  let action=mt j.str(req;"action"){$ok:v v;$err:e <$apperr{$bad:"json"}};
   if(s.eq(action;"list_feed")==(1==0)){
     <"{\"error\":\"Unknown action\"}"
   };
-  let listid=j.str(req;"list_id")!$apperr;
+  let listid=mt j.str(req;"list_id"){$ok:v v;$err:e <$apperr{$bad:"json"}};
   if(s.eq(listname(listid);"")){
     <"{\"error\":\"List not found\"}"
   };

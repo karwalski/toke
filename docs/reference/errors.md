@@ -622,7 +622,9 @@ declared here, in another module, or in a std interface (story 127.581). That
 includes the error sum of a fallible call matched in its `$err` arm, which is
 where a std error sum gaining a variant used to misroute an old match to its
 last arm. The grammar has no wildcard arm: list each variant, or handle the
-error side with an `$err:e` arm that does not match on `e`.
+error side with an `$err:e` arm that does not match on `e`. A value of a std
+sum is judged wherever it flows (story 127.585): a `mut.` copy, a record
+field, an array element, or a user function's `$fileerr` result.
 <!-- skip-check -->
 ```text
 mt file.read(p) {$ok:v v;$err:e mt e {$notfound:m "none"}}
@@ -1267,7 +1269,7 @@ the intended pattern is not knowable from the rejected one.
 
 ### E4076
 
-**`!` re-raises a user error into a different error type**
+**`!` re-raises a user error into a different error type, or a std error into a sum of another type**
 
 | Field    | Value |
 |----------|-------|
@@ -1284,9 +1286,14 @@ Owner decision 2026-10-01 §2.3 made it a check-time error.
 
 The error passes through `!` into the same type, or into a record whose
 fields have the same types in the same order. Any other pair of named sum
-or record types is E4076. A `std.*` callee is not judged here (its failure
-is re-raised without a payload, as before), and neither are `!str`,
-`!$none`, or a type the checker cannot resolve. There is no `fix`, because
+or record types is E4076. A `std.*` callee (story 127.587), or a value
+bound from one (`let r=toml.load(s); r!$serr`), is judged when this
+function's error type is a sum: a std record, a `str` error, or a variant of
+another sum cannot become one of the sum's variants, so re-raising it into a
+sum of another type is E4076 (it used to be re-raised as a box with no
+variant, which a match on it could not dispatch). Into a record, a std error
+is not judged here (a record of the same layout passes through). Neither are
+`!str`, `!$none`, or a type the checker cannot resolve. There is no `fix`, because
 the repair is a choice: declare the function with the callee's error type,
 or match the error and return a value of this function's own type:
 `mt inner(n){$ok:v v;$err:e <$eb{$q:1}}`.
@@ -1302,6 +1309,14 @@ t=$ea{$x:i64;$y:str};
 t=$eb{$p:str;$q:i64};
 f=inner(n:i64):i64!$ea{if(n>0){<$ea{$y:"boom"}};<n};
 f=outer(n:i64):i64!$eb{let v=inner(n)!$eb;<v+1};
+```
+
+<!-- skip-check -->
+```text
+m=test;
+i=toml:std.toml;
+t=$serr{$bad:str;$worse:i64};
+f=viasum(s:str):i64!$serr{let v=toml.load(s)!$serr;<1};
 ```
 
 ### E4077

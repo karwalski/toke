@@ -42,10 +42,12 @@ expect() {
 codes() { "${TKC}" --check "$1" 2>&1 | awk '/"severity":"error"/ && match($0,/"error_code":"[A-Z][0-9]+"/){printf "%s ",substr($0,RSTART+14,RLENGTH-15)}'; }
 WORK="$(mktemp -d)"; trap 'rm -rf "${WORK}"' EXIT
 
+# $storeerr is a record, as in ooke's store.tk: 127.587 makes `!` from a std
+# call into a user SUM E4076 (C2481), which would mask the E4071 judged here.
 HDR='m=t;
 i=io:std.io;
 i=file:std.file;
-t=$storeerr{$io:str};'
+t=$storeerr{msg:str};'
 
 # ── 1. unresolved tail propagation ───────────────────────────────────────
 printf '%s\nf=find(p:str):@(str)!$storeerr{\n  (file.listall(p)!$storeerr)\n};\n' "$HDR" > "${WORK}/u1.tk"
