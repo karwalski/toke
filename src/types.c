@@ -839,10 +839,9 @@ static int handle_value_use(Ctx *cx, const Node *at, const Type *t,
 static void check_interp_composites(Ctx *cx, const Node *strnode) {
     if (!strnode || strnode->tok_len <= 3) return;
     int tl = strnode->tok_len;
-    char raw[1024];
-    if (tl >= (int)sizeof(raw)) return;           /* skip pathologically long literals */
-    memcpy(raw, cx->src + strnode->tok_start, (size_t)tl);
-    raw[tl] = '\0';
+    /* 127.709: read in place.  A 1024-byte copy skipped every literal longer
+     * than that, so its segments were never type-checked. */
+    const char *raw = cx->src + strnode->tok_start;
     Arena *A = cx->env->arena;
 
     int content_end = tl - 1;                     /* the closing `"` */
@@ -895,11 +894,16 @@ static void check_interp_composites(Ctx *cx, const Node *strnode) {
                 return;
             }
         }
-        /* Find the matching ')' with paren depth, ignoring nested strings. */
+        /* Find the matching ')' with paren depth, ignoring nested strings.
+         * 127.709: the parser's scan (parser.c attach_interp), which steps
+         * over an escape pair: a quote after `\\` closes the string, and
+         * taking it for an escaped one ran off the segment and left it, and
+         * every later one, unchecked. */
         int depth = 1, j = i + 2, instr = 0;
-        for (; j < tl && depth > 0; j++) {
+        for (; j < content_end && depth > 0; j++) {
             char c = raw[j];
-            if (instr) { if (c == '"' && raw[j - 1] != '\\') instr = 0; continue; }
+            if (c == '\\' && j + 1 < content_end) { j++; continue; }
+            if (instr) { if (c == '"') instr = 0; continue; }
             if (c == '"') instr = 1;
             else if (c == '(') depth++;
             else if (c == ')') { depth--; if (depth == 0) break; }

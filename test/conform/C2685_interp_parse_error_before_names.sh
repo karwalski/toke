@@ -14,7 +14,7 @@
 #
 # WHAT IS ASSERTED: position and code of the first error for segments with an
 # undeclared name; the same with the string longer than 1024 bytes (the
-# checker skips those); each error once; a nested string's segment; warnings
+# checker skipped those until 127.709); each error once; a nested string's segment; warnings
 # in a segment once; --fmt, --lint and the build agree; segments that parse
 # (E3011, E4031, E4073, correct programs) are unchanged.
 #
