@@ -20,18 +20,21 @@
 # would be seen: it would fork 5.  A count is not load-dependent: a slow
 # machine delays the forks, it does not change how many there are.
 #
-# Counting (127.566).  The case waits until the server has WANT children
-# (an event, under the TK_CONFORM_RUN_SECS hang guard) and until GET /hi is
-# answered over TLS, then reads the count again: it must still be WANT.  A
-# correct server therefore passes however late its forks come.  What the
-# re-read cannot prove is that the fork loop has FINISHED: a wrapper that
-# fell back to 5 workers, read while its supervisor was still between fork
-# 3 and fork 4, would pass.  The supervisor forks all workers in one loop
-# before it serves, and reports nothing when it is done, so there is no
-# event to wait for; the re-read after a TLS round trip catches that
-# regression in practice, not by proof.  A supervisor diagnostic once all
-# workers are forked would make it an event (filed as a follow-up with
-# 127.566).
+# Counting (127.583).  The supervisor writes
+# "DIAGNOSTIC: kind=workers_started n=N" once its initial fork loop has
+# finished.  For workers=3 the case waits for that line (an event, under the
+# TK_CONFORM_RUN_SECS hang guard), asserts n=3, and only then counts the
+# children: 3.  A wrapper that fell back to TK_HTTP_WORKERS=5 reports n=5,
+# and its count is read after all five forks, never mid-loop as the 127.566
+# reading could be (it waited for WANT children and re-read after a TLS
+# round trip, which a fallback read between fork 3 and fork 4 passed).  For
+# workers=1 the single-process path forks nothing and writes no such line;
+# after GET /hi has been answered there must be no child -- an answered
+# request under a pre-fork pool was answered BY a child, which outlives it --
+# and no workers_started line.
+#
+# Negative control: with TK_HTTP_WORKERS=5 honoured (workers forced to 0 in
+# the program) workers=3 reports "n=5" and fails.
 #
 # THE FLAKE (127.220 item 3).  "workers=3: server never came up" was seen
 # under load and could not be diagnosed: the server's output went to
@@ -44,7 +47,7 @@
 # "never came up".  So the case now records the server's output, stops
 # waiting when the server exits, and says which of the two happened.
 #
-# Story: 127.192, 127.220 (item 3), 127.565, 127.566
+# Story: 127.192, 127.220 (item 3), 127.565, 127.566, 127.583
 
 set -uo pipefail
 
@@ -82,6 +85,8 @@ echo "--------------------------------------"
 # try carries its own 30 s limit, so a TLS handshake slow under load is not
 # cut short -- 127.566: one try with --max-time 10 answered empty at load 225)
 says_hi() { [ "$(curl -sk --max-time 30 "https://127.0.0.1:$1/hi" 2>/dev/null)" = hi ]; }
+# workers_started LOG -- the supervisor's "fork loop finished" line (127.583)
+workers_started() { grep -a -q '^DIAGNOSTIC: kind=workers_started n=[0-9][0-9]*$' "$1" 2>/dev/null; }
 
 if ! command -v openssl >/dev/null 2>&1; then
     echo "  NOT RUN: no openssl(1) on this host to make a test cert"
@@ -130,20 +135,32 @@ EOF
         sed 's/^/      /' "${WORK}/s${w}.run" | head -5
         FAIL=$((FAIL + 1))
     else
-        # 127.566: the count is waited for (it reaches WANT while the server
-        # runs), then read again after a request has been answered -- not
-        # "two readings 0.5 s apart agree", which a loaded host could satisfy
-        # mid-fork.  See "Counting" above for what this does and does not prove.
-        local n got=""
-        tk_wait_until "${SRV}" tk_has_children "${SRV}" "${want}"
+        # 127.583: wait for the supervisor to say its fork loop is done (a
+        # pre-fork pool), or for a request to be answered (single process),
+        # then count.  See "Counting" above.
+        local n got="" started="" log="${WORK}/s${w}.run"
+        if [ "${want}" -gt 0 ]; then
+            tk_wait_until "${SRV}" workers_started "${log}"
+        fi
         tk_wait_until "${SRV}" says_hi "${port}" && got=hi
+        started="$(sed -n 's/^DIAGNOSTIC: kind=workers_started n=\([0-9][0-9]*\)$/\1/p' "${log}" | head -1)"
         n="$(tk_children "${SRV}")"
-        if [ "${n}" = "${want}" ] && [ "${got}" = "hi" ]; then
-            echo "  PASS: workers=${w}: ${n} worker process(es) (TK_HTTP_WORKERS=5 ignored), answers over TLS"
-            PASS=$((PASS + 1))
+        if [ "${want}" -gt 0 ]; then
+            if [ "${started}" = "${want}" ] && [ "${n}" = "${want}" ] && [ "${got}" = "hi" ]; then
+                echo "  PASS: workers=${w}: the supervisor reports n=${started} and has ${n} worker process(es) (TK_HTTP_WORKERS=5 ignored), answers over TLS"
+                PASS=$((PASS + 1))
+            else
+                echo "  FAIL: workers=${w}: workers_started n=${started:-none}, ${n} worker process(es), expected ${want}; answered [${got}]"
+                FAIL=$((FAIL + 1))
+            fi
         else
-            echo "  FAIL: workers=${w}: ${n} worker process(es), expected ${want}; answered [${got}]"
-            FAIL=$((FAIL + 1))
+            if [ -z "${started}" ] && [ "${n}" = 0 ] && [ "${got}" = "hi" ]; then
+                echo "  PASS: workers=${w}: single process (no child, no workers_started line), answers over TLS"
+                PASS=$((PASS + 1))
+            else
+                echo "  FAIL: workers=${w}: ${n} worker process(es), workers_started n=${started:-none}, expected a single process; answered [${got}]"
+                FAIL=$((FAIL + 1))
+            fi
         fi
     fi
     pkill -P "${SRV}" 2>/dev/null; kill "${SRV}" 2>/dev/null; wait "${SRV}" 2>/dev/null; SRV=""

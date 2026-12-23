@@ -236,6 +236,43 @@ moves one opened where no lock file could be made beside it. Until then
 `SIGHUP` killed a single-process server, and killed a TLS supervisor while
 leaving its workers listening on the port.
 
+**What a pre-fork supervisor reports** (story 127.583). A server with more than
+one worker — `http.serve`, `http.serveworkers` and `http.servetlsworkers` with
+`workers` above `1` (and their `...on` forms), and `http.servetls` on a machine
+with more than one CPU — runs a supervisor process that forks the workers. It writes one line to stderr once its initial fork loop has
+finished, naming how many workers it forked:
+
+```text
+DIAGNOSTIC: kind=workers_started n=4
+```
+
+and, on `SIGTERM` or `SIGINT`, it asks its workers to finish and waits up to
+10 seconds for them. If any are still running at that deadline it `SIGKILL`s
+them and writes one line naming how many:
+
+```text
+DIAGNOSTIC: kind=drain_timeout killed=2
+```
+
+The plain supervisor's `SIGHUP` reload waits for its old workers the same way
+and writes the same line if it has to kill them. A shutdown that writes no
+`drain_timeout` line drained cleanly. `n` is the count actually forked — the
+`workers` argument, or the CPU count or `TK_HTTP_WORKERS` for `0`, capped at the
+runtime's maximum — so a supervisor or a test can check the pool it got rather
+than count processes while the forks may still be running. Workers forked
+later to replace one that died are not reported here (a delayed replacement
+writes `kind=worker_respawn_backoff`). The single-process path (`workers`
+`1`) forks nothing and writes neither line.
+
+A `SIGTERM` or `SIGINT` may be sent at any moment from the `server_listening`
+line on -- including the moment that line, or `workers_started`, is read -- and
+the server exits with status 0: a worker that is idle, still starting, or just
+finishing a connection exits without waiting for another one, and the same holds
+for the single-process server (story 127.591). Until then a signal that reached
+a worker before it was waiting for a connection was missed, and the supervisor
+waited the full 10 seconds and killed it (`drain_timeout`). A connection in
+progress is handled as before: the worker stops when it returns.
+
 ## Abandoned requests
 
 A client that sends a request and goes away before reading the answer is

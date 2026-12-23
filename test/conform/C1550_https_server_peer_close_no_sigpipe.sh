@@ -39,11 +39,15 @@
 #
 # Needs OpenSSL headers and the openssl CLI (for the server certificate).
 #
-# Story: 127.394
+# 127.591: the server's accept loop now poll()s before accept(); the probe
+# answers that one poll() too (see the comment on its poll()).
+#
+# Story: 127.394, 127.591
 
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+. "${REPO_ROOT}/test/conform_timing.sh"
 SL="${C1550_STDLIB:-${REPO_ROOT}/src/stdlib}"
 CC="${CC:-cc}"
 PASS=0; FAIL=0
@@ -81,8 +85,10 @@ if ! "${OPENSSL_BIN}" req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nod
 fi
 
 cat > probe.c <<'C'
+#include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -118,6 +124,24 @@ static int closed_peer_with_hello(void)
     if (write(sv[1], hello, n) != (ssize_t)n) { printf("setup failed\n"); _exit(5); }
     close(sv[1]);
     return sv[0];
+}
+
+/* 127.591: serve_accept_loop() waits in poll() on the listener and its
+ * wakeup pipe (two fds, no timeout) before it calls accept().  No client
+ * connects to the real listener here, so that one call is answered "the
+ * listener is readable" and the accept() below is reached as before.  Every
+ * other poll() -- the bind probe, the request reader's deadline -- is the
+ * real one. */
+int poll(struct pollfd *f, nfds_t n, int t)
+{
+    if (n == 2 && t == -1) {
+        f[0].revents = POLLIN;
+        f[1].revents = 0;
+        return 1;
+    }
+    static int (*real)(struct pollfd *, nfds_t, int);
+    if (!real) *(void **)&real = dlsym(RTLD_NEXT, "poll");
+    return real ? real(f, n, t) : -1;
 }
 
 static int naccept, first_fd = -1;
@@ -181,7 +205,10 @@ if ! "${CC}" "${CF[@]}" -o probe probe.c "${LS[@]}" ${OSSL_LIBS} -lz -lpthread -
     echo "FAIL: the probe does not build"; head -8 build.log; echo "C1550: 0 passed, 1 failed"; exit 1
 fi
 # stdout only: the server's own stderr lines (DIAGNOSTIC: server_listening ...) go to a log.
-run() { out="$(trap - PIPE; ./probe "$1" c.pem k.pem --allow-net 2> "$1.err" | head -c 4000; exit "${PIPESTATUS[0]}")"; rc=$?; }
+# 127.591: under the TK_CONFORM_RUN_SECS hang guard (rc 142), which this case
+# lacked: when the server's accept loop gained its poll() the serve probe
+# blocked there for good, and the case with it.
+run() { out="$(trap - PIPE; "${TK_RUN_TEST}" "${TK_RUN_SECS}" ./probe "$1" c.pem k.pem --allow-net 2> "$1.err" | head -c 4000; exit "${PIPESTATUS[0]}")"; rc=$?; }
 
 run control
 expect "0-control-SO_NOSIGPIPE-then-SSL_set_fd-on-a-closed-peer-is-killed-by-SIGPIPE" "rc=${rc}" "rc=141"
