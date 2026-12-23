@@ -1,7 +1,7 @@
 {
  "story": "131.52",
  "generator": "scripts/gbnf_gate.py --write-fragments",
- "count": 2653,
+ "count": 2697,
  "fragments": [
   {
    "id": "19d7a1a4de0e",
@@ -2634,24 +2634,24 @@
    "text": "m=t;\nf=grade(n:i64):str{let g=if(n>90){\"a\"}elif(n>80){\"b\"}el{\"c\"};<g};\n"
   },
   {
-   "id": "7d01406e58c6",
+   "id": "2e4b8ba6cd9f",
    "src": "types/T009#0",
-   "text": "m=t;\nf=use(s:str;a:@i64;w:@str;m:@(str:i64)):i64{\n  let n=s.len as i64+a.len as i64+w.len as i64+m.len as i64;\n  let c:bool=s.contains(\"x\");\n  let d:bool=m.contains(\"k\");\n  let parts=s.split(\",\");\n  let a2=a.set(0;1).append(2);\n  let m2=m.set(\"k\";1);\n  <n+a2.get(0)+m2.get(\"k\")+parts.len as i64+w.indexof(\"q\")\n};\n"
+   "text": "m=t;\nf=use(s:str;a:@i64;w:@str;m:@(str:i64)):i64{\n  let n=s.len as i64+a.len as i64+w.len as i64+m.len as i64;\n  let c:bool=s.contains(\"x\");\n  let d:bool=m.contains(\"k\");\n  let parts=s.split(\",\");\n  let a2=a.set(0;1).append(2);\n  let m2=m.set(\"k\";1);\n  let v=mt m2.get(\"k\"){$ok:x x;$err:e 0};\n  <n+a2.get(0)+v+parts.len as i64+w.indexof(\"q\")\n};\n"
   },
   {
-   "id": "05218de31cd1",
+   "id": "3f63f7689dab",
    "src": "types/T009#0~del",
-   "text": "m=t;\nf=use(s:str;:@i64;w:@str;m:@(str:i64)):i64{\n  let n=s.len as i64+a.len as i64+w.len as i64+m.len as i64;\n  let c:bool=s.contains(\"x\");\n  let d:bool=m.contains(\"k\");\n  let parts=s.split(\",\");\n  let a2=a.set(0;1).append(2);\n  let m2=m.set(\"k\";1);\n  <n+a2.get(0)+m2.get(\"k\")+parts.len as i64+w.indexof(\"q\")\n};\n"
+   "text": "m=t;\nf=use(s:str;a:@i64;w:@str;m:@(str:i64)):i64{\n  let n=s.len as i64+a.len as i64+w.len as i64+m.len as i64;\n  let c:bool=s.contains(\"x\");\n  let d:bool=m.contains(\"k\");\n  let parts=s.split(\",\");\n  let a2=a.set(0;1).append(2);\n  let m2=m.set(\"k\";1);\n  let v=mt m2.get(\"k\"){$ok:x x;$er:e 0};\n  <n+a2.get(0)+v+parts.len as i64+w.indexof(\"q\")\n};\n"
   },
   {
-   "id": "f17cf99ed262",
+   "id": "99b9fd75cb23",
    "src": "types/T009#0~ins",
-   "text": "m=t;\nf=use(s:str;a:@i64;w:@str;m:@(str:i64)):i64|{\n  let n=s.len as i64+a.len as i64+w.len as i64+m.len as i64;\n  let c:bool=s.contains(\"x\");\n  let d:bool=m.contains(\"k\");\n  let parts=s.split(\",\");\n  let a2=a.set(0;1).append(2);\n  let m2=m.set(\"k\";1);\n  <n+a2.get(0)+m2.get(\"k\")+parts.len as i64+w.indexof(\"q\")\n};\n"
+   "text": "m=t;\nf=use(s:str;a:@i64;w:@str;m:@(str:i64)):i64{\n  let n=s.len as i64+a.len as i64+w.len as i64+m.len as i64;\n  let c:bool=s.contains(\"x\");\n  let d:bool=m.contains(\"k\");\n  let parts=s.split(\",\");\n  let a2=a.set(0;1).append(2);.\n  let m2=m.set(\"k\";1);\n  let v=mt m2.get(\"k\"){$ok:x x;$err:e 0};\n  <n+a2.get(0)+v+parts.len as i64+w.indexof(\"q\")\n};\n"
   },
   {
-   "id": "ecda89f97ce6",
+   "id": "43e71fd8ec3e",
    "src": "types/T009#0~ws",
-   "text": "m=t;\nf=use(s:str;a:@i64;w:@str;m:@(str:i64)):i64{\n  let n=s.len asi64+a.len as i64+w.len as i64+m.len as i64;\n  let c:bool=s.contains(\"x\");\n  let d:bool=m.contains(\"k\");\n  let parts=s.split(\",\");\n  let a2=a.set(0;1).append(2);\n  let m2=m.set(\"k\";1);\n  <n+a2.get(0)+m2.get(\"k\")+parts.len as i64+w.indexof(\"q\")\n};\n"
+   "text": "m=t;\nf=use(s:str;a:@i64;w:@str;m:@(str:i64)):i64{\n  let n=s.len as i64+a.len as i64+w.len as i64+m.len as i64;let c:bool=s.contains(\"x\");\n  let d:bool=m.contains(\"k\");\n  let parts=s.split(\",\");\n  let a2=a.set(0;1).append(2);\n  let m2=m.set(\"k\";1);\n  let v=mt m2.get(\"k\"){$ok:x x;$err:e 0};\n  <n+a2.get(0)+v+parts.len as i64+w.indexof(\"q\")\n};\n"
   },
   {
    "id": "74a32d61bb96",
@@ -2674,24 +2674,24 @@
    "text": "m=t;\nt=$e{$bad:i64};\nf=g(n:i64):i64!$e{if(n<0){<$e{$bad:n}};<n};\nf=use():i64{\n  let r=g(1);\n  let acc=mut.0;\n  acc=g(0-1);\n  let a=mt r {$ok:v v;$err:e 0};\n  let b=mt acc {$ok:v v;$err:e 0};\n  <a+b\n};"
   },
   {
-   "id": "cfda11c7812e",
+   "id": "02adc5b3b531",
    "src": "types/T011#0",
-   "text": "m=t;\nf=nm(k:i64):str{let m=@(1:\"one\";2:\"two\");let m2=m.set(3;\"three\");<m2.get(k)};\n"
+   "text": "m=t;\nf=nm(k:i64):str{let m=@(1:\"one\";2:\"two\");let m2=m.set(3;\"three\");<mt m2.get(k){$ok:v v;$err:e \"\"}};\n"
   },
   {
-   "id": "77c58b12130a",
+   "id": "9f24caec7765",
    "src": "types/T011#0~del",
-   "text": "m=t;\nf=nm(k:i64):str{let m=@(1:\"one\";2:\"two\");le m2=m.set(3;\"three\");<m2.get(k)};\n"
+   "text": "m=t;\nf=nm(k:i64):st{let m=@(1:\"one\";2:\"two\");let m2=m.set(3;\"three\");<mt m2.get(k){$ok:v v;$err:e \"\"}};\n"
   },
   {
-   "id": "6802b4d23ae1",
+   "id": "1066fb6c204f",
    "src": "types/T011#0~ins",
-   "text": "m=t;\nf=nm(k:i64):str{let m=@(1:\"one\";2:\"two\");let m2=m.set(3;;\"three\");<m2.get(k)};\n"
+   "text": "m=t;\nf=nm(1k:i64):str{let m=@(1:\"one\";2:\"two\");let m2=m.set(3;\"three\");<mt m2.get(k){$ok:v v;$err:e \"\"}};\n"
   },
   {
-   "id": "7df90bef9567",
+   "id": "afd7884c265d",
    "src": "types/T011#0~ws",
-   "text": "m=t;f=nm(k:i64):str{let m=@(1:\"one\";2:\"two\");let m2=m.set(3;\"three\");<m2.get(k)};\n"
+   "text": "m=t;f=nm(k:i64):str{let m=@(1:\"one\";2:\"two\");let m2=m.set(3;\"three\");<mt m2.get(k){$ok:v v;$err:e \"\"}};\n"
   },
   {
    "id": "3206ba3b4367",
@@ -3252,6 +3252,86 @@
    "id": "19ed00006eab",
    "src": "types/T039#0~ws",
    "text": "m=t;f=tag(s:str):str{<\"<\\(s)>\"};\nf=show(n:i64):str{<\"\\(tag(\"\\(n)\"))\"};\n"
+  },
+  {
+   "id": "6b28d8782a03",
+   "src": "types/T041#0",
+   "text": "m=t;\nf=k():i64{ let fv=fn(a:i64):i64{<a}; let a=\"x\"; <fv(1) };\nf=j():i64{ let a=@(1); let fv=fn(a:i64):i64{let q=a;<q+1}; <fv(2) };\n"
+  },
+  {
+   "id": "abd7a3659440",
+   "src": "types/T041#0~del",
+   "text": "m=t;\nf=k():i64{ let fv=fn(a:i64):i64{<a}; let a=\"x\"; <fv(1) };\nf=j():i64{ let a=@(1); let fv=fn(a:i64):i64{let q=a;<q+1}; <fv(2 };\n"
+  },
+  {
+   "id": "25de47426e01",
+   "src": "types/T041#0~ins",
+   "text": "m=t;\nf=k():i64{ let fv=fn(a:i64):i64{<a}; let a=\"x\"; <fv(1) };\nf=j():i64{ let a=@(1); let fv=fn(a:i64):i64{let q=a;<q+1}; <{fv(2) };\n"
+  },
+  {
+   "id": "169a20f9ff94",
+   "src": "types/T041#0~ws",
+   "text": "m=t;\nf=k():i64{ let fv=fn(a:i64):i64{<a}; leta=\"x\"; <fv(1) };\nf=j():i64{ let a=@(1); let fv=fn(a:i64):i64{let q=a;<q+1}; <fv(2) };\n"
+  },
+  {
+   "id": "c99d4d2f0ace",
+   "src": "types/T042#0",
+   "text": "m=t;\nf=k():i64{ let fv=fn(a:str):i64{<a}; let a=1; <fv(\"x\") };\n"
+  },
+  {
+   "id": "8af97055a346",
+   "src": "types/T042#0~del",
+   "text": "m=t;\nf=k():i64{ let fv=fn(a:str):i64{<a}; let a=1; <fv(\"x\" };\n"
+  },
+  {
+   "id": "07ba0b37261a",
+   "src": "types/T042#0~ins",
+   "text": "m=t;\nf=k():i64{ let fv=fn(a:str):i64{<a}; let a=1; <fv(\"|x\") };\n"
+  },
+  {
+   "id": "617e828e15bc",
+   "src": "types/T042#0~ws",
+   "text": "m=t;\nf=k():i64{ let fv=fn(a:str):i64{<a}; let a=1; <fv(\"x\")};\n"
+  },
+  {
+   "id": "a01403333124",
+   "src": "types/T043#0",
+   "text": "m=t;\nf=w(x:i64):i64{<x};\nf=main():i64{\n  sc{ let fv=fn(a:i64):i64{<a}; let a=sc w(1); let r=fv(2); };\n  <0\n};\n"
+  },
+  {
+   "id": "b2118963ab4c",
+   "src": "types/T043#0~del",
+   "text": "m=t;\nf=w(x:i64):i64{<x};\nf=main():i64{\n  sc{ lt fv=fn(a:i64):i64{<a}; let a=sc w(1); let r=fv(2); };\n  <0\n};\n"
+  },
+  {
+   "id": "cf595134f4be",
+   "src": "types/T043#0~ins",
+   "text": "m1=t;\nf=w(x:i64):i64{<x};\nf=main():i64{\n  sc{ let fv=fn(a:i64):i64{<a}; let a=sc w(1); let r=fv(2); };\n  <0\n};\n"
+  },
+  {
+   "id": "3339016db355",
+   "src": "types/T043#0~ws",
+   "text": "m=t;\nf=w(x:i64):i64{<x};\nf=main():i64{\n  sc{ let fv=fn(a:i64):i64{<a}; let a=sc w(1); let r=fv(2);};\n  <0\n};\n"
+  },
+  {
+   "id": "c2f9baa5b4a6",
+   "src": "types/T044#0",
+   "text": "m=p;\nt=$e{$x:$str};\nf=g():$str!$e{<\"abc\"};\nf=a():$str{<mt g(){$ok:v v.upper();$err:e \"\"}};\nf=b():$str!$e{let y=g()!$e; <y.upper()};\n"
+  },
+  {
+   "id": "5aede9e4b5e9",
+   "src": "types/T044#0~del",
+   "text": "m=p;\nt=$e{$x:$str};\nf=g():$str!$e{<\"abc\"};\nf=a():$str{<mt g(){$ok:v v.upper();$er:e \"\"}};\nf=b():$str!$e{let y=g()!$e; <y.upper()};\n"
+  },
+  {
+   "id": "9872b855cf45",
+   "src": "types/T044#0~ins",
+   "text": "m=p;\nt=$e{$x:$str};\nf=g():$str!$e{<\"abc\"};\nf=a():$str{<mt g(){$ok:v v.upper();$err:e \"\"}};\nf=b():$str<!$e{let y=g()!$e; <y.upper()};\n"
+  },
+  {
+   "id": "b0ada7db7c11",
+   "src": "types/T044#0~ws",
+   "text": "m=p;t=$e{$x:$str};\nf=g():$str!$e{<\"abc\"};\nf=a():$str{<mt g(){$ok:v v.upper();$err:e \"\"}};\nf=b():$str!$e{let y=g()!$e; <y.upper()};\n"
   },
   {
    "id": "2794e8b0c11f",
@@ -8139,6 +8219,146 @@
    "text": "m=test;\nf=g(c:bool):i64{<mt c{$yes:v 1}};\nf=main():i64{<0};\n"
   },
   {
+   "id": "6556cdc7a7f9",
+   "src": "diagnostics/D800#0",
+   "text": "m=test;\nlet g=mut.@(1);\nf=k():i64{{arena g=g.set(0;2)}<0};\n"
+  },
+  {
+   "id": "2b211bacfae7",
+   "src": "diagnostics/D800#0~del",
+   "text": "m=test;\nlet g=mut.@(1);\nf=k():i64{arena g=g.set(0;2)}<0};\n"
+  },
+  {
+   "id": "18a8f8ecc885",
+   "src": "diagnostics/D800#0~ins",
+   "text": "m=test;\nlet g=mut.@(1);\nf=k():xi64{{arena g=g.set(0;2)}<0};\n"
+  },
+  {
+   "id": "c6a61cf83372",
+   "src": "diagnostics/D800#0~ws",
+   "text": "m=test;\nletg=mut.@(1);\nf=k():i64{{arena g=g.set(0;2)}<0};\n"
+  },
+  {
+   "id": "67174ffe6dff",
+   "src": "diagnostics/D801#0",
+   "text": "m=test;\nlet g=mut.@(1;2);\nf=k():i64{{arena g=g.pop()}<0};\n"
+  },
+  {
+   "id": "3f0bd005fe35",
+   "src": "diagnostics/D801#0~del",
+   "text": "m=test;\net g=mut.@(1;2);\nf=k():i64{{arena g=g.pop()}<0};\n"
+  },
+  {
+   "id": "fe43c300d493",
+   "src": "diagnostics/D801#0~ins",
+   "text": "m=test;\nlet g=mut.@(1;2);\nf=k():i64{{arena g=g.po&p()}<0};\n"
+  },
+  {
+   "id": "9d67eaad5a8c",
+   "src": "diagnostics/D801#0~ws",
+   "text": "m=test;\nlet g=mut.@(1;2);\nf=k():i64{{arenag=g.pop()}<0};\n"
+  },
+  {
+   "id": "565a09ab3c2a",
+   "src": "diagnostics/D802#0",
+   "text": "m=test;\nlet g=mut.@(\"a\":1);\nf=k():i64{{arena g=g.set(\"b\";2)}<0};\n"
+  },
+  {
+   "id": "dee2d7cb7d96",
+   "src": "diagnostics/D802#0~del",
+   "text": "m=test;\nlet g=mut.@(a\":1);\nf=k():i64{{arena g=g.set(\"b\";2)}<0};\n"
+  },
+  {
+   "id": "85322090a65c",
+   "src": "diagnostics/D802#0~ins",
+   "text": "m=test;\nlet g=mut.@!(\"a\":1);\nf=k():i64{{arena g=g.set(\"b\";2)}<0};\n"
+  },
+  {
+   "id": "5de6b1df5b7a",
+   "src": "diagnostics/D802#0~ws",
+   "text": "m=test;\nlet g=mut.@(\"a\":1);\nf=k():i64{{arenag=g.set(\"b\";2)}<0};\n"
+  },
+  {
+   "id": "51b3a9d00502",
+   "src": "diagnostics/D803#0",
+   "text": "m=test;\nf=k():i64{let a=@(1;2);<a.pop()+1};\nf=j():i64{let a=mut.@(1;2);let m=mut.@(\"a\":1);{arena a=a.set(0;3);a=a.pop();m=m.set(\"b\";2)}<0};\n"
+  },
+  {
+   "id": "327f42e92f19",
+   "src": "diagnostics/D803#0~del",
+   "text": "m=test;\nf=k():i64{let a=@(1;2);<a.pop()+1};\nf=j():i64{let a=mut.@(1;2);let m=mut.@(\"a\":1);{arena a=a.set(0;3);aa.pop();m=m.set(\"b\";2)}<0};\n"
+  },
+  {
+   "id": "4c1d18ec72d6",
+   "src": "diagnostics/D803#0~ins",
+   "text": "m=test;\nf=k():i64{let a=@(1;2);<a.pop()+1};\nf=j():i64{let a=mut.@(1;2);let m=mut.@(\"a\":1);{arena a=xa.set(0;3);a=a.pop();m=m.set(\"b\";2)}<0};\n"
+  },
+  {
+   "id": "4c25f4774a24",
+   "src": "diagnostics/D803#0~ws",
+   "text": "m=test;\nf=k():i64{let a=@(1;2);<a.pop()+1};\nf=j():i64{leta=mut.@(1;2);let m=mut.@(\"a\":1);{arena a=a.set(0;3);a=a.pop();m=m.set(\"b\";2)}<0};\n"
+  },
+  {
+   "id": "5bd64b038d43",
+   "src": "diagnostics/D804#0",
+   "text": "m=p;\nt=$e{$x:$str};\nf=g():$str!$e{<\"abc\"};\nf=main():i64{ let y=g(); let u=y.split(\"b\"); <0 };\n"
+  },
+  {
+   "id": "833fdb9dd9f9",
+   "src": "diagnostics/D804#0~del",
+   "text": "m=p;\nt=$e{$x:$tr};\nf=g():$str!$e{<\"abc\"};\nf=main():i64{ let y=g(); let u=y.split(\"b\"); <0 };\n"
+  },
+  {
+   "id": "f9ddacf38d9d",
+   "src": "diagnostics/D804#0~ins",
+   "text": "m=p;\nt=$e{$x:$str};\nf=g():$str!$e{<\"abc\"};\nf=main():i64{ let y=g(); let u=y.split(\"b\"); <0if };\n"
+  },
+  {
+   "id": "57e4f5c35af8",
+   "src": "diagnostics/D804#0~ws",
+   "text": "m=p;\nt=$e{$x:$str};\nf=g():$str!$e{<\"abc\"};f=main():i64{ let y=g(); let u=y.split(\"b\"); <0 };\n"
+  },
+  {
+   "id": "946577c67122",
+   "src": "diagnostics/D805#0",
+   "text": "m=p;\nt=$e{$x:$str};\nf=g():$str!$e{<\"abc\"};\nf=main():i64{ let u=g().upper(); <0 };\n"
+  },
+  {
+   "id": "ba3c3891ea5a",
+   "src": "diagnostics/D805#0~del",
+   "text": "m=p;\nt=$e{$x:$str};\nf=g():$str!$e{<\"abc\";\nf=main():i64{ let u=g().upper(); <0 };\n"
+  },
+  {
+   "id": "31ae7499b290",
+   "src": "diagnostics/D805#0~ins",
+   "text": "m=p;\nt=$e{$x:$str};\nf=g():$str!$e{<\"abc\"};\nf=main():i64{ let u=g().upp:er(); <0 };\n"
+  },
+  {
+   "id": "51e482a51828",
+   "src": "diagnostics/D805#0~ws",
+   "text": "m=p;\nt=$e{$x:$str};\nf=g():$str!$e{<\"abc\"};\nf=main():i64{ let u=g().upper(); <0 };"
+  },
+  {
+   "id": "305b2109646b",
+   "src": "diagnostics/D806#0",
+   "text": "m=p;\ni=str:std.str;\nf=a(s:$str):$str{<str.slice(s;0;3).upper()};\nf=b(s:$str):$str{let u=str.slice(s;0;3); <u.upper()};\n"
+  },
+  {
+   "id": "e08259472b2d",
+   "src": "diagnostics/D806#0~del",
+   "text": "m=p;\n=str:std.str;\nf=a(s:$str):$str{<str.slice(s;0;3).upper()};\nf=b(s:$str):$str{let u=str.slice(s;0;3); <u.upper()};\n"
+  },
+  {
+   "id": "36af35dfa4a3",
+   "src": "diagnostics/D806#0~ins",
+   "text": "m=p;\ni=str:std.str;\nf=a(s:$str):$str{<str.slice(s;0;3).upper()};\nf1=b(s:$str):$str{let u=str.slice(s;0;3); <u.upper()};\n"
+  },
+  {
+   "id": "cfb62af0d4c8",
+   "src": "diagnostics/D806#0~ws",
+   "text": "m=p;\ni=str:std.str;\nf=a(s:$str):$str{<str.slice(s;0;3).upper()};\nf=b(s:$str):$str{letu=str.slice(s;0;3); <u.upper()};\n"
+  },
+  {
    "id": "6b6a46956827",
    "src": "standalone/test_127_10.tk",
    "text": "(* test_127_10.tk -- Epic 127.10: interpolated reads of an append-built\n * string array printed addresses. Nothing dangled: the mut.@() array was\n * never proven to hold strings when the element came through .append or\n * .push so .get(j) was typed i64. Covers interpolation-built concat-built\n * literal-built and push-built elements plus a seeded array and the array\n * concat form that already worked. *)\nm=test.m12710;\ni=io:std.io;\ni=s:std.str;\n\nf=cks(name:str;got:str;want:str):i64{\n  if(got==want){ io.println(s.concat(\"PASS \";name)) }\n  el{ io.println(s.concat(s.concat(s.concat(\"FAIL \";name);\" got=\");got)) };\n  <0\n};\n\nf=main():$i64{\n  let a=mut.@();\n  lp(let i=0;i<3;i=i+1){ let line=\"\\(i): item\"; a=a.append(line) };\n  cks(\"interp-let-append\";\"\\(a.get(0))|\\(a.get(2))\";\"0: item|2: item\");\n  let b=mut.@();\n  lp(let i=0;i<3;i=i+1){ b=b.append(\"\\(i)!\") };\n  cks(\"interp-direct-append\";\"\\(b.get(1))\";\"1!\");\n  let c=mut.@();\n  lp(let i=0;i<3;i=i+1){ let t=s.concat(s.fromint(i);\": c\"); c=c.append(t) };\n  cks(\"concat-let-append\";\"\\(c.get(2))\";\"2: c\");\n  let d=mut.@();\n  lp(let i=0;i<2;i=i+1){ d=d.append(s.concat(\"d\";s.fromint(i))) };\n  cks(\"concat-direct-append\";\"\\(d.get(1))\";\"d1\");\n  let e=mut.@();\n  lp(let i=0;i<2;i=i+1){ e=e.append(\"lit\") };\n  cks(\"literal-append\";\"\\(e.get(0))\\(e.get(1))\";\"litlit\");\n  let f=mut.@();\n  f=f.push(\"p0\"); f=f.push(\"p1\");\n  cks(\"push\";\"\\(f.get(1))\";\"p1\");\n  let g=mut.@(\"seed\");\n  g=g.append(\"\\(g.len)\");\n  cks(\"seeded\";\"\\(g.get(0)) \\(g.get(1))\";\"seed 1\");\n  let h=mut.@();\n  lp(let i=0;i<2;i=i+1){ h=h+@(\"\\(i): h\") };\n  cks(\"plus-at\";\"\\(h.get(1))\";\"1: h\");\n  let src=\"x y z\";\n  let w=mut.@();\n  lp(let i=0;i<3;i=i+1){ let piece=s.fields(src).get(i); w=w.append(\"[\\(piece)]\") };\n  cks(\"loop-join\";s.join(\"\";w);\"[x][y][z]\");\n  let joined=mut.@();\n  lp(let i=0;i<a.len;i=i+1){ joined=joined.append(\"\\(i)=\\(a.get(i))\") };\n  cks(\"read-then-append\";\"\\(joined.get(2))\";\"2=2: item\");\n  io.println(\"RESULT done\");\n  <0\n};\n"
@@ -8499,24 +8719,24 @@
    "text": "(* test_127_45.blocked.tk -- Epic 127.45: two faults on the same @@i64 path.\n *\n * (a) `j.print(@(@(1;2);@(3)))` printed element addresses ([4297005928,...]):\n *     the flat printer walked the outer block and printed each word verbatim,\n *     whether the nesting came from a literal, from main, or from json handles\n *     (id 0057, chunk).\n * (b) `xs.slice(a;b)` on an @i64 returned zeros: there was no array slice glue\n *     at all, and the UFCS `slice` entry in src/llvm.c resolves to\n *     tk_str_slice_w unconditionally, which ran strlen over the backing block\n *     (the 127.11 routing class -- the element size was never the problem).\n *\n * Glue side (DONE): tk_json_encarr_w / tk_json_printarr_w recurseper nesting\n * level (127.44 commit) and tk_arr_slice_w (src/stdlib/collections_glue.c) is\n * the array receiver's slice -- half-open, clamped, one word per element.\n * Covered by test/stdlib/test_json.c and test/stdlib/test_map.c.\n *\n * Still blocked on src/llvm.c: the j.print/j.enc dispatch must pass the nesting\n * depth, and `slice` must route to tk_arr_slice_w for a proven-array receiver.\n * See the 127.41 bundle notes. Rename to test_127_45.tk once that lands. *)\nm=test.j12745;\ni=io:std.io;\ni=j:std.json;\ni=s:std.str;\n\nf=cks(name:str;got:str;want:str):i64{\n  if(got==want){ io.println(s.concat(\"PASS \";name)) }\n  el{ io.println(s.concat(s.concat(s.concat(\"FAIL \";name);\" got=\");got)) };\n  <0\n};\n\nf=chunk(arr:@i64;k:i64):@@i64{\n  let n=arr.len;\n  let result=mut.@();\n  lp(let i=0;i<n;i=i+k){\n    let e=mut.0;\n    e=i+k;\n    if(e>n){e=n};\n    result=result+@(arr.slice(i;e));\n  };\n  <result\n};\n\nf=main():$i64{\n  cks(\"enc-nested-lit\";j.enc(@(@(1;2);@(3)));\"[[1,2],[3]]\");\n  let xs=@(10;20;30;40);\n  cks(\"slice-mid\";j.enc(xs.slice(1;3));\"[20,30]\");\n  cks(\"slice-all\";j.enc(xs.slice(0;4));\"[10,20,30,40]\");\n  cks(\"slice-empty\";j.enc(xs.slice(2;2));\"[]\");\n  cks(\"slice-src-intact\";j.enc(xs);\"[10,20,30,40]\");\n  cks(\"chunk\";j.enc(chunk(@(1;2;3;4;5);2));\"[[1,2],[3,4],[5]]\");\n  (* must print nested arrays, not addresses *)\n  j.print(@(@(1;2);@(3)));\n  <0\n};\n"
   },
   {
-   "id": "e88096caf7ab",
+   "id": "a2b354d4277d",
    "src": "standalone/test_127_46.tk",
-   "text": "(* test_127_46.tk -- Epic 127.46: a FRESH binding of a `.set` result\n * (`let m2=m.set(k;v)`) was untagged, so m2's later map ops dispatched as\n * arrays and trapped RT003. The assign form `m=m.set(…)` always worked. The\n * result now carries the receiver's map tag, key and value kinds included. *)\nm=test.m12746;\ni=io:std.io;\ni=s:std.str;\n\nf=cks(name:str;got:str;want:str):i64{\n  if(got==want){ io.println(s.concat(\"PASS \";name)) }\n  el{ io.println(s.concat(s.concat(s.concat(\"FAIL \";name);\" got=\");got)) };\n  <0\n};\n\nf=main():$i64{\n  let m=@(\"a\":1);\n  let m2=m.set(\"b\";2);\n  cks(\"fresh-set-len\";\"\\(m2.len)\";\"2\");\n  cks(\"fresh-set-get\";\"\\(m2.get(\"b\"))\";\"2\");\n  (* NB: `m.len` is deliberately not asserted here — tk_map_set_w mutates the\n   * receiver in place, so the old binding sees the new key. That is a separate\n   * (map value-semantics) question from 127.46's result tagging. *)\n  cks(\"fresh-set-contains\";\"\\(m2.contains(\"b\"))\";\"true\");\n  cks(\"fresh-set-getor\";\"\\(m2.getor(\"zz\";7))\";\"7\");\n  cks(\"fresh-set-keys\";\"\\(m2.keys.len)\";\"2\");\n  let t=@(\"x\":\"y\");\n  let t2=t.set(\"p\";\"q\");\n  cks(\"fresh-set-str-value\";\"\\(t2.get(\"p\"))\";\"q\");\n  cks(\"fresh-set-str-value-kept\";\"\\(t2.get(\"x\"))\";\"y\");\n  let n=@(1:10);\n  let n2=n.set(2;20);\n  cks(\"fresh-set-int-key\";\"\\(n2.get(2)) \\(n2.len)\";\"20 2\");\n  cks(\"fresh-set-int-keys-prop\";\"\\(n2.keys.0)\";\"1\");\n  let m3=m2.set(\"c\";3);\n  cks(\"chained-fresh-set\";\"\\(m3.len) \\(m3.get(\"c\"))\";\"3 3\");\n  let a=mut.@(\"k\":1);\n  a=a.set(\"k2\";2);\n  cks(\"assign-form-unchanged\";\"\\(a.len)\";\"2\");\n  <0\n};\n"
+   "text": "(* test_127_46.tk -- Epic 127.46: a FRESH binding of a `.set` result\n * (`let m2=m.set(k;v)`) was untagged, so m2's later map ops dispatched as\n * arrays and trapped RT003. The assign form `m=m.set(…)` always worked. The\n * result now carries the receiver's map tag, key and value kinds included.\n * 127.650: the checker types that result as the receiver's map, so its\n * `.get` is the union V!$err and is unwrapped with `mt` like any lookup. *)\nm=test.m12746;\ni=io:std.io;\ni=s:std.str;\n\nf=cks(name:str;got:str;want:str):i64{\n  if(got==want){ io.println(s.concat(\"PASS \";name)) }\n  el{ io.println(s.concat(s.concat(s.concat(\"FAIL \";name);\" got=\");got)) };\n  <0\n};\n\nf=main():$i64{\n  let m=@(\"a\":1);\n  let m2=m.set(\"b\";2);\n  cks(\"fresh-set-len\";\"\\(m2.len)\";\"2\");\n  cks(\"fresh-set-get\";\"\\(mt m2.get(\"b\"){$ok:v v;$err:e 0})\";\"2\");\n  (* NB: `m.len` is deliberately not asserted here — tk_map_set_w mutates the\n   * receiver in place, so the old binding sees the new key. That is a separate\n   * (map value-semantics) question from 127.46's result tagging. *)\n  cks(\"fresh-set-contains\";\"\\(m2.contains(\"b\"))\";\"true\");\n  cks(\"fresh-set-getor\";\"\\(m2.getor(\"zz\";7))\";\"7\");\n  cks(\"fresh-set-keys\";\"\\(m2.keys.len)\";\"2\");\n  let t=@(\"x\":\"y\");\n  let t2=t.set(\"p\";\"q\");\n  cks(\"fresh-set-str-value\";\"\\(mt t2.get(\"p\"){$ok:v v;$err:e \"\"})\";\"q\");\n  cks(\"fresh-set-str-value-kept\";\"\\(mt t2.get(\"x\"){$ok:v v;$err:e \"\"})\";\"y\");\n  let n=@(1:10);\n  let n2=n.set(2;20);\n  cks(\"fresh-set-int-key\";\"\\(mt n2.get(2){$ok:v v;$err:e 0}) \\(n2.len)\";\"20 2\");\n  cks(\"fresh-set-int-keys-prop\";\"\\(n2.keys.0)\";\"1\");\n  let m3=m2.set(\"c\";3);\n  cks(\"chained-fresh-set\";\"\\(m3.len) \\(mt m3.get(\"c\"){$ok:v v;$err:e 0})\";\"3 3\");\n  let a=mut.@(\"k\":1);\n  a=a.set(\"k2\";2);\n  cks(\"assign-form-unchanged\";\"\\(a.len)\";\"2\");\n  <0\n};\n"
   },
   {
-   "id": "4c2254761618",
+   "id": "7d5ba4ccb379",
    "src": "standalone/test_127_46.tk~del",
-   "text": "(* test_127_46.tk -- Epic 127.46: a FRESH binding of a `.set` result\n * (`let m2=m.set(k;v)`) was untagged, so m2's later map ops dispatched as\n * arrays and trapped RT003. The assign form `m=m.set(…)` always worked. The\n * result now carries the receiver's map tag, key and value kinds included. *)\nm=test.m12746;\ni=io:std.io;\ni=s:std.str;\n\nf=cks(name:str;got:str;want:str):i64{\n  if(got==want){ io.println(s.concat(\"PASS \";name)) }\n  el{ io.println(s.concat(s.concat(s.concat(\"FAIL \";name);\" got=\");got)) };\n  <0\n};\n\nf=main():$i64{\n  let m=@(\"a\":1);\n  let m2=m.set(\"b\";2);\n  cks(\"fresh-set-len\";\"\\(m2.len)\";\"2\");\n  cks(\"fresh-set-get\";\"\\(m2.get(\"b\"))\";\"2\");\n  (* NB: `m.len` is deliberately not asserted here — tk_map_et_w mutates the\n   * receiver in place, so the old binding sees the new key. That is a separate\n   * (map value-semantics) question from 127.46's result tagging. *)\n  cks(\"fresh-set-contains\";\"\\(m2.contains(\"b\"))\";\"true\");\n  cks(\"fresh-set-getor\";\"\\(m2.getor(\"zz\";7))\";\"7\");\n  cks(\"fresh-set-keys\";\"\\(m2.keys.len)\";\"2\");\n  let t=@(\"x\":\"y\");\n  let t2=t.set(\"p\";\"q\");\n  cks(\"fresh-set-str-value\";\"\\(t2.get(\"p\"))\";\"q\");\n  cks(\"fresh-set-str-value-kept\";\"\\(t2.get(\"x\"))\";\"y\");\n  let n=@(1:10);\n  let n2=n.set(2;20);\n  cks(\"fresh-set-int-key\";\"\\(n2.get(2)) \\(n2.len)\";\"20 2\");\n  cks(\"fresh-set-int-keys-prop\";\"\\(n2.keys.0)\";\"1\");\n  let m3=m2.set(\"c\";3);\n  cks(\"chained-fresh-set\";\"\\(m3.len) \\(m3.get(\"c\"))\";\"3 3\");\n  let a=mut.@(\"k\":1);\n  a=a.set(\"k2\";2);\n  cks(\"assign-form-unchanged\";\"\\(a.len)\";\"2\");\n  <0\n};\n"
+   "text": "(* test_127_46.tk -- Epic 127.46: a FRESH binding of a `.set` result\n * (`let m2=m.set(k;v)`) was untagged, so m2's later map ops dispatched as\n * arrays and trapped RT003. The assign form `m=m.set(…)` always worked. The\n * result now carries the receiver's map tag, key and value kinds included.\n * 127.650: the checker types that result as the receiver's map, so its\n * `.get` is the union V!$err and is unwrapped with `mt` like any lookup. *)\nm=test.m12746;\ni=io:std.io;\ni=s:std.str;\n\nf=cks(name:str;got:str;want:str):i64{\n  if(got==want){ io.println(s.concat(\"PASS \";name)) }\n  el{ io.println(s.concat(s.concat(s.concat(\"FAIL \";name);\" got=\");got)) };\n  <0\n};\n\nf=main():$i64{\n  let m=@(\"a\":1);\n  let m2=m.set(\"b\";2);\n  cks(\"fresh-set-len\";\"\\(m2.len)\";\"2\");\n  cks(\"fresh-set-get\";\"\\(mt m2.get(\"b\"){$ok:v v;$err:e 0})\";\"2\");\n  (* NB: `m.len` is deliberately not asserted here — tk_map_set_w mutates the\n   * receiver in place, so the old binding sees the new key. That is a separate\n   * (map value-semantics) question from 127.46's result tagging. *)\n  cks(\"fresh-set-contains\";\"\\(m2.contains(\"b\"))\";\"true\");\n  cks(\"fresh-set-getor\";\"\\(m2.getor(\"zz\";7))\";\"7\");\n  cks(\"fresh-set-keys\";\"\\(m2.keys.len)\";\"2\");\n  let t=@(\"x\":\"y\";\n  let t2=t.set(\"p\";\"q\");\n  cks(\"fresh-set-str-value\";\"\\(mt t2.get(\"p\"){$ok:v v;$err:e \"\"})\";\"q\");\n  cks(\"fresh-set-str-value-kept\";\"\\(mt t2.get(\"x\"){$ok:v v;$err:e \"\"})\";\"y\");\n  let n=@(1:10);\n  let n2=n.set(2;20);\n  cks(\"fresh-set-int-key\";\"\\(mt n2.get(2){$ok:v v;$err:e 0}) \\(n2.len)\";\"20 2\");\n  cks(\"fresh-set-int-keys-prop\";\"\\(n2.keys.0)\";\"1\");\n  let m3=m2.set(\"c\";3);\n  cks(\"chained-fresh-set\";\"\\(m3.len) \\(mt m3.get(\"c\"){$ok:v v;$err:e 0})\";\"3 3\");\n  let a=mut.@(\"k\":1);\n  a=a.set(\"k2\";2);\n  cks(\"assign-form-unchanged\";\"\\(a.len)\";\"2\");\n  <0\n};\n"
   },
   {
-   "id": "8ad9b12524ad",
+   "id": "07757f4c00dc",
    "src": "standalone/test_127_46.tk~ins",
-   "text": "(* test_127_46.tk -- Epic 127.46: a FRESH binding of a `.set` result\n * (`let m2=m.set(k;v)`) was untagged, so m2's later map ops dispatched as\n * arrays and trapped RT003. The assign form `m=m.set(…)` always worked. The\n * result now carries the receiver's map tag, key and value kinds included. *)\nm=test.m12746;\ni=io:std.io;\ni=s:s@td.str;\n\nf=cks(name:str;got:str;want:str):i64{\n  if(got==want){ io.println(s.concat(\"PASS \";name)) }\n  el{ io.println(s.concat(s.concat(s.concat(\"FAIL \";name);\" got=\");got)) };\n  <0\n};\n\nf=main():$i64{\n  let m=@(\"a\":1);\n  let m2=m.set(\"b\";2);\n  cks(\"fresh-set-len\";\"\\(m2.len)\";\"2\");\n  cks(\"fresh-set-get\";\"\\(m2.get(\"b\"))\";\"2\");\n  (* NB: `m.len` is deliberately not asserted here — tk_map_set_w mutates the\n   * receiver in place, so the old binding sees the new key. That is a separate\n   * (map value-semantics) question from 127.46's result tagging. *)\n  cks(\"fresh-set-contains\";\"\\(m2.contains(\"b\"))\";\"true\");\n  cks(\"fresh-set-getor\";\"\\(m2.getor(\"zz\";7))\";\"7\");\n  cks(\"fresh-set-keys\";\"\\(m2.keys.len)\";\"2\");\n  let t=@(\"x\":\"y\");\n  let t2=t.set(\"p\";\"q\");\n  cks(\"fresh-set-str-value\";\"\\(t2.get(\"p\"))\";\"q\");\n  cks(\"fresh-set-str-value-kept\";\"\\(t2.get(\"x\"))\";\"y\");\n  let n=@(1:10);\n  let n2=n.set(2;20);\n  cks(\"fresh-set-int-key\";\"\\(n2.get(2)) \\(n2.len)\";\"20 2\");\n  cks(\"fresh-set-int-keys-prop\";\"\\(n2.keys.0)\";\"1\");\n  let m3=m2.set(\"c\";3);\n  cks(\"chained-fresh-set\";\"\\(m3.len) \\(m3.get(\"c\"))\";\"3 3\");\n  let a=mut.@(\"k\":1);\n  a=a.set(\"k2\";2);\n  cks(\"assign-form-unchanged\";\"\\(a.len)\";\"2\");\n  <0\n};\n"
+   "text": "(* test_127_46.tk -- Epic 127.46: a FRESH binding of a `.set` result\n * (`let m2=m.set(k;v)`) was untagged, so m2's later map ops dispatched as\n * arrays and trapped RT003. The assign form `m=m.set(…)` always worked. The\n * result now carries the receiver's map tag, key and value kinds included.\n * 127.650: the checker types that result as the receiver's map, so its\n * `.get` is the union V!$err and ifis unwrapped with `mt` like any lookup. *)\nm=test.m12746;\ni=io:std.io;\ni=s:std.str;\n\nf=cks(name:str;got:str;want:str):i64{\n  if(got==want){ io.println(s.concat(\"PASS \";name)) }\n  el{ io.println(s.concat(s.concat(s.concat(\"FAIL \";name);\" got=\");got)) };\n  <0\n};\n\nf=main():$i64{\n  let m=@(\"a\":1);\n  let m2=m.set(\"b\";2);\n  cks(\"fresh-set-len\";\"\\(m2.len)\";\"2\");\n  cks(\"fresh-set-get\";\"\\(mt m2.get(\"b\"){$ok:v v;$err:e 0})\";\"2\");\n  (* NB: `m.len` is deliberately not asserted here — tk_map_set_w mutates the\n   * receiver in place, so the old binding sees the new key. That is a separate\n   * (map value-semantics) question from 127.46's result tagging. *)\n  cks(\"fresh-set-contains\";\"\\(m2.contains(\"b\"))\";\"true\");\n  cks(\"fresh-set-getor\";\"\\(m2.getor(\"zz\";7))\";\"7\");\n  cks(\"fresh-set-keys\";\"\\(m2.keys.len)\";\"2\");\n  let t=@(\"x\":\"y\");\n  let t2=t.set(\"p\";\"q\");\n  cks(\"fresh-set-str-value\";\"\\(mt t2.get(\"p\"){$ok:v v;$err:e \"\"})\";\"q\");\n  cks(\"fresh-set-str-value-kept\";\"\\(mt t2.get(\"x\"){$ok:v v;$err:e \"\"})\";\"y\");\n  let n=@(1:10);\n  let n2=n.set(2;20);\n  cks(\"fresh-set-int-key\";\"\\(mt n2.get(2){$ok:v v;$err:e 0}) \\(n2.len)\";\"20 2\");\n  cks(\"fresh-set-int-keys-prop\";\"\\(n2.keys.0)\";\"1\");\n  let m3=m2.set(\"c\";3);\n  cks(\"chained-fresh-set\";\"\\(m3.len) \\(mt m3.get(\"c\"){$ok:v v;$err:e 0})\";\"3 3\");\n  let a=mut.@(\"k\":1);\n  a=a.set(\"k2\";2);\n  cks(\"assign-form-unchanged\";\"\\(a.len)\";\"2\");\n  <0\n};\n"
   },
   {
-   "id": "00b5789cb9c2",
+   "id": "17f1e8e6ce60",
    "src": "standalone/test_127_46.tk~ws",
-   "text": "(* test_127_46.tk -- Epic 127.46: a FRESH binding of a `.set` result\n * (`let m2=m.set(k;v)`) was untagged, so m2's later map ops dispatched as\n * arrays and trapped RT003. Theassign form `m=m.set(…)` always worked. The\n * result now carries the receiver's map tag, key and value kinds included. *)\nm=test.m12746;\ni=io:std.io;\ni=s:std.str;\n\nf=cks(name:str;got:str;want:str):i64{\n  if(got==want){ io.println(s.concat(\"PASS \";name)) }\n  el{ io.println(s.concat(s.concat(s.concat(\"FAIL \";name);\" got=\");got)) };\n  <0\n};\n\nf=main():$i64{\n  let m=@(\"a\":1);\n  let m2=m.set(\"b\";2);\n  cks(\"fresh-set-len\";\"\\(m2.len)\";\"2\");\n  cks(\"fresh-set-get\";\"\\(m2.get(\"b\"))\";\"2\");\n  (* NB: `m.len` is deliberately not asserted here — tk_map_set_w mutates the\n   * receiver in place, so the old binding sees the new key. That is a separate\n   * (map value-semantics) question from 127.46's result tagging. *)\n  cks(\"fresh-set-contains\";\"\\(m2.contains(\"b\"))\";\"true\");\n  cks(\"fresh-set-getor\";\"\\(m2.getor(\"zz\";7))\";\"7\");\n  cks(\"fresh-set-keys\";\"\\(m2.keys.len)\";\"2\");\n  let t=@(\"x\":\"y\");\n  let t2=t.set(\"p\";\"q\");\n  cks(\"fresh-set-str-value\";\"\\(t2.get(\"p\"))\";\"q\");\n  cks(\"fresh-set-str-value-kept\";\"\\(t2.get(\"x\"))\";\"y\");\n  let n=@(1:10);\n  let n2=n.set(2;20);\n  cks(\"fresh-set-int-key\";\"\\(n2.get(2)) \\(n2.len)\";\"20 2\");\n  cks(\"fresh-set-int-keys-prop\";\"\\(n2.keys.0)\";\"1\");\n  let m3=m2.set(\"c\";3);\n  cks(\"chained-fresh-set\";\"\\(m3.len) \\(m3.get(\"c\"))\";\"3 3\");\n  let a=mut.@(\"k\":1);\n  a=a.set(\"k2\";2);\n  cks(\"assign-form-unchanged\";\"\\(a.len)\";\"2\");\n  <0\n};\n"
+   "text": "(* test_127_46.tk -- Epic 127.46: a FRESH binding of a `.set` result\n * (`let m2=m.set(k;v)`) was untagged, so m2's later map ops dispatched as\n * arrays and trapped RT003. The assign form `m=m.set(…)` always worked. The\n * result now carries the receiver's map tag, key and value kinds included.\n * 127.650: the checker types that result as the receiver's map, so its\n * `.get` is the union V!$err and is unwrapped with `mt` like any lookup. *)\nm=test.m12746;\ni=io:std.io;\ni=s:std.str;f=cks(name:str;got:str;want:str):i64{\n  if(got==want){ io.println(s.concat(\"PASS \";name)) }\n  el{ io.println(s.concat(s.concat(s.concat(\"FAIL \";name);\" got=\");got)) };\n  <0\n};\n\nf=main():$i64{\n  let m=@(\"a\":1);\n  let m2=m.set(\"b\";2);\n  cks(\"fresh-set-len\";\"\\(m2.len)\";\"2\");\n  cks(\"fresh-set-get\";\"\\(mt m2.get(\"b\"){$ok:v v;$err:e 0})\";\"2\");\n  (* NB: `m.len` is deliberately not asserted here — tk_map_set_w mutates the\n   * receiver in place, so the old binding sees the new key. That is a separate\n   * (map value-semantics) question from 127.46's result tagging. *)\n  cks(\"fresh-set-contains\";\"\\(m2.contains(\"b\"))\";\"true\");\n  cks(\"fresh-set-getor\";\"\\(m2.getor(\"zz\";7))\";\"7\");\n  cks(\"fresh-set-keys\";\"\\(m2.keys.len)\";\"2\");\n  let t=@(\"x\":\"y\");\n  let t2=t.set(\"p\";\"q\");\n  cks(\"fresh-set-str-value\";\"\\(mt t2.get(\"p\"){$ok:v v;$err:e \"\"})\";\"q\");\n  cks(\"fresh-set-str-value-kept\";\"\\(mt t2.get(\"x\"){$ok:v v;$err:e \"\"})\";\"y\");\n  let n=@(1:10);\n  let n2=n.set(2;20);\n  cks(\"fresh-set-int-key\";\"\\(mt n2.get(2){$ok:v v;$err:e 0}) \\(n2.len)\";\"20 2\");\n  cks(\"fresh-set-int-keys-prop\";\"\\(n2.keys.0)\";\"1\");\n  let m3=m2.set(\"c\";3);\n  cks(\"chained-fresh-set\";\"\\(m3.len) \\(mt m3.get(\"c\"){$ok:v v;$err:e 0})\";\"3 3\");\n  let a=mut.@(\"k\":1);\n  a=a.set(\"k2\";2);\n  cks(\"assign-form-unchanged\";\"\\(a.len)\";\"2\");\n  <0\n};\n"
   },
   {
    "id": "b8eaac44d13e",
