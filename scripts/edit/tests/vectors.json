@@ -1,0 +1,90 @@
+{
+ "story": "131.57",
+ "format": "toke edit format v1 (srw): SEARCH/REPLACE blocks matched over toke tokens (whitespace and comments ignored); see docs/spec/edit-format-v0.4.md",
+ "vectors": [
+  {
+   "name": "readable-to-min",
+   "note": "block written against an indented layout applies to the --min layout",
+   "text": "m=main;f=main():i64{let a=1;<a};\n",
+   "patch": "f.tk\n<<<<<<< SEARCH\n  let a=1;\n\n=======\n  let a=2;\n\n>>>>>>> REPLACE\n",
+   "expect": "m=main;f=main():i64{let a=2;<a};\n"
+  },
+  {
+   "name": "min-to-readable",
+   "note": "block written against --min applies to an indented layout; the target keeps its layout outside the matched region; inside it, the replacement text is used as written",
+   "text": "m=main;\nf=main():i64{\n  let a=1;\n  <a\n};\n",
+   "patch": "f.tk\n<<<<<<< SEARCH\n{let a=1;<a}\n=======\n{let a=2;<a}\n>>>>>>> REPLACE\n",
+   "expect": "m=main;\nf=main():i64{let a=2;<a};\n"
+  },
+  {
+   "name": "multi-block",
+   "note": "blocks apply in order",
+   "text": "f=g():i64{let x=1;let y=2;<x+y};",
+   "patch": "f.tk\n<<<<<<< SEARCH\nx=1\n=======\nx=3\n>>>>>>> REPLACE\n<<<<<<< SEARCH\ny=2\n=======\ny=4\n>>>>>>> REPLACE\n",
+   "expect": "f=g():i64{let x=3;let y=4;<x+y};"
+  },
+  {
+   "name": "deletion",
+   "note": "empty replace deletes",
+   "text": "f=g():i64{let x=1;let y=2;<y};",
+   "patch": "f.tk\n<<<<<<< SEARCH\nlet x=1;\n=======\n\n>>>>>>> REPLACE\n",
+   "expect": "f=g():i64{let y=2;<y};"
+  },
+  {
+   "name": "token-boundary",
+   "note": "match starts on a token boundary: xx is not x",
+   "text": "f=g():i64{let xx=1;let x=1;<x};",
+   "patch": "f.tk\n<<<<<<< SEARCH\nlet x=1\n=======\nlet x=5\n>>>>>>> REPLACE\n",
+   "expect": "f=g():i64{let xx=1;let x=5;<x};"
+  },
+  {
+   "name": "glue-guard",
+   "note": "replacement next to a word keeps its own tokens",
+   "text": "m=main;f=g():i64{let x=1;<x};",
+   "patch": "f.tk\n<<<<<<< SEARCH\nx=1\n=======\ny=1\n>>>>>>> REPLACE\n<<<<<<< SEARCH\n<x\n=======\n<y\n>>>>>>> REPLACE\n",
+   "expect": "m=main;f=g():i64{let y=1;<y};"
+  },
+  {
+   "name": "string-whitespace",
+   "note": "whitespace inside a string literal is significant: refused",
+   "text": "f=g():$str{<\"a  b\"};",
+   "patch": "f.tk\n<<<<<<< SEARCH\n\"a b\"\n=======\n\"c\"\n>>>>>>> REPLACE\n",
+   "error": true
+  },
+  {
+   "name": "ambiguous",
+   "note": "search text matches twice: refused, never applied at the first",
+   "text": "f=g():i64{let x=1;let y=1;<x};",
+   "patch": "f.tk\n<<<<<<< SEARCH\n=1;\n=======\n=2;\n>>>>>>> REPLACE\n",
+   "error": true
+  },
+  {
+   "name": "missing",
+   "note": "search text not present: refused",
+   "text": "f=g():i64{<1};",
+   "patch": "f.tk\n<<<<<<< SEARCH\n<2\n=======\n<3\n>>>>>>> REPLACE\n",
+   "error": true
+  },
+  {
+   "name": "comment-ignored",
+   "note": "comments are not tokens (design.md; tkc --min drops them): the block matches across one, and a comment inside the matched region goes with it",
+   "text": "f=g():i64{(* keep *)<1};",
+   "patch": "f.tk\n<<<<<<< SEARCH\n{<1\n=======\n{<2\n>>>>>>> REPLACE\n",
+   "expect": "f=g():i64{<2};"
+  },
+  {
+   "name": "interp",
+   "note": "an interpolated string is one token, matched byte for byte",
+   "text": "f=g(a:i64):$str{<\"v=\\(a + 1)\"};",
+   "patch": "f.tk\n<<<<<<< SEARCH\n\"v=\\(a + 1)\"\n=======\n\"v=\\(a+2)\"\n>>>>>>> REPLACE\n",
+   "expect": "f=g(a:i64):$str{<\"v=\\(a+2)\"};"
+  },
+  {
+   "name": "comment-written-against-commented",
+   "note": "a block whose context holds a comment applies to --min text, which has none",
+   "text": "m=main;f=main():i64{let a=1;<a};\n",
+   "patch": "f.tk\n<<<<<<< SEARCH\n  (* the seed *)\n  let a=1;\n\n=======\n  (* the seed *)\n  let a=2;\n\n>>>>>>> REPLACE\n",
+   "expect": "m=main;f=main():i64{let a=2;<a};\n"
+  }
+ ]
+}
