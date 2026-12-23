@@ -1,0 +1,29 @@
+id: D798
+series: D
+description: "127.570: sc tasks that check clean -- a read in a nested block, a read on both branches, a copy read, an array and a map of handles read by element (in a loop, and by an mt arm), and an annotated handle; no E9036 at --check"
+input: |
+  m=test;
+  t=$oops{code:i64};
+  f=ld(x:i64):i64!$oops{<x};
+  f=w(x:i64):i64{<x};
+  f=main():i64!$oops{
+    let n=mut.0;
+    sc{ let h=sc ld(1); sc{ n=n+h()!$oops; }; };
+    sc{ let h=sc ld(2); let r=if(n>0){h()}el{h()}; n=n+r!$oops; };
+    sc{ let h=sc ld(3); let g=h; n=n+g()!$oops; };
+    sc{
+      let hs=mut.@(sc():i64!$oops);
+      lp(let i=0;i<3;i=i+1){ hs=hs.append(sc ld(i)); };
+      lp(let i=0;i<3;i=i+1){ n=n+hs.get(i)()!$oops; };
+    };
+    sc{
+      let mm=mut.@($str:sc():i64!$oops);
+      mm=mm.set("a";sc ld(4));
+      n=n+(mt mm.get("a") {$ok:h h()!$oops;$err:e 0});
+    };
+    sc{ let k:sc():i64=sc w(5); sc w(6); n=n+k(); };
+    <n
+  };
+expected_exit_code: 0
+expected_error_codes: []
+expected_absent_codes: ["E4031", "E4026", "E4082", "E4083", "E4084", "E4085", "E5003", "E9036"]

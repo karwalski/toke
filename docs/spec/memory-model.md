@@ -129,7 +129,7 @@ The starting thread and the task therefore never observe a write by the other.
 A thread does not leave an `sc` block, by any exit, until every task started in it has completed (`semantics.md` §7.1.5). Task lifetimes are therefore contained within the block that started them. This is a checked property, not a convention:
 
 - the join is emitted on **every** exit edge of the block: falling off the end, `<` / `rt`, `<` in an `mt` arm, `br` out of an enclosing `lp`, and `!` propagation (*implemented by 127.571*);
-- a task handle cannot outlive its block: it cannot be returned, stored outside the block, passed as an argument or captured (E4083, `semantics.md` §7.1.6; *implemented by 127.570*).
+- a task handle cannot outlive its block: it cannot be returned, stored outside the block, passed as an argument or captured (E4083, `semantics.md` §7.1.6; *checked since 127.570*).
 
 Because nothing can refer to a task after its block, the runtime releases the block's task descriptors at its exit (§1.3 item 4).
 
@@ -139,7 +139,7 @@ A task's result is handed to the reader of its handle (`h()`) by the return rule
 
 ### 3.5 Tasks and `{arena}` Blocks
 
-Regions are per thread (ADR-0016 D3). A task allocates on its own thread outside any region of the thread that started it. A task expression inside an `{arena}` block must belong to an `sc` block that is also inside that `{arena}` block (E5003, `semantics.md` §7.1.9; *implemented by 127.570*), so the region outlives every task that can read values captured from it. A thread that runs a queued task inline masks its own region stack while it does (ADR-0017 O4, recorded for the ADR-0016 implementation), so the task allocates exactly as it would on a worker.
+Regions are per thread (ADR-0016 D3). A task allocates on its own thread outside any region of the thread that started it. A task expression inside an `{arena}` block must belong to an `sc` block that is also inside that `{arena}` block (E5003, `semantics.md` §7.1.9; *checked since 127.570*), so the region outlives every task that can read values captured from it. A thread that runs a queued task inline masks its own region stack while it does (ADR-0017 O4, recorded for the ADR-0016 implementation), so the task allocates exactly as it would on a worker.
 
 ---
 

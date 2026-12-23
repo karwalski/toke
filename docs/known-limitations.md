@@ -102,11 +102,12 @@ The side effects of concurrent tasks interleave in an unspecified order; each
 single output write is atomic (semantics.md §7.1.8). For HTTP servers, ooke
 uses pre-fork for scaling.
 
-**Status (2026-11-28):** the construct above is specified, not yet
-implemented. It lands with stories 127.569 (parser), 127.570 (checker),
-127.571 (lowering and runtime) and 127.572, which withdraws `std.task` and
-the `spawn` form (E2038). Until then the shipped compiler accepts only the
-earlier form those stories replace.
+**Status (2026-12-23):** the construct above is specified and checked, not
+yet compiled. The parser (127.569) and the checker (127.570) have landed:
+`--check` types `sc E` and `sc():T` and enforces their rules. Lowering and
+runtime land with 127.571, and 127.572 withdraws `std.task` and the `spawn`
+form (E2038). Until 127.571 a build of a program using the new forms stops
+with E9036, so a program that must run uses the earlier form.
 
 ### 7. ~~Bitwise operators deferred~~ — IMPLEMENTED
 

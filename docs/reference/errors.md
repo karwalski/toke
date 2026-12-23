@@ -1450,6 +1450,111 @@ f=w():i64{<42};
 f=main():i64{let s=task.scope();let h=task.spawn(s;w());<0};
 ```
 
+### E4082
+
+**A task expression `sc E` is not inside an `sc{...}` block of its own function body**
+
+| Field    | Value |
+|----------|-------|
+| Severity | error |
+| Stage    | type_check |
+
+ADR-0017 D2: a task belongs to the innermost `sc{...}` block around it, and
+the block does not end until the task has finished. A task expression with
+no enclosing block has nothing to wait for it. A closure's body is a
+function of its own, so a task in a closure must sit in an `sc` block inside
+that closure; an `sc` block around the closure does not count, because the
+closure could run after that block ends. No `fix`: where the block belongs
+is a design choice.
+
+<!-- skip-check -->
+```text
+m=test;
+f=w():i64{<1};
+f=main():i64{let h=sc w();<0};
+```
+
+### E4083
+
+**A task handle escapes the `sc` block that started its task**
+
+| Field    | Value |
+|----------|-------|
+| Severity | error |
+| Stage    | type_check |
+
+ADR-0017 D4 (semantics.md §7.1.4): a handle `sc():T`, or an array or map
+that holds handles, is valid only inside the block that started its task.
+The checker reports it on each route out: returned with `<`; passed as an
+argument to a call (other than an array or map method such as `append` or
+`set` on a collection of handles inside the block); assigned to a binding
+declared outside the block; captured by a closure; used as a map key; read
+by the call of another task (`sc h()`, or a task whose receiver holds
+handles). It also reports the handle type written where a handle can only
+outlive its block: a function parameter or return type, a function type, a
+record field, a module-level binding or constant, a map key type, and a
+pointer type. No `fix`: whether to read the handle first or move the block
+is the author's choice.
+
+<!-- skip-check -->
+```text
+m=test;
+f=w():i64{<1};
+f=main():i64{sc{let h=sc w();<h};<0};
+```
+
+### E4084
+
+**The result of a fallible task is not read on every path through its block**
+
+| Field    | Value |
+|----------|-------|
+| Severity | error |
+| Stage    | type_check |
+
+ADR-0017 D3, owner resolution 5: the result of a task whose function
+returns `T!E` carries an error, so it must be read, `h()`, on every path
+from the task to the end of its `sc` block. A path is cut short by `<`, by
+`br` out of a loop, and by a `!` that propagates; each of those counts. The
+diagnostic is at the task and names the path that misses the read: the end
+of the block, a line's `<`, `br` or `!`, an assignment that replaces the
+handle before it is read, or a task never bound to a name. A read inside a
+loop body counts only for a collection element (`hs.get(i)()`), which the
+loop reads in turn; a plain `h()` in a loop body may run zero times. The
+idiom is to read every handle first and unwrap after:
+`let ra=a();let rb=b();let x=ra!$e;`. No `fix`.
+
+<!-- skip-check -->
+```text
+m=test;
+t=$oops{code:i64};
+f=ld():i64!$oops{<1};
+f=main():i64{sc{let h=sc ld();};<0};
+```
+
+### E4085
+
+**The operand of an `sc` task is not a call**
+
+| Field    | Value |
+|----------|-------|
+| Severity | error |
+| Stage    | type_check |
+
+ADR-0017 D1: `sc E` starts the call `E` as a task, so `E` must be a call: a
+function call `sc f(x)`, a call of a function value `sc g()`, a closure
+called in place `sc fn():T{..}()`, or a receiver call `sc m.f(x)`. A
+function reference `sc &f`, an uncalled function value `sc g`, a variant
+constructor, and any other expression are E4085. No `fix`: `sc f` could
+mean `sc f()` or something else; that is not decidable.
+
+<!-- skip-check -->
+```text
+m=test;
+f=w():i64{<1};
+f=main():i64{sc{let h=sc &w;};<0};
+```
+
 ## Arena Errors (E5xxx)
 
 ### E5001
@@ -1478,6 +1583,28 @@ f=keep(n:i64):i64{{arena g="n=\(n)"};<0};
 | Stage    | arena_check |
 
 Emitted for statements that follow a `<` return in the same block.
+
+### E5003
+
+**A task started inside an `{arena}` block belongs to an `sc` block outside it**
+
+| Field    | Value |
+|----------|-------|
+| Severity | error |
+| Stage    | arena_check |
+
+ADR-0017 D5: a task's block waits for it at its end. When the block is
+outside an `{arena}` block and the task starts inside it, the task can
+still be running when the region ends, and could outlive what it uses. Open
+the `sc{...}` block inside the `{arena}` block. Emitted by the type checker's
+`sc` pass; the stage is that of the code. No `fix`.
+
+<!-- skip-check -->
+```text
+m=test;
+f=w():i64{<1};
+f=main():i64{sc{{arena let h=sc w();}};<0};
+```
 
 ## Codegen / Internal Errors (E9xxx)
 
@@ -1771,19 +1898,18 @@ rebuild `tkc`. No `fix`: the right path is not knowable from the diagnostic
 | Field    | Value |
 |----------|-------|
 | Severity | error |
-| Stage    | codegen (emitted by type checking) |
+| Stage    | codegen |
 
-The program uses a construct that the specification defines and the parser
-reads, but that this compiler cannot yet type-check or compile. The program
-is not wrong; the compiler is behind the specification. tkc stops before
-inference, lowering or code generation, so such a program is never compiled
-into wrong code. Today it is emitted for the ADR-0017 structured-concurrency
-forms the parser gained in story 127.569, once per occurrence: the task
-expression `sc E` (`got` = `sc E`) and the task handle type `sc():T`
-(`got` = `sc():T`), in a `let` annotation or a typed-empty literal. The
-message names the story that implements the construct (127.570, the
-checker); when it lands, these forms get their own rules (E4082-E4085) and
-are no longer E9036. Until then a concurrent program uses `std.task`
+The program uses a construct that the specification defines and the
+checker accepts, but that this compiler cannot yet compile. The program is
+not wrong; the compiler is behind the specification. `--check` judges the
+program as usual (since 127.570 the ADR-0017 forms have their own rules,
+E4082-E4085 and E5003); a build, `--emit-llvm` or `--emit-tkir` stops before
+lowering, so such a program is never compiled into wrong code. Today it is
+emitted for the ADR-0017 structured-concurrency forms, once per occurrence:
+the task expression `sc E` (`got` = `sc E`) and the task handle type
+`sc():T` (`got` = `sc():T`). The message names the story that lowers them,
+127.571; until it lands a concurrent program that must run uses `std.task`
 (semantics.md §7.1, status note). No `fix`: there is nothing to repair in
 the program. The code was added at the end of the E9xxx series rather than
 borrowing a type-checker code, because a type-checker code would report a

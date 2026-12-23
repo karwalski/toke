@@ -271,6 +271,8 @@ void diag_reset(void)
  * happen, so it cannot decide the exit status.
  */
 void diag_suppress(int on) { s_suppress = on; }
+/* 127.570: the current setting, so a caller can restore it. */
+int diag_suppressed(void) { return s_suppress; }
 void diag_reset_counts(void) { s_error_count = 0; s_warn_count = 0; s_err_off_n = 0; }
 
 /* Extracted key/value fields from the variadic tail of diag_emit(). */

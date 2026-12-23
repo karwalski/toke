@@ -1,0 +1,16 @@
+id: D794
+series: D
+description: "E4084: a '!' that propagates before another fallible handle is read leaves a path on which that handle is not read; reading every handle first and unwrapping after is clean (127.570, owner resolution 5)"
+input: |
+  m=test;
+  t=$oops{code:i64};
+  f=ld(x:i64):i64!$oops{<x};
+  f=main():i64!$oops{
+    let n=mut.0;
+    sc{ let a=sc ld(1); let b=sc ld(2); n=a()!$oops; n=n+b()!$oops; };
+    <n
+  };
+expected_exit_code: 1
+expected_error_codes: ["E4084"]
+expected_absent_codes: ["E4083", "E9036"]
+expected_fix_absent: true

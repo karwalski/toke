@@ -1,7 +1,7 @@
 {
  "story": "131.52",
  "generator": "scripts/gbnf_gate.py --write-fragments",
- "count": 2617,
+ "count": 2653,
  "fragments": [
   {
    "id": "19d7a1a4de0e",
@@ -2314,24 +2314,24 @@
    "text": "m=test;\nf=w(x:i64):i64{<x+1};\nf=main():i64{\n  letg=&w;\n  let total=mut.0;\n  sc{\n    sc w(1);\n    let h=sc w(2);\n    let k=sc g(3);\n    let c=sc fn():i64{<4}();\n    let p=sc(g)(5);\n    total=total+h()+k()+c()+p();\n  };\n  <total\n};\n"
   },
   {
-   "id": "7ec7bc7bd24e",
+   "id": "db56502a0fd7",
    "src": "grammar/G104#0",
-   "text": "m=test;\nt=$oops{code:i64};\nf=w():i64{<1};\nf=main():i64{\n  sc{\n    let h:sc():i64=sc w();\n    let s:sc():$str=sc w();\n    let e:sc():i64!$oops=sc w();\n  };\n  <0\n};\n"
+   "text": "m=test;\nt=$oops{code:i64};\nf=w():i64{<1};\nf=s():$str{<\"a\"};\nf=e():i64!$oops{<1};\nf=main():i64{\n  let n=mut.0;\n  sc{\n    let h:sc():i64=sc w();\n    let t:sc():$str=sc s();\n    let k:sc():i64!$oops=sc e();\n    n=mt k() {$ok:v v;$err:x 0};\n  };\n  <n\n};\n"
   },
   {
-   "id": "7179cc12fecc",
+   "id": "d3905be671b7",
    "src": "grammar/G104#0~del",
-   "text": "m=test;\nt=$oops{code:i64};\nf=w():i64{<1};\nf=main():i64{\n  sc{\n    let h:sc():i64=sc w();\n    let s:sc():$str=sc w();\n    let e:sc():i64!$oos=sc w();\n  };\n  <0\n};\n"
+   "text": "m=test;\nt=$oops{code:i64};\nf=w():i64{<1};\nf=s():$str{<\"a\"};\nf=e():i64!$oops{<1};\nf=main():i64{\n  let n=mut.0;  sc{\n    let h:sc():i64=sc w();\n    let t:sc():$str=sc s();\n    let k:sc():i64!$oops=sc e();\n    n=mt k() {$ok:v v;$err:x 0};\n  };\n  <n\n};\n"
   },
   {
-   "id": "47db46b1d267",
+   "id": "a31e854d7a61",
    "src": "grammar/G104#0~ins",
-   "text": "m=test;\nt=$oops{code:i64};\nf=w():i64{<1};\nf=main():i64{\n  >sc{\n    let h:sc():i64=sc w();\n    let s:sc():$str=sc w();\n    let e:sc():i64!$oops=sc w();\n  };\n  <0\n};\n"
+   "text": "m=test;\nt=$oops{code:i64};\nf=w():i64{<1};\nf=s():$str{<\"a\"};\nf=e():i64!$oo*ps{<1};\nf=main():i64{\n  let n=mut.0;\n  sc{\n    let h:sc():i64=sc w();\n    let t:sc():$str=sc s();\n    let k:sc():i64!$oops=sc e();\n    n=mt k() {$ok:v v;$err:x 0};\n  };\n  <n\n};\n"
   },
   {
-   "id": "623561b56179",
+   "id": "c7e2eb62bd14",
    "src": "grammar/G104#0~ws",
-   "text": "m=test;\nt=$oops{code:i64};\nf=w():i64{<1};\nf=main():i64{\n  sc{let h:sc():i64=sc w();\n    let s:sc():$str=sc w();\n    let e:sc():i64!$oops=sc w();\n  };\n  <0\n};\n"
+   "text": "m=test;\nt=$oops{code:i64};\nf=w():i64{<1};\nf=s():$str{<\"a\"};f=e():i64!$oops{<1};\nf=main():i64{\n  let n=mut.0;\n  sc{\n    let h:sc():i64=sc w();\n    let t:sc():$str=sc s();\n    let k:sc():i64!$oops=sc e();\n    n=mt k() {$ok:v v;$err:x 0};\n  };\n  <n\n};\n"
   },
   {
    "id": "ca3f6417a5df",
@@ -7939,23 +7939,203 @@
    "text": "m=test;\nlet xs=mut.@(\"a\");\nf=k():i64{\n  {arenaxs=xs.push(\"b\")}\n  <0\n};\n"
   },
   {
-   "id": "d9672a252ecb",
+   "id": "a0978f829505",
    "src": "diagnostics/D790#0",
+   "text": "m=test;\nf=w(x:i64):i64{<x};\nf=main():i64{\n  let h=sc w(1);\n  sc{ let k=fn():i64{ let g=sc w(2); <0 }; };\n  <0\n};\n"
+  },
+  {
+   "id": "d09fca2a1946",
+   "src": "diagnostics/D790#0~del",
+   "text": "m=test;\nf=w(x:i64):i64{<x};\nf=main():i64{\n  let h=sc w(1);\n  sc{ let k=fn():i64{ let g=sc w(); <0 }; };\n  <0\n};\n"
+  },
+  {
+   "id": "376c26b884af",
+   "src": "diagnostics/D790#0~ins",
+   "text": "m=test;\nf=w(x:i64):i64{<x};\nf=main():i64{\n  let h=sc w(1);\n  sc{ let k=fn():i64{ let g=sc w(2); <0 }; };\n  $<0\n};\n"
+  },
+  {
+   "id": "0f597fdfbc13",
+   "src": "diagnostics/D790#0~ws",
+   "text": "m=test;\nf=w(x:i64):i64{<x};\nf=main():i64{\n  let h=sc w(1);\n  sc{ let k=fn():i64{ let g=sc w(2); <0}; };\n  <0\n};\n"
+  },
+  {
+   "id": "673a44d8a0fe",
+   "src": "diagnostics/D791#0",
+   "text": "m=test;\nt=$box{h:sc():i64};\nf=w(x:i64):i64{<x};\nf=take(h:sc():i64):i64{<0};\nf=give():sc():i64{<0};\nf=pass(x:i64):i64{<x};\nf=main():i64{\n  sc{ let h=sc w(1); let r=pass(h); };\n  <0\n};\n"
+  },
+  {
+   "id": "425d681f8185",
+   "src": "diagnostics/D791#0~del",
+   "text": "m=test;\nt=$box{h:sc():i64};\nf=w(x:i64):i64{<x};\nf=take(h:sc():i64):i64{<0};\nf=give()sc():i64{<0};\nf=pass(x:i64):i64{<x};\nf=main():i64{\n  sc{ let h=sc w(1); let r=pass(h); };\n  <0\n};\n"
+  },
+  {
+   "id": "b8aa0b2410bc",
+   "src": "diagnostics/D791#0~ins",
+   "text": "m=test;\nt=$box{h:sc():i64};\nf=w(x:i64):i64{<x};\nf=take(h:sc():i64):i64{<\n0};\nf=give():sc():i64{<0};\nf=pass(x:i64):i64{<x};\nf=main():i64{\n  sc{ let h=sc w(1); let r=pass(h); };\n  <0\n};\n"
+  },
+  {
+   "id": "45c6243ecbbd",
+   "src": "diagnostics/D791#0~ws",
+   "text": "m=test;\nt=$box{h:sc():i64};\nf=w(x:i64):i64{<x};\nf=take(h:sc():i64):i64{<0};\nf=give():sc():i64{<0};\nf=pass(x:i64):i64{<x};\nf=main():i64{\n  sc{let h=sc w(1); let r=pass(h); };\n  <0\n};\n"
+  },
+  {
+   "id": "c591ec05c346",
+   "src": "diagnostics/D792#0",
+   "text": "m=test;\nf=w(x:i64):i64{<x};\nf=main():i64{\n  let hold=mut.@(sc():i64);\n  sc{\n    let h=sc w(1);\n    let c=fn():i64{<h()};\n    hold=hold.append(h);\n    let n=h();\n  };\n  <0\n};\nf=esc():i64{\n  sc{ let h=sc w(1); <h };\n  <0\n};\n"
+  },
+  {
+   "id": "3f19d2416d46",
+   "src": "diagnostics/D792#0~del",
+   "text": "m=test;\nf=w(x:i64):i64{<x};\nf=main():i64{\n  let hold=mut.@(sc():i64);\n  sc{\n    let h=sc w(1);\n    let c=fn():i64{<h()};\n    hold=hold.append(h);\n    let n=h();\n  };\n  <0\n};\nf=esc(:i64{\n  sc{ let h=sc w(1); <h };\n  <0\n};\n"
+  },
+  {
+   "id": "52fec7086563",
+   "src": "diagnostics/D792#0~ins",
+   "text": "m=test;\nf=w(x:i64):i64{<x};\nf=main():i64{\n  let hold=mut.@(sc():i64);\n  sc{\n    let h=sc w(1);\n    let c=fn():i64{<h()};\n    hold=hold.append(h);\n    let n=h();\n  };\n  <0\n};\nf=esc<():i64{\n  sc{ let h=sc w(1); <h };\n  <0\n};\n"
+  },
+  {
+   "id": "b0e2c92076e9",
+   "src": "diagnostics/D792#0~ws",
+   "text": "m=test;\nf=w(x:i64):i64{<x};\nf=main():i64{\n  let hold=mut.@(sc():i64);\n  sc{\n    let h=sc w(1);\n    let c=fn():i64{<h()};\n    hold=hold.append(h);\n    let n=h();};\n  <0\n};\nf=esc():i64{\n  sc{ let h=sc w(1); <h };\n  <0\n};\n"
+  },
+  {
+   "id": "193791a1ae7c",
+   "src": "diagnostics/D793#0",
+   "text": "m=test;\nt=$oops{code:i64};\nf=ld(x:i64):i64!$oops{<x};\nf=main():i64!$oops{\n  let n=mut.0;\n  sc{ let a=sc ld(1); };\n  sc{ let b=sc ld(2); if(n>0){ n=n+b()!$oops; }; };\n  <n\n};\n"
+  },
+  {
+   "id": "4f216885a5c6",
+   "src": "diagnostics/D793#0~del",
+   "text": "m=test;\nt=$oops{code:i64};f=ld(x:i64):i64!$oops{<x};\nf=main():i64!$oops{\n  let n=mut.0;\n  sc{ let a=sc ld(1); };\n  sc{ let b=sc ld(2); if(n>0){ n=n+b()!$oops; }; };\n  <n\n};\n"
+  },
+  {
+   "id": "620ebdd479e9",
+   "src": "diagnostics/D793#0~ins",
+   "text": "m=test;\nt=$oops{code:i64};\nf=ld(x:i64):i64!$oops{<\nx};\nf=main():i64!$oops{\n  let n=mut.0;\n  sc{ let a=sc ld(1); };\n  sc{ let b=sc ld(2); if(n>0){ n=n+b()!$oops; }; };\n  <n\n};\n"
+  },
+  {
+   "id": "47b659758388",
+   "src": "diagnostics/D793#0~ws",
+   "text": "m=test;\nt=$oops{code:i64};\nf=ld(x:i64):i64!$oops{<x};\nf=main():i64!$oops{\n  let n=mut.0;\n  sc{ let a=sc ld(1); };\n  sc{ letb=sc ld(2); if(n>0){ n=n+b()!$oops; }; };\n  <n\n};\n"
+  },
+  {
+   "id": "2ab43bc5218e",
+   "src": "diagnostics/D794#0",
+   "text": "m=test;\nt=$oops{code:i64};\nf=ld(x:i64):i64!$oops{<x};\nf=main():i64!$oops{\n  let n=mut.0;\n  sc{ let a=sc ld(1); let b=sc ld(2); n=a()!$oops; n=n+b()!$oops; };\n  <n\n};\n"
+  },
+  {
+   "id": "3c8ab6319e07",
+   "src": "diagnostics/D794#0~del",
+   "text": "m=test;\nt=$oops{code:i64};\nf=l(x:i64):i64!$oops{<x};\nf=main():i64!$oops{\n  let n=mut.0;\n  sc{ let a=sc ld(1); let b=sc ld(2); n=a()!$oops; n=n+b()!$oops; };\n  <n\n};\n"
+  },
+  {
+   "id": "8be0381a0f0a",
+   "src": "diagnostics/D794#0~ins",
+   "text": "m=t!est;\nt=$oops{code:i64};\nf=ld(x:i64):i64!$oops{<x};\nf=main():i64!$oops{\n  let n=mut.0;\n  sc{ let a=sc ld(1); let b=sc ld(2); n=a()!$oops; n=n+b()!$oops; };\n  <n\n};\n"
+  },
+  {
+   "id": "156c2d26698f",
+   "src": "diagnostics/D794#0~ws",
+   "text": "m=test;\nt=$oops{code:i64};\nf=ld(x:i64):i64!$oops{<x};\nf=main():i64!$oops{let n=mut.0;\n  sc{ let a=sc ld(1); let b=sc ld(2); n=a()!$oops; n=n+b()!$oops; };\n  <n\n};\n"
+  },
+  {
+   "id": "18716c5c79a2",
+   "src": "diagnostics/D795#0",
+   "text": "m=test;\nf=w():i64{<1};\nf=main():i64{\n  sc{\n    let a=sc &w;\n    let g=fn():i64{<2};\n    let b=sc g;\n    let c=sc 3;\n  };\n  <0\n};\n"
+  },
+  {
+   "id": "6c421e9a79b0",
+   "src": "diagnostics/D795#0~del",
+   "text": "m=test;\nf=w():i64{<1};\nf=main():i64{\n  c{\n    let a=sc &w;\n    let g=fn():i64{<2};\n    let b=sc g;\n    let c=sc 3;\n  };\n  <0\n};\n"
+  },
+  {
+   "id": "ce21d7c076f4",
+   "src": "diagnostics/D795#0~ins",
+   "text": "m=test;\nf=w():i64{<1};\nf=main():i64{\n  sc{\n    let a=sc &w;\n    let g=fn():i64{<2};\n    let b=sc g ;\n    let c=sc 3;\n  };\n  <0\n};\n"
+  },
+  {
+   "id": "99d7085c51b6",
+   "src": "diagnostics/D795#0~ws",
+   "text": "m=test;\nf=w():i64{<1};\nf=main():i64{\n  sc{\n    let a=sc &w;let g=fn():i64{<2};\n    let b=sc g;\n    let c=sc 3;\n  };\n  <0\n};\n"
+  },
+  {
+   "id": "144b797e3071",
+   "src": "diagnostics/D796#0",
+   "text": "m=test;\nf=w(x:i64):i64{<x};\nf=main():i64{\n  let n=mut.0;\n  sc{ {arena let z=sc w(1); }; };\n  {arena sc{ let y=sc w(2); n=n+y(); }; };\n  <n\n};\n"
+  },
+  {
+   "id": "0aebcc0ed4e8",
+   "src": "diagnostics/D796#0~del",
+   "text": "m=test;\nf=w(x:i64):i64{<x};\nf=main():i64{\n  let n=mut.0;\n  sc{ {arena let z=sc w(1); }; };\n  {arena sc{ let y=sc w(2); n=n+y(); }; ;\n  <n\n};\n"
+  },
+  {
+   "id": "ff3a9c5d1779",
+   "src": "diagnostics/D796#0~ins",
+   "text": "m=test;\nf=w(x:i64):i64{<x};\nf=main():i6+4{\n  let n=mut.0;\n  sc{ {arena let z=sc w(1); }; };\n  {arena sc{ let y=sc w(2); n=n+y(); }; };\n  <n\n};\n"
+  },
+  {
+   "id": "545f8ab40ec5",
+   "src": "diagnostics/D796#0~ws",
+   "text": "m=test;\nf=w(x:i64):i64{<x};\nf=main():i64{\n  let n=mut.0;\n  sc{ {arena let z=sc w(1); }; };\n  {arena sc{ let y=sc w(2); n=n+y(); }; };\n  <n};\n"
+  },
+  {
+   "id": "29ec2369c1a1",
+   "src": "diagnostics/D797#0",
+   "text": "m=test;\nf=w(x:i64):i64{<x};\nf=main():i64{\n  let n=mut.0;\n  sc{\n    let h=sc w(1);\n    let a=h+1;\n    let s=\"\\(h)\";\n    let c=h as i64;\n    if(h){ n=1; };\n    let d=h(2);\n    n=n+h();\n  };\n  <n\n};\n"
+  },
+  {
+   "id": "5692dc5d385a",
+   "src": "diagnostics/D797#0~del",
+   "text": "m=test;\nf=w(x:i64):i64{<x};\nf=main():i64{\n  let n=mut.0;\n  sc{\n    let h=sc w(1);\n    let ah+1;\n    let s=\"\\(h)\";\n    let c=h as i64;\n    if(h){ n=1; };\n    let d=h(2);\n    n=n+h();\n  };\n  <n\n};\n"
+  },
+  {
+   "id": "df21b7173af9",
+   "src": "diagnostics/D797#0~ins",
+   "text": "m=test;\nf=w(x:i64):i64{<x};\nf=main():i64{\n  let n=mut.0;\n  sc{\n    let h=sc w(1);\n    let a=h+1;\n    let s=\"\\(h)\";\n    let c=h as i64;\n    if(h){ n=1; };\n    let d=h(2);\n    n=n+h();\n  }1;\n  <n\n};\n"
+  },
+  {
+   "id": "326f782da7ee",
+   "src": "diagnostics/D797#0~ws",
+   "text": "m=test;\nf=w(x:i64):i64{<x};\nf=main():i64{\n  let n=mut.0;\n  sc{\n    let h=sc w(1);\n    let a=h+1;\n    let s=\"\\(h)\";\n    let c=h as i64;\n    if(h){n=1; };\n    let d=h(2);\n    n=n+h();\n  };\n  <n\n};\n"
+  },
+  {
+   "id": "ade072488ecb",
+   "src": "diagnostics/D798#0",
+   "text": "m=test;\nt=$oops{code:i64};\nf=ld(x:i64):i64!$oops{<x};\nf=w(x:i64):i64{<x};\nf=main():i64!$oops{\n  let n=mut.0;\n  sc{ let h=sc ld(1); sc{ n=n+h()!$oops; }; };\n  sc{ let h=sc ld(2); let r=if(n>0){h()}el{h()}; n=n+r!$oops; };\n  sc{ let h=sc ld(3); let g=h; n=n+g()!$oops; };\n  sc{\n    let hs=mut.@(sc():i64!$oops);\n    lp(let i=0;i<3;i=i+1){ hs=hs.append(sc ld(i)); };\n    lp(let i=0;i<3;i=i+1){ n=n+hs.get(i)()!$oops; };\n  };\n  sc{\n    let mm=mut.@($str:sc():i64!$oops);\n    mm=mm.set(\"a\";sc ld(4));\n    n=n+(mt mm.get(\"a\") {$ok:h h()!$oops;$err:e 0});\n  };\n  sc{ let k:sc():i64=sc w(5); sc w(6); n=n+k(); };\n  <n\n};\n"
+  },
+  {
+   "id": "6cfe16bf616d",
+   "src": "diagnostics/D798#0~del",
+   "text": "m=test;\nt=$oops{code:i64};\nf=ld(x:i64):i64!$oops{<x};\nf=w(x:i64):i64{<x};\nf=main():i64!$oops{\n  let n=mut.0;\n  sc{ let h=sc ld(1); sc{ n=n+h()!$oops; }; };\n  sc{ let h=sc ld(2); let r=if(n>0){h()}el{h()}; n=n+r!$oops; };\n  sc{ let h=sc ld(3); let g=h; n=n+g()!$oops; };\n  sc{\n    let hs=mut.@(sc():i64!$oops);\n    lp(let i=0;i<3;i=i+1){ hs=hs.append(sc ld(i)); };\n    lp(let i=0;i<3;i=i+1){ n=n+hs.get(i)()!$oops; };\n  };\n  sc{\n    let mm=mut.($str:sc():i64!$oops);\n    mm=mm.set(\"a\";sc ld(4));\n    n=n+(mt mm.get(\"a\") {$ok:h h()!$oops;$err:e 0});\n  };\n  sc{ let k:sc():i64=sc w(5); sc w(6); n=n+k(); };\n  <n\n};\n"
+  },
+  {
+   "id": "22d34a2f89ed",
+   "src": "diagnostics/D798#0~ins",
+   "text": "m=test;\nt=$oops{code:i64};\nf=ld(x:i64):i64!$oops{<x};\nf=w(x:i64):i64{<x};\nf=main():i64!$oops{\n  let n=mut.0;\n  sc{ let h=sc ld(1); sc{ n=n+h()!$oops; }; };\n  sc{ let h=sc ld(2); let r=if(n>0){h()}el{h()}; n=n+r!$oops; };\n  sc{ let h=sc l\nd(3); let g=h; n=n+g()!$oops; };\n  sc{\n    let hs=mut.@(sc():i64!$oops);\n    lp(let i=0;i<3;i=i+1){ hs=hs.append(sc ld(i)); };\n    lp(let i=0;i<3;i=i+1){ n=n+hs.get(i)()!$oops; };\n  };\n  sc{\n    let mm=mut.@($str:sc():i64!$oops);\n    mm=mm.set(\"a\";sc ld(4));\n    n=n+(mt mm.get(\"a\") {$ok:h h()!$oops;$err:e 0});\n  };\n  sc{ let k:sc():i64=sc w(5); sc w(6); n=n+k(); };\n  <n\n};\n"
+  },
+  {
+   "id": "8af6c13c79f6",
+   "src": "diagnostics/D798#0~ws",
+   "text": "m=test;\nt=$oops{code:i64};\nf=ld(x:i64):i64!$oops{<x};\nf=w(x:i64):i64{<x};\nf=main():i64!$oops{\n  let n=mut.0;\n  sc{ let h=sc ld(1); sc{ n=n+h()!$oops; }; };\n  sc{ let h=sc ld(2); let r=if(n>0){h()}el{h()}; n=n+r!$oops; };\n  sc{ let h=sc ld(3); let g=h; n=n+g()!$oops; };\n  sc{let hs=mut.@(sc():i64!$oops);\n    lp(let i=0;i<3;i=i+1){ hs=hs.append(sc ld(i)); };\n    lp(let i=0;i<3;i=i+1){ n=n+hs.get(i)()!$oops; };\n  };\n  sc{\n    let mm=mut.@($str:sc():i64!$oops);\n    mm=mm.set(\"a\";sc ld(4));\n    n=n+(mt mm.get(\"a\") {$ok:h h()!$oops;$err:e 0});\n  };\n  sc{ let k:sc():i64=sc w(5); sc w(6); n=n+k(); };\n  <n\n};\n"
+  },
+  {
+   "id": "d9672a252ecb",
+   "src": "diagnostics/D799#0",
    "text": "m=test;\nf=g(c:bool):i64{<mt c {$yes:v 1}};\nf=main():i64{<0};\n"
   },
   {
    "id": "c1262b8e4743",
-   "src": "diagnostics/D790#0~del",
+   "src": "diagnostics/D799#0~del",
    "text": "m=test;\nf=g(c:bool):i64{<mt c {$ys:v 1}};\nf=main():i64{<0};\n"
   },
   {
    "id": "db3948391d26",
-   "src": "diagnostics/D790#0~ins",
+   "src": "diagnostics/D799#0~ins",
    "text": "m=test;\nf=g(c:bool):i64{<mt c {$yes:v 1}};\nmt f=main():i64{<0};\n"
   },
   {
    "id": "cffb0697ee95",
-   "src": "diagnostics/D790#0~ws",
+   "src": "diagnostics/D799#0~ws",
    "text": "m=test;\nf=g(c:bool):i64{<mt c{$yes:v 1}};\nf=main():i64{<0};\n"
   },
   {
