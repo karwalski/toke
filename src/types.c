@@ -3882,6 +3882,45 @@ static int spelling_is_scalar(const char *t) {
     for (int i = 0; sc[i]; i++) if (strcmp(t, sc[i]) == 0) return 1;
     return 0;
 }
+/* 127.633: is `scr` an array's `.get(i)` / subscript, in place or through an
+ * unannotated immutable `let`? */
+static int scr_is_array_get(Ctx *cx, const Node *scr, int depth) {
+    if (!scr || depth > 2) return 0;
+    if (scr->kind == NODE_INDEX_EXPR) {
+        const Type *bt = scr->child_count > 0 && scr->children[0]
+                       ? scr->children[0]->rtype : NULL;
+        return bt && bt->kind == TY_ARRAY;
+    }
+    if (scr->kind != NODE_IDENT || !cx->fn_node) return 0;
+    char nb[128]; TOKSTR(nb, cx->src, scr);
+    int nlen = (int)strlen(nb);
+    if (arm_bind_lookup(cx, nb, nlen, scr)) return 0;
+    const Node *bn = local_in_force(cx, nb, nlen, scr);
+    return bn && bn->kind == NODE_BIND_STMT && bn->child_count == 2
+        && scr_is_array_get(cx, bn->children[1], depth + 1);
+}
+/*
+ * mt_sum_elem_lookup (127.633) -- is this a result match over an array lookup
+ * whose element type is the sum `scr`?  Its arms test the lookup (`$ok`, and
+ * `$err`), so the variant coverage of the element does not apply -- the record
+ * case is 127.424 / 127.426.  Only when every arm is `$ok`/`$err`, the sum
+ * itself declares neither name (`t=$r{$ok:i64;$err:$str}` is judged as the sum
+ * it is), and the subject is a `.get` / subscript of an array, in place or
+ * through an unannotated `let`.  A result match on any other plain sum value
+ * keeps its E4010: no lookup stands there for `$ok` to name.
+ */
+static int mt_sum_elem_lookup(Ctx *cx, const Node *subj, const Type *scr,
+                              const char *const *tags, int ntags) {
+    for (int i = 0; i < ntags; i++)
+        if (strcmp(tags[i], "ok") && strcmp(tags[i], "err")) return 0;
+    for (int i = 0; i < scr->field_count; i++) {
+        const char *vn = scr->field_names ? scr->field_names[i] : NULL;
+        if (vn && vn[0] == '$') vn++;
+        if (vn && (!strcmp(vn, "ok") || !strcmp(vn, "err"))) return 0;
+    }
+    return scr_is_array_get(cx, subj, 0);
+}
+
 static const char *mt_nonunion_scalar(Ctx *cx, const Node *scr, int depth) {
     if (!scr || depth > 2) return NULL;
     switch (scr->kind) {
@@ -10468,6 +10507,12 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
              * declaration where record and sum share a spelling (G012, G045,
              * 127.380), keeps the check. */
             if (!imported_product&&local_record_decl(cx,scr->name))
+                imported_product=1;
+            /* 127.633: and a sum read out of an array.  `mt a.get(0)
+             * {$ok:e mt e{..};$err:q 0}` on an @($s) tests the lookup, not
+             * the element's variants, and drew "missing variant(s) 'a',
+             * 'b'" for the outer match. */
+            if (!imported_product&&mt_sum_elem_lookup(cx,node->children[0],scr,arm_tags,arm_tag_count))
                 imported_product=1;
         }
         /* 127.581: the sum a scrutinee whose type is not a sum is known to
