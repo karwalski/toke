@@ -104,15 +104,15 @@ t=\$cerr{msg:\$str};
 f=g(s:\$str):i64!\$cerr{let v=toml.load(s)!\$cerr;<1};
 f=main():i64{<0};")" "rc=0 fix=0"
 
-# The control returns a literal payload: reading e.msg in that early-return
-# arm reads "" today, a codegen bug of its own (127.630).
+# The control returns the std error's own message; that read "" at the caller
+# until 127.630.
 cat > r.tk <<'EOF2'
 m=r;
 i=io:std.io;
 i=toml:std.toml;
 t=$serr{$bad:$str;$worse:i64};
 f=g(s:$str):i64!$serr{
-  let v=mt toml.load(s){$ok:d 1;$err:e <$serr{$bad:"toml"}};
+  let v=mt toml.load(s){$ok:d 1;$err:e <$serr{$bad:e.msg}};
   <v
 };
 f=main():i64{
@@ -126,7 +126,7 @@ for o in -O0 -O2; do
         got="$(tk_run ./b 2>/dev/null | tr '\n' '|') rc=$?"
     else got="build-failed"; fi
     expect "8 control: the repair (match, return a variant) builds and runs ${o}" "${got}" \
-        "bad: toml| rc=0"
+        "bad: line 1: syntax error| rc=0"
 done
 
 echo "C2481: ${PASS} passed, ${FAIL} failed"
