@@ -100,7 +100,10 @@ f=demo():i64{
 
 ### yaml.str(y: $yamlval; key: $str): $str!$yamlerr
 
-Extracts a string value by key. Automatically strips surrounding quotes.
+Extracts a string value by key. Surrounding quotes are stripped, and the
+escapes of a quoted value are decoded: `msg: "a\nb"` is `a`, a newline, `b`
+(127.640; the escapes came back as text before). Every accessor finds a quoted
+key by the text it stands for: `yaml.str(y;"a: b")` reads `"a: b": x`.
 
 ```toke
 m=app;
@@ -152,7 +155,8 @@ f=demo(y:$yamlval):bool{
 
 ### yaml.arr(y: $yamlval; key: $str): @($yamlval)!$yamlerr
 
-Extracts a YAML sequence as an array of `$yamlval` values.
+Extracts a YAML sequence as an array of `$yamlval` values. A quoted item is
+stripped and decoded as `yaml.str` does.
 
 ```toke
 m=app;
@@ -178,6 +182,28 @@ f=demo():i64{
   < 0
 };
 ```
+
+**Strings.** YAML reads back the same string. The JSON escapes are decoded,
+and the text is written as a plain scalar when that reads back as itself, else
+double-quoted with YAML's escapes; keys follow the same rule.
+
+| JSON | YAML |
+|------|------|
+| `{"name":"Alice","note":"it's"}` | `name: Alice`, `note: it's` |
+| `["\u00e9"]` | `- é` |
+| `["line\nbreak"]` | `- "line\nbreak"` |
+| `{"t":"true","n":"42","e":""}` | `t: "true"`, `"n": "42"`, `e: ""` |
+| `{"k":"a: b","h":"#x"}` | `k: "a: b"`, `h: "#x"` |
+
+Quoted are: the empty string; text that starts with a digit, a sign, a `.` or a
+YAML indicator (so every number, date and time); text holding `: `, ` #` or a
+character YAML does not take as it is (control characters, line separators, a
+byte order mark); text with a space at either end or a `:` at the end; the
+words `true`, `false`, `null`, `yes`, `no`, `on`, `off`, `y` and `n` in any
+case, which YAML 1.1 reads as a bool or null; and a key holding any `:`.
+`\u0000` and an unpaired surrogate keep their escape. Until 127.640 the bytes
+between the quotes were copied as they were, so `"true"` became a bool, an
+escape stayed as text, and a key holding `\"` lost the rest of the document.
 
 **Output bound.** Every element is indented two columns per level of
 nesting, so the YAML can be far longer than the JSON: a 60 KB array nested
@@ -244,7 +270,13 @@ f=demo():i64{
 
 ### yaml.tojson(y: $str): $str
 
-Converts YAML format back to JSON.
+Converts YAML format back to JSON: a flat mapping or a flat sequence. The
+result is always JSON. A quoted scalar is a string, its escapes decoded; a
+plain one is a number, `true`, `false` or `null` when it is written as JSON
+writes them (`1.5`, `1e5`), else a string (`1.2.3`, `01`). So
+`yaml.tojson` of `yaml.fromjson`'s output for a flat document of scalars is
+the same document. Until 127.640 a quoted `"42"` became the number 42, and a
+plain `1.2.3` or a string holding a quote made text that was not JSON.
 
 ```toke
 m=app;

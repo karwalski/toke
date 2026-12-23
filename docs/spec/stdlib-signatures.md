@@ -194,7 +194,9 @@ f=tojson(s:$str):$str
 `fromjson` indents every element two columns per level of nesting; it returns
 `$toolarge`, never a truncated document, when the YAML would exceed 1 MiB + 64
 bytes per input byte or 256 MiB, whichever is smaller, or a value is nested
-more than 256 levels deep (127.577; `docs/stdlib/yaml.md`).
+more than 256 levels deep (127.577; `docs/stdlib/yaml.md`).  Every string and
+key reads back as itself: escapes are decoded, and text a YAML reader would
+take for something else is double-quoted (127.640).
 
 ### std.i18n
 

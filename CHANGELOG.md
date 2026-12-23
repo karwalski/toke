@@ -966,6 +966,19 @@ Tests: `C1860`–`C1866`, `D605`–`D608` (`6055e9ca`, `c79119a7`, `e5678505`, `
 
 ### Fixed — standard library
 
+- **`yaml.fromjson` writes every string so that YAML reads the same string
+  back, and std.yaml's readers decode it** (127.640). The converter copied the
+  bytes between a JSON string's quotes: a key holding `\"` lost the rest of
+  the document (`{"a\"b":1,"c":2}` gave `a\: `), `["\u00e9"]` gave the text
+  `\u00e9`, and `"true"`, `"42"`, `""`, `"#x"` and `"a: b"` were written plain,
+  where YAML reads a bool, a number, null, a comment and an error. Escapes are
+  now decoded, and a key or string whose plain form would not read back as
+  itself is double-quoted; other strings are written as before. The readers
+  follow: `yaml.str` and `yaml.arr` decode a quoted scalar's escapes
+  (`"a\nb"` came back with a backslash in it), every accessor finds a quoted
+  key, and `yaml.tojson` keeps a quoted `"42"` a string and always writes JSON
+  (a plain `1.2.3`, or a string holding a quote, did not). Test: C2670, which
+  round-trips about 2,000 strings and checks them with PyYAML when present.
 - **A std module's declared std imports are registered with it, so their
   records read** (127.636). std.llmtool's interface imports std.llm and
   declares `llmtool.parsetoolcalls(str):toolcall!llm.llmerr`, but record

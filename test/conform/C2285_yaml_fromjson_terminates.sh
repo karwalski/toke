@@ -28,6 +28,9 @@
 # lenient YAML this test asserted until then (fj=25, 20, 6, 120002, and the
 # "- 1\n-\n- 2" family).  Termination is still what 1 proves: the program
 # prints its line and exits.  yaml.tojson and yaml.dec are unchanged.
+# (127.640: the tj lengths of the two inputs that hold a `"` grew by one byte
+# per quote and backslash: yaml.tojson now escapes them, where the 45 and 18
+# bytes pinned before -- `{"{"b"":"[1,2@]}"}` -- were not JSON.)
 #
 # WHAT IS ASSERTED (toke programs, each under tk_run's hang guard,
 # TK_CONFORM_RUN_SECS, 127.559; builds under tk_build's, 127.561):
@@ -126,10 +129,10 @@ run() {
 }
 
 # ── 1. inputs that never returned ───────────────────────────────────────────
-run "fuzz artifact crash-yaml-oom-bcd1502b (35 bytes)" "${ART}" "in=35 fj=-1 tj=45 k=-1"
+run "fuzz artifact crash-yaml-oom-bcd1502b (35 bytes)" "${ART}" "in=35 fj=-1 tj=53 k=-1"
 run "sequence nested 400 deep (past the depth cap)" "${DEEP}" "in=801 fj=-1 tj=2 k=-1"
 printf '{"b":[1,2@]}' > obj.json
-run "{\"b\":[1,2@]}" obj.json "in=12 fj=-1 tj=18 k=-1"
+run "{\"b\":[1,2@]}" obj.json "in=12 fj=-1 tj=20 k=-1"
 printf '[1@]' > seq.json
 run "[1@]" seq.json "in=4 fj=-1 tj=2 k=-1"
 python3 -c "import sys; sys.stdout.write('[' + '1,' * 30000 + '@]')" > big.json

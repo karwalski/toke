@@ -13,7 +13,7 @@
 # plain -O2 for the memory figures, which ASan would inflate):
 #   1. boundary: a document whose YAML is EXACTLY the bound converts, and its
 #      length is the bound; the same document with one element `"x" ` changed
-#      to `"x "` (one more YAML byte, same input length) is refused;
+#      to `"xy"` (one more YAML byte, same input length) is refused;
 #   2. the depth limit: 256 nested arrays convert, 257 are refused with the
 #      depth message (and so is 257 levels of objects); 127.600: an empty
 #      innermost level counts, so 256 nested arrays around nothing convert
@@ -84,7 +84,7 @@ static char *slurp(const char *p) {
     size_t got = fread(b, 1, (size_t)n, f); b[got] = 0; fclose(f); return b;
 }
 
-/* D nested arrays around K string elements, the first s of them `"x "` and
+/* D nested arrays around K string elements, the first s of them `"xy"` and
  * the rest `"x" ` (4 bytes either way), then W trailing spaces.
  *   Input  L = 2D + 5K - 1 + W
  *   YAML   O = 3(D-1) + (D-1)(D-2) + K(2D+2) + s - 1
@@ -99,7 +99,7 @@ static char *edge_doc(size_t s, size_t W) {
     memset(q, '[', D); q += D;
     for (size_t k = 0; k < K; k++) {
         if (k) *q++ = ',';
-        memcpy(q, k < s ? "\"x \"" : "\"x\" ", 4); q += 4;
+        memcpy(q, k < s ? "\"xy\"" : "\"x\" ", 4); q += 4;
     }
     memset(q, ']', D); q += D;
     memset(q, ' ', W); q += W;
@@ -218,7 +218,7 @@ static void strict(void) {
     notjson("[1", 2, "expected ',' or ']'");
     notjson("{'a':1}", 1, "expected a string key");
     good("  42 \n", "42");
-    good("\"x\\u00e9\\n\"", "x\\u00e9\\n");
+    good("\"x\\u00e9\\n\"", "\"x\xc3\xa9\\n\"");   /* 127.640: escapes decoded; quoted for the newline */
     good("[-0.5e+3,0,1E9,true,false,null]", "- -0.5e+3\n- 0\n- 1E9\n- true\n- false\n- null");
 }
 
