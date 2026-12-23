@@ -14,9 +14,9 @@ An entry below is declared as a `func` export in a `stdlib/*.tki` interface file
 
 ## Population
 
-| `.tki` func exports | 947 |
+| `.tki` func exports | 945 |
 |---|---|
-| Resolve to a defined symbol | 907 |
+| Resolve to a defined symbol | 905 |
 | **Quarantined (no defined symbol)** | **40** |
 | Stale skips (quarantined but now resolving) | 0 |
 
