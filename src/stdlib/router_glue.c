@@ -384,11 +384,24 @@ int64_t tk_router_use_w(int64_t router_i64, int64_t middleware) {
     return 0;
 }
 
+/* 127.588: a `void!E` failure raises a real {msg} box (E is a one-field
+ * record), so `$err:e` binds and `e.msg` says why.  The arm is still chosen
+ * on the status word (-1 = $err, 0 = $ok; 127.95), but the payload is read
+ * from the error slot, so every failure path must store the box.  Until
+ * 2026-12-23 these stored the payload-less flag 1 or nothing at all, and the
+ * compiler bound no payload for a `void!E` call, so `e.msg` died RT005. */
+static int64_t router_raise(const char *why) {
+    int64_t *box = (int64_t *)tk_err_box(1 * (int64_t)sizeof(int64_t));
+    box[0] = (int64_t)(intptr_t)tk_err_msg("router.serve: %s", why && *why ? why : "failed");
+    tk_current_error = (int64_t)(intptr_t)box;
+    return -1;
+}
+
 /* router.serve(router; host:str; port:u64) -> void!routererr.
  * The toke signature passes host and port as separate args (see router.tki). */
 int64_t tk_router_serve_w(int64_t router_i64, int64_t host, int64_t port) {
     TkRouter *rt = router_in(router_i64);
-    if (!rt) return -1;
+    if (!rt) return router_raise("not a router made by router.new");
     const char *h = host ? (const char *)(intptr_t)host : NULL;
     /* Treat "", "0.0.0.0" and "*" as "bind all interfaces" (NULL host). */
     if (h && (h[0] == '\0' || !strcmp(h, "0.0.0.0") || !strcmp(h, "*"))) h = NULL;
@@ -400,7 +413,9 @@ int64_t tk_router_serve_w(int64_t router_i64, int64_t host, int64_t port) {
      * "port out of range" -- the $err arm of router.serve. */
     TkRouterErr err = router_serve(rt, h,
                                    (uint64_t)port);
-    return err.failed ? -1 : 0;
+    if (err.failed) return router_raise(err.msg);
+    tk_current_error = 0;
+    return 0;
 }
 
 /* ── request accessors (114.49) ──────────────────────────────────────────
