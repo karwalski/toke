@@ -348,7 +348,8 @@ done
 
 # 16: TSan, when this compiler can build it.
 TS=(-std=c99 -D_GNU_SOURCE -I"${S}" -fsanitize=thread -g -O1)
-TSRC="$("${REPO_ROOT}/scripts/stdlib_link_set.sh" --stdlib "${S}" --tkc "${TKC}" io os file net json 2>/dev/null)" || TSRC=""
+TSRC="$("${REPO_ROOT}/scripts/stdlib_link_set.sh" --stdlib "${S}" --tkc "${TKC}" --cc "${CC}" \
+        --objects io os file net json -- "${TS[@]}" 2>/dev/null)" || TSRC=""
 TSS=(); while IFS= read -r l; do [ -n "$l" ] && TSS+=("$l"); done <<< "${TSRC}"
 if [ -n "${TSRC}" ] && "${CC}" "${TS[@]}" -o probe_tsan probe.c "${TSS[@]}" ${LF[@]+"${LF[@]}"} -lpthread -lm >tsan.cl 2>&1 \
    && ./probe_tsan print >/dev/null 2>&1; then
