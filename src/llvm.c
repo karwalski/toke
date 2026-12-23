@@ -77,7 +77,7 @@ static void push_ws_tokens(char **argv, int *argc, int max, char *s) {
  *                    (declare).  Internal functions use fastcc calling
  *                    convention; extern functions use the default C convention.
  */
-typedef struct { char name[NAME_BUF]; const char *ret; char ret_type_name[NAME_BUF]; char err_type_name[NAME_BUF]; /* 114.41: T!$E error type, or "" */ const char *param_tys[TKC_MAX_PARAMS]; char param_type_names[TKC_MAX_PARAMS][NAME_BUF]; int param_count; int is_internal; unsigned char xmod_uns; /* 138.5: imported from another module's .tki with an UNSIGNED narrow return (u8/u16/u32): the call zero-extends it to i64 */ } FnSig;
+typedef struct { char name[NAME_BUF]; const char *ret; char ret_type_name[NAME_BUF]; char err_type_name[NAME_BUF]; /* 114.41: T!$E error type, or "" */ const char *param_tys[TKC_MAX_PARAMS]; char param_type_names[TKC_MAX_PARAMS][NAME_BUF]; int param_count; int is_internal; unsigned char xmod_uns; /* 138.5: imported from another module's .tki with an UNSIGNED narrow return (u8/u16/u32): the call zero-extends it to i64 */ unsigned char rs_local; /* 127.236: defined in THIS module, non-fallible, returns a struct/sum: it has a return-slot entry point @<name>.rs (runtime-abi.md §5.1) */ } FnSig;
 
 /*
  * PtrLocal — Tracks local variables that hold pointer values at the LLVM
@@ -190,7 +190,7 @@ typedef struct { char toke_name[NAME_BUF]; char llvm_name[NAME_BUF]; } NameAlias
 
 #define TKC_CREL_MAX 64   /* 124.0c: function-value bindings with a release slot, per function */
 #define TKC_LOV_NAMES 64   /* 127.252 (1): overflowing local names deduped per function */
-typedef struct { FILE *out; const char *src; Arena *arena; int tmp, str_idx, lbl; int term; int break_lbl; FnSig *fns; int fn_count; int fn_cap; PtrLocal *ptrs; int ptr_count; int ptr_cap; StructInfo *structs; int struct_count; int struct_cap; const char *cur_fn_ret; ImportAlias *imports; int import_count; int import_cap; LocalType *locals; int local_count; int local_cap; GlobalVar *globals; int global_count; int global_cap; NameAlias *aliases; int alias_count; int alias_cap; int name_scope; char *str_globals; int str_globals_len; int str_globals_cap; /* 138.14: grown on demand — a fixed 64 KB buffer cut the IR inside a constant and toke exited 0 */ int str_globals_oom; char cur_fn_name[NAME_BUF]; char cur_fn_err[NAME_BUF]; /* 114.41: current fn's T!$E error type name, or "" */ int err_box_pending; /* 127.109: the next struct/sum box emitted is THIS fn's error box -> allocate it from the per-thread error buffer, not malloc */ char fwd_decls[TKC_FWD_DECL_SIZE]; int fwd_decls_len; int max_iters; int loop_guard_idx; /* Debug metadata (Story 76.1.5) */ int debug; int dbg_next; int dbg_file; int dbg_cu; int cur_fn_dbg; char dbg_source_file[256]; char dbg_source_dir[512]; /* Closure support (Story 76.1.9c) */ NameEnv *names; int closure_idx; char lifted_buf[TKC_LIFTED_BUF_SIZE]; int lifted_len; /* FFI diagnostic (Story 76.1.2d) */ const char *source_file; /* Structured concurrency (Story 76.1.1b) */ int sc_scope; /* Symbol mangling: module path prefix for function names */ char module_prefix[256]; /* -I search paths for .tki lookup (Story 81b.8) */ const char **search_paths; int search_path_count; /* 114.18/ADR-0006: per-function set of linearly-owned array locals eligible for in-place mutation */ char linear_arr[64][NAME_BUF]; int linear_arr_count; /* 127.108: the module's AST root and the function under analysis, so la_bad_use can consult a user callee's body */ const Node *la_prog; const Node *la_fn; /* 126.8: mut array locals proven to hold strings (mut.@() + string append/assign) → tag @str */ char str_arr[64][NAME_BUF]; int str_arr_count; /* 127.10: let-bound locals proven (by RHS shape) to hold a str; feeds rhs_proves_str_array */ char str_loc[64][NAME_BUF]; int str_loc_count; /* 124.0a: closure lowering — deferred lifted-fn defs + closure-bound-local signatures */ const Node *pend_clos[512]; int pend_clos_count; char (*clos_lname)[NAME_BUF]; const Node **clos_lnode; int *clos_lser; int clos_lcount; int clos_lcap; /* 127.224 item 8: grown on demand — a fixed 64 dropped the 65th closure-bound local in a module, whose call then lowered as its argument (silent wrong value) */ /* 135.16: let-bound fallible values.  The gates that decide whether an ok/err match discriminates on the error channel (114.53/54/55), on the void status word (127.95), or on the value sentinel only ever inspected the `mt` scrutinee WHEN IT WAS A CALL, so `let r=f(); mt r` silently fell back to the sentinel and reported an ok value of 0 as a failure.  A fallible initialiser now records its convention here AND snapshots @tk_current_error into `fall_slot` at the binding, because the global is live state: any later fallible call would overwrite it before the `mt` ran. */ char fall_name[TKC_MAX_FALLIBLE_LOCALS][NAME_BUF]; char fall_slot[TKC_MAX_FALLIBLE_LOCALS][NAME_BUF]; char fall_errty[TKC_MAX_FALLIBLE_LOCALS][NAME_BUF]; unsigned char fall_uce[TKC_MAX_FALLIBLE_LOCALS]; unsigned char fall_zok[TKC_MAX_FALLIBLE_LOCALS]; /* 135.16a: 1 = the slot was minted at a non-fallible `let` because a later assignment is fallible; only an error-channel (uce) assignment may activate it */ unsigned char fall_pre[TKC_MAX_FALLIBLE_LOCALS]; int fall_count; /* 124.0c: locals bound to a function reference (`let g=&add`), per function, so `g(args)` lowers as an indirect call through the stored pointer rather than a call of a global named @g */ char (*fref_lname)[NAME_BUF]; const Node **fref_lnode; int fref_lcount; int fref_lcap; /* closure-bound locals are keyed by the f= they were bound in: clos_lser[i] is that function's serial, fn_serial the current one, in_lifted set while a lifted closure body is emitted */ int fn_serial; int in_lifted; /* 124.0c item 3: closure-bound lets of the current f= whose env is released at its exits (see compute_closure_releases) */ const Node *crel_init[TKC_CREL_MAX]; int crel_count; /* 124.0c item 3: the LLVM name each slot's binding got, so an assignment finds its slot */ char crel_lname[TKC_CREL_MAX][NAME_BUF]; /* 124.0c item 3: locals of the current function that hold a function value (LLVM names), and the one name read in a borrowing position (emit_borrowed) */ char (*fnv_name)[NAME_BUF]; int fnv_count; int fnv_cap; const Node *fnv_borrow; /* 127.245: `<mt ..` in a T!$E fn whose arms yield the error value: that match, and the i64 slot its error-valued arms set to 1 */ const Node *mt_ret_match; int mt_ret_slot; /* 127.252 (1): demand past the max_locals caps (pointer locals, local types, name aliases) in the current function, reported ONCE at its end by locals_cap_flush -- previously one unlocated E9010 per overflowing local. lov_name dedupes overflowing local-type names so a re-set name is not counted twice; past TKC_LOV_NAMES distinct names the count stops growing, so the reported need stays a lower bound. */ int ptr_over, local_over, alias_over; char lov_name[TKC_LOV_NAMES][NAME_BUF]; int lov_count; /* 127.310: the module's own source, which a constant's literal lives in (c->src is swapped while a string interpolation is lowered) */ const char *mod_src; /* 127.548: the C-ABI adapters (__tk_fvc_<key>) the array combinators (and, 127.549, std.task) were handed in this module, emitted once each at the module tail */ char (*fvc_key)[32]; int fvc_count; int fvc_cap; } Ctx;
+typedef struct { FILE *out; const char *src; Arena *arena; int tmp, str_idx, lbl; int term; int break_lbl; FnSig *fns; int fn_count; int fn_cap; PtrLocal *ptrs; int ptr_count; int ptr_cap; StructInfo *structs; int struct_count; int struct_cap; const char *cur_fn_ret; ImportAlias *imports; int import_count; int import_cap; LocalType *locals; int local_count; int local_cap; GlobalVar *globals; int global_count; int global_cap; NameAlias *aliases; int alias_count; int alias_cap; int name_scope; char *str_globals; int str_globals_len; int str_globals_cap; /* 138.14: grown on demand — a fixed 64 KB buffer cut the IR inside a constant and toke exited 0 */ int str_globals_oom; char cur_fn_name[NAME_BUF]; char cur_fn_err[NAME_BUF]; /* 114.41: current fn's T!$E error type name, or "" */ int err_box_pending; /* 127.109: the next struct/sum box emitted is THIS fn's error box -> allocate it from the per-thread error buffer, not malloc */ char fwd_decls[TKC_FWD_DECL_SIZE]; int fwd_decls_len; int max_iters; int loop_guard_idx; /* Debug metadata (Story 76.1.5) */ int debug; int dbg_next; int dbg_file; int dbg_cu; int cur_fn_dbg; char dbg_source_file[256]; char dbg_source_dir[512]; /* Closure support (Story 76.1.9c) */ NameEnv *names; int closure_idx; char lifted_buf[TKC_LIFTED_BUF_SIZE]; int lifted_len; /* FFI diagnostic (Story 76.1.2d) */ const char *source_file; /* Structured concurrency (Story 76.1.1b) */ int sc_scope; /* Symbol mangling: module path prefix for function names */ char module_prefix[256]; /* -I search paths for .tki lookup (Story 81b.8) */ const char **search_paths; int search_path_count; /* 114.18/ADR-0006: per-function set of linearly-owned array locals eligible for in-place mutation */ char linear_arr[64][NAME_BUF]; int linear_arr_count; /* 127.108: the module's AST root and the function under analysis, so la_bad_use can consult a user callee's body */ const Node *la_prog; const Node *la_fn; /* 126.8: mut array locals proven to hold strings (mut.@() + string append/assign) → tag @str */ char str_arr[64][NAME_BUF]; int str_arr_count; /* 127.10: let-bound locals proven (by RHS shape) to hold a str; feeds rhs_proves_str_array */ char str_loc[64][NAME_BUF]; int str_loc_count; /* 124.0a: closure lowering — deferred lifted-fn defs + closure-bound-local signatures */ const Node *pend_clos[512]; int pend_clos_count; char (*clos_lname)[NAME_BUF]; const Node **clos_lnode; int *clos_lser; int clos_lcount; int clos_lcap; /* 127.224 item 8: grown on demand — a fixed 64 dropped the 65th closure-bound local in a module, whose call then lowered as its argument (silent wrong value) */ /* 135.16: let-bound fallible values.  The gates that decide whether an ok/err match discriminates on the error channel (114.53/54/55), on the void status word (127.95), or on the value sentinel only ever inspected the `mt` scrutinee WHEN IT WAS A CALL, so `let r=f(); mt r` silently fell back to the sentinel and reported an ok value of 0 as a failure.  A fallible initialiser now records its convention here AND snapshots @tk_current_error into `fall_slot` at the binding, because the global is live state: any later fallible call would overwrite it before the `mt` ran. */ char fall_name[TKC_MAX_FALLIBLE_LOCALS][NAME_BUF]; char fall_slot[TKC_MAX_FALLIBLE_LOCALS][NAME_BUF]; char fall_errty[TKC_MAX_FALLIBLE_LOCALS][NAME_BUF]; unsigned char fall_uce[TKC_MAX_FALLIBLE_LOCALS]; unsigned char fall_zok[TKC_MAX_FALLIBLE_LOCALS]; /* 135.16a: 1 = the slot was minted at a non-fallible `let` because a later assignment is fallible; only an error-channel (uce) assignment may activate it */ unsigned char fall_pre[TKC_MAX_FALLIBLE_LOCALS]; int fall_count; /* 124.0c: locals bound to a function reference (`let g=&add`), per function, so `g(args)` lowers as an indirect call through the stored pointer rather than a call of a global named @g */ char (*fref_lname)[NAME_BUF]; const Node **fref_lnode; int fref_lcount; int fref_lcap; /* closure-bound locals are keyed by the f= they were bound in: clos_lser[i] is that function's serial, fn_serial the current one, in_lifted set while a lifted closure body is emitted */ int fn_serial; int in_lifted; /* 124.0c item 3: closure-bound lets of the current f= whose env is released at its exits (see compute_closure_releases) */ const Node *crel_init[TKC_CREL_MAX]; int crel_count; /* 124.0c item 3: the LLVM name each slot's binding got, so an assignment finds its slot */ char crel_lname[TKC_CREL_MAX][NAME_BUF]; /* 124.0c item 3: locals of the current function that hold a function value (LLVM names), and the one name read in a borrowing position (emit_borrowed) */ char (*fnv_name)[NAME_BUF]; int fnv_count; int fnv_cap; const Node *fnv_borrow; /* 127.245: `<mt ..` in a T!$E fn whose arms yield the error value: that match, and the i64 slot its error-valued arms set to 1 */ const Node *mt_ret_match; int mt_ret_slot; /* 127.252 (1): demand past the max_locals caps (pointer locals, local types, name aliases) in the current function, reported ONCE at its end by locals_cap_flush -- previously one unlocated E9010 per overflowing local. lov_name dedupes overflowing local-type names so a re-set name is not counted twice; past TKC_LOV_NAMES distinct names the count stops growing, so the reported need stays a lower bound. */ int ptr_over, local_over, alias_over; char lov_name[TKC_LOV_NAMES][NAME_BUF]; int lov_count; /* 127.310: the module's own source, which a constant's literal lives in (c->src is swapped while a string interpolation is lowered) */ const char *mod_src; /* 127.548: the C-ABI adapters (__tk_fvc_<key>) the array combinators (and, 127.549, std.task) were handed in this module, emitted once each at the module tail */ char (*fvc_key)[32]; int fvc_count; int fvc_cap; /* 127.236: the return slot (runtime-abi.md §5.1).  rs_on: the function being emitted is the body of a @<name>.rs entry point, whose %__rs.arg is the caller's slot (or null); rs_si: its return type; rs_lit: the `<$T{..}` literal about to be built into the slot; rs_nodes/rs_fwd: the call sites of this function proven to own a slot (rs_fwd 1 = forward %__rs.arg); rs_used: emit @__tk_rs_box at the module tail */ int rs_on; const StructInfo *rs_si; const Node *rs_lit; const Node **rs_nodes; unsigned char *rs_fwd; int rs_n; int rs_cap; int rs_used; } Ctx;
 
 /*
  * box_alloc (127.109) — which allocator the box about to be emitted comes
@@ -1071,6 +1071,31 @@ static const FnSig *lookup_fn(Ctx *c, const char *name) {
     return NULL;
 }
 
+/* 127.236: the struct or sum type named `tn` (a `$`-spelled name too), when
+ * a value of it is a box the return slot can hold: a sum (16 bytes) or a
+ * struct with at least one field.  NULL for anything else ($none included). */
+static const StructInfo *rs_struct(Ctx *c, const char *tn) {
+    if (!tn || !tn[0]) return NULL;
+    const StructInfo *si = lookup_struct(c, tn);
+    if (!si && tn[0] == '$') si = lookup_struct(c, tn + 1);
+    if (!si || !strcmp(si->name, "none")) return NULL;
+    if (!si->is_sum && si->field_count <= 0) return NULL;
+    return si;
+}
+
+static int rs_box_bytes(const StructInfo *si) {
+    return !si ? 0 : si->is_sum ? 16 : si->field_count * 8;
+}
+
+/* 127.236: the size of the slot a call of `s` takes, or 0 when `s` has no
+ * @<name>.rs entry point.  The definition (emit_toplevel) and every call site
+ * ask this same question, so a call never names an entry point that was not
+ * emitted. */
+static int fn_rs_bytes(Ctx *c, const FnSig *s) {
+    if (!s || !s->rs_local) return 0;
+    return rs_box_bytes(rs_struct(c, s->ret_type_name));
+}
+
 /*
  * sum_has_variant — 1 if `si` is a discriminated sum type declaring a variant
  * named `v`.  (struct_field_index returns 0 for "not found", which is
@@ -1235,6 +1260,10 @@ static void prepass_funcs(Ctx *c, const Node *n) {
             if (n->children[i]->kind == NODE_STMT_LIST) { has_body = 1; break; }
         }
         sig->is_internal = has_body;
+        /* 127.236: a return-slot entry point exists for exactly these
+         * (fn_rs_bytes adds the struct/sum test once every type is known). */
+        sig->rs_local = has_body && !err_tn[0] && strcmp(tb, "tk_main") != 0 &&
+                        !strcmp(ret, "i64") && ret_tn[0] && ret_tn[0] != '@';
         for (int i = 1; i < n->child_count && sig->param_count < TKC_MAX_PARAMS; i++) {
             if (n->children[i]->kind != NODE_PARAM) continue;
             const char *pty = "i64";
@@ -2812,6 +2841,7 @@ static const Node *fref_local_lookup(Ctx *c, const char *nm) {
 static int coerce_value(Ctx *c, int v, const char *src_ty, const char *dst_ty);
 static int emit_expr(Ctx *c, const Node *n);
 static void emit_stmt(Ctx *c, const Node *n);
+static int rs_member(Ctx *c, const Node *call);   /* 127.236 */
 static void emit_match_arm_body(Ctx *c, const Node *body, const char *res_ty,
                                 int res_slot, int merge_lbl);
 /* A1: expression-`if` helpers (defined after emit_stmt). */
@@ -6856,8 +6886,25 @@ static int emit_expr(Ctx *c, const Node *n)
         if (!callee && !is_cross_module_user && na >= 2 &&
             (!strcmp(tb, "tk_vec_get_w") || !strcmp(tb, "tk_vec_set_w")))
             emit_len_bounds_check(c, "tk_vec_len_w", args[0], args[1]);
+        /* 127.236: a call site the prepass proved may own the box gets a
+         * slot in this frame (or forwards this body's own) and calls the
+         * @<name>.rs entry point; every other call keeps @<name>. */
+        int rs_mode = -1, rs_slot = -1;
+        int rs_b = (callee && !is_cross_module_user && !c->in_lifted) ? fn_rs_bytes(c, callee) : 0;
+        if (rs_b > 0) {
+            rs_mode = rs_member(c, n);
+            if (rs_mode == 1 && !c->rs_on) rs_mode = 0;
+        }
+        if (rs_mode == 0) {
+            int a = next_tmp(c);
+            fprintf(c->out, "  %%t%d = alloca [%d x i64], align 8 ; 127.236 return slot\n", a, rs_b / 8);
+            rs_slot = next_tmp(c);
+            fprintf(c->out, "  %%t%d = bitcast [%d x i64]* %%t%d to i8*\n", rs_slot, rs_b / 8, a);
+        }
         t = next_tmp(c);
-        fprintf(c->out, "  %%t%d = call%s %s @%s(", t, cc, callee_ret, tb);
+        fprintf(c->out, "  %%t%d = call%s %s @%s%s(", t, cc, callee_ret, tb, rs_mode >= 0 ? ".rs" : "");
+        if (rs_mode == 0) fprintf(c->out, "i8* %%t%d%s", rs_slot, na ? "," : "");
+        else if (rs_mode == 1) fprintf(c->out, "i8* %%__rs.arg%s", na ? "," : "");
         for (int i = 0; i < na; i++) {
             if (i) fputc(',', c->out);
             const char *aty;
@@ -7609,6 +7656,77 @@ static int emit_expr(Ctx *c, const Node *n)
             return t;
         }
         const StructInfo *si = lookup_struct(c, sn);
+        /* 127.236: `<$T{..}` of this body's own return type is built in the
+         * caller's slot (@__tk_rs_box: the slot, or malloc when there is
+         * none).  Every field value is computed FIRST and only then stored,
+         * so a slot that aliases an argument the fields read (`v=wrap(v)`)
+         * is read in full before it is written.  The return follows at once. */
+        if (n == c->rs_lit && si && si == c->rs_si && !c->err_box_pending) {
+            c->rs_lit = NULL;
+            int nf = si->is_sum ? 2 : si->field_count;
+            int *vals = (int *)malloc((size_t)nf * sizeof *vals);
+            if (vals) {
+                for (int i = 0; i < nf; i++) vals[i] = -1;
+                int vtag = 0;
+                for (int i = 0; i < n->child_count; i++) {
+                    const Node *fi = n->children[i];
+                    if (!fi || fi->kind != NODE_FIELD_INIT) continue;
+                    int fidx = si->is_sum ? 1 : i;
+                    if (fi->tok_len > 0) {
+                        char fname[128]; tok_cp(c->src, fi, fname, sizeof fname);
+                        if (!si->is_sum && !struct_has_field(si, fname)) {   /* 136.29 backstop */
+                            char msg[256];
+                            snprintf(msg, sizeof msg, "struct '%s' has no field '%s'",
+                                     si->name, fname);
+                            diag_emit(DIAG_ERROR, E4025, fi->start, fi->line, fi->col, msg,
+                                      "expected", "a valid field name", "got", fname,
+                                      (const char *)NULL);
+                        }
+                        if (si->is_sum) vtag = struct_field_index(si, fname);
+                        else fidx = struct_field_index(si, fname);
+                    }
+                    if (fi->child_count >= 1 && fidx >= 0 && fidx < nf) {
+                        int v = emit_expr(c, fi->children[0]);
+                        const char *vety = expr_llvm_type(c, fi->children[0]);
+                        if (!strcmp(vety, "double")) {
+                            int bc = next_tmp(c);
+                            fprintf(c->out, "  %%t%d = bitcast double %%t%d to i64\n", bc, v);
+                            v = bc;
+                        } else {
+                            v = coerce_value(c, v, vety, "i64");
+                        }
+                        vals[fidx] = v;
+                    }
+                    if (si->is_sum) break;   /* one active variant */
+                }
+                int box = next_tmp(c);
+                fprintf(c->out, "  %%t%d = call i8* @__tk_rs_box(i8* %%__rs.arg, i64 %d) ; 127.236 %s %s into the return slot\n",
+                        box, rs_box_bytes(si), si->is_sum ? "sum_lit" : "struct_lit", sn);
+                c->rs_used = 1;
+                int base = next_tmp(c);
+                fprintf(c->out, "  %%t%d = bitcast i8* %%t%d to i64*\n", base, box);
+                if (si->is_sum) {
+                    int tg = next_tmp(c);
+                    fprintf(c->out, "  %%t%d = getelementptr inbounds i64, i64* %%t%d, i32 0 ; .$tag(%s)\n",
+                            tg, base, si->field_names[vtag]);
+                    fprintf(c->out, "  store i64 %d, i64* %%t%d\n", vtag, tg);
+                    int pg = next_tmp(c);
+                    fprintf(c->out, "  %%t%d = getelementptr inbounds i64, i64* %%t%d, i32 1 ; .$payload\n", pg, base);
+                    if (vals[1] >= 0) fprintf(c->out, "  store i64 %%t%d, i64* %%t%d\n", vals[1], pg);
+                    else fprintf(c->out, "  store i64 0, i64* %%t%d\n", pg);
+                } else {
+                    for (int f = 0; f < nf; f++) {
+                        if (vals[f] < 0) continue;
+                        int g = next_tmp(c);
+                        fprintf(c->out, "  %%t%d = getelementptr inbounds i64, i64* %%t%d, i32 %d ; .%s\n",
+                                g, base, f, si->field_names[f]);
+                        fprintf(c->out, "  store i64 %%t%d, i64* %%t%d\n", vals[f], g);
+                    }
+                }
+                free(vals);
+                return box;
+            }
+        }
         /* 114.41: a discriminated sum-type value is a 2-slot box [tag, payload].
          * The single field-init names the active variant; its declaration index
          * is the tag, and its value is stored in the payload slot. */
@@ -11380,6 +11498,249 @@ static int la_collect_linear(Ctx *c, const Node *fn, char (*out)[NAME_BUF], int 
     return complete;
 }
 
+/* ── 127.236: the return slot (runtime-abi.md §5.1) ───────────────────────
+ *
+ * A same-module, non-fallible function that returns a struct or sum box has
+ * two entry points: @f.rs(i8* slot, params...), which holds the body, and
+ * @f(params...), a wrapper that passes a null slot.  A `<$T{..}` return of
+ * the function's own type builds the box in the slot when there is one and
+ * in malloc otherwise (@__tk_rs_box); every other return hands back whatever
+ * pointer it has, as before.  The caller always uses the returned pointer.
+ *
+ * A call site gets a slot (an alloca of this frame) only when the box cannot
+ * outlive the frame or be seen through a second name.  That is decided here,
+ * once per function, from the AST:
+ *   - `let x=f(..)` / `x=f(..)`: every occurrence of the name x in the
+ *     function is a field read `x.a`, a bare argument at a parameter of a
+ *     same-module function that itself only reads it (rs_param_nr), the name
+ *     slot of a binding or assignment, or (sum only) an `mt x` scrutinee.
+ *     Any other use -- returned, copied into another name, stored in a
+ *     literal, array or map, captured, passed to a task, a stdlib or another
+ *     module, a method receiver, compared, printed -- keeps the heap box.
+ *   - a call that is itself such an argument, the base of a field read, or a
+ *     sum `mt` scrutinee: a temporary nothing else names.
+ *   - `<g(..)` in a slot body where g returns the same type: g writes the
+ *     caller's slot directly (forwarding).
+ * The analysis is by name over the whole function, so a shadowing binding
+ * only adds uses: it can make the answer "heap", never "slot" wrongly.
+ *
+ * The callee writes its slot only in the last step of a return, after every
+ * field value is computed, and returns at once.  So a slot that aliases one of
+ * the call's own arguments (`v=wrap(v)` reusing v's slot) is read in full
+ * before it is overwritten. */
+#define RS_DEPTH 4
+#define RS_INPROG_MAX 8
+static const Node *rs_inprog_fn[RS_INPROG_MAX];
+static int rs_inprog_idx[RS_INPROG_MAX];
+static int rs_inprog_n;
+
+static int rs_param_nr(Ctx *c, const Node *fn, int idx, int depth);
+
+/* Is there a use of the name x in n that could let x's box outlive this frame
+ * or reach a second name?  par/gp: n's parent and grandparent; fn: the
+ * function n belongs to; allow_mt: x is a sum, so `mt x` only reads it. */
+static int rs_bad(Ctx *c, const Node *n, const Node *par, const Node *gp,
+                  const char *x, int allow_mt, const Node *fn, int depth)
+{
+    if (!n) return 0;
+    if (n->kind == NODE_CLOSURE || n->kind == NODE_SPAWN_EXPR ||
+        n->kind == NODE_SC_TASK_EXPR || n->kind == NODE_FUNC_REF)
+        return la_mentions(c, n, x);
+    if (n->kind == NODE_IDENT) {
+        if (!la_ident_is(c, n, x)) return 0;
+        if (!par || par->child_count < 1) return 1;
+        switch (par->kind) {
+        case NODE_BIND_STMT: case NODE_MUT_BIND_STMT: case NODE_ASSIGN_STMT:
+        case NODE_PARAM: case NODE_LOOP_INIT:
+            return par->children[0] != n;                 /* the name slot */
+        case NODE_FIELD_EXPR:
+            if (par->child_count >= 2 && par->children[1] == n) return 0;   /* a field name */
+            if (par->children[0] != n) return 1;
+            /* `x.m(..)`: a method receiver, not a field read */
+            return gp && gp->kind == NODE_CALL_EXPR && gp->child_count > 0 &&
+                   gp->children[0] == par;
+        case NODE_CALL_EXPR: {
+            int i = 0;
+            while (i < par->child_count && par->children[i] != n) i++;
+            if (i == 0 || i >= par->child_count) return 1;
+            const Node *cal = par->children[0];
+            if (!cal || cal->kind != NODE_IDENT) return 1;
+            char g[NAME_BUF]; tok_cp(c->src, cal, g, sizeof g);
+            if (la_binds_name(c, fn, g)) return 1;    /* a closure or function value */
+            const Node *gf = la_find_user_fn(c, g);
+            return !gf || !rs_param_nr(c, gf, i - 1, depth + 1);
+        }
+        case NODE_MATCH_STMT:
+            return !(allow_mt && par->children[0] == n);
+        default:
+            return 1;
+        }
+    }
+    for (int i = 0; i < n->child_count; i++)
+        if (rs_bad(c, n->children[i], n, par, x, allow_mt, fn, depth)) return 1;
+    return 0;
+}
+
+/* Does parameter idx of the same-module function fn only read the box its
+ * caller passes (rs_bad over the body)?  A query that meets itself on a
+ * recursive path is assumed to hold (the 127.171 fixpoint): every other use
+ * on the cycle is still checked. */
+static int rs_param_nr(Ctx *c, const Node *fn, int idx, int depth)
+{
+    if (!fn) return 0;
+    for (int k = 0; k < rs_inprog_n; k++)
+        if (rs_inprog_fn[k] == fn && rs_inprog_idx[k] == idx) return 1;
+    if (depth > RS_DEPTH || rs_inprog_n >= RS_INPROG_MAX) return 0;
+    const Node *param = NULL, *body = NULL;
+    int pi = 0;
+    for (int i = 0; i < fn->child_count; i++) {
+        const Node *ch = fn->children[i];
+        if (!ch) continue;
+        if (ch->kind == NODE_PARAM) { if (pi == idx) param = ch; pi++; }
+        else if (ch->kind == NODE_STMT_LIST) body = ch;
+    }
+    if (!param || !body || param->child_count < 1 || !param->children[0]) return 0;
+    char p[NAME_BUF]; tok_cp(c->src, param->children[0], p, sizeof p);
+    int allow_mt = 0;
+    if (param->child_count > 1 && param->children[1]) {
+        char tn[NAME_BUF]; tok_cp(c->src, param->children[1], tn, sizeof tn);
+        const StructInfo *si = rs_struct(c, tn);
+        allow_mt = si && si->is_sum;
+    }
+    rs_inprog_fn[rs_inprog_n] = fn; rs_inprog_idx[rs_inprog_n] = idx; rs_inprog_n++;
+    int bad = rs_bad(c, body, NULL, NULL, p, allow_mt, fn, depth);
+    rs_inprog_n--;
+    return !bad;
+}
+
+/* The signature of the same-module function `call` invokes, when that
+ * function has a return-slot entry point; NULL otherwise.  Only the plain
+ * `f(..)` spelling: `alias.f(..)` is another module's function, which is
+ * reached through its @f wrapper, and toke has no receiver call of a module
+ * function (E4036).  The call lowering re-checks the resolved callee before
+ * it uses the slot. */
+static const FnSig *rs_producer(Ctx *c, const Node *call, const Node *fn)
+{
+    if (!call || call->kind != NODE_CALL_EXPR || call->child_count < 1) return NULL;
+    const Node *cal = call->children[0];
+    char g[NAME_BUF];
+    if (!cal || cal->kind != NODE_IDENT) return NULL;
+    tok_cp(c->src, cal, g, sizeof g);
+    if (la_binds_name(c, fn, g)) return NULL;       /* a closure or function value */
+    if (!strcmp(g, "main") || !la_find_user_fn(c, g)) return NULL;
+    char mg[256]; snprintf(mg, sizeof mg, "%s", g);
+    mangle_fn_name(c, mg, sizeof mg);
+    const FnSig *s = lookup_fn(c, mg);
+    return fn_rs_bytes(c, s) > 0 ? s : NULL;
+}
+
+static void rs_add(Ctx *c, const Node *call, int fwd)
+{
+    for (int i = 0; i < c->rs_n; i++)
+        if (c->rs_nodes[i] == call) return;
+    if (c->rs_n == c->rs_cap) {
+        int nc = c->rs_cap ? c->rs_cap * 2 : 32;
+        const Node **nn = (const Node **)realloc((void *)c->rs_nodes, (size_t)nc * sizeof *nn);
+        if (!nn) return;              /* not recorded = heap, the old lowering */
+        c->rs_nodes = nn;
+        unsigned char *nf = (unsigned char *)realloc(c->rs_fwd, (size_t)nc);
+        if (!nf) return;
+        c->rs_fwd = nf;
+        c->rs_cap = nc;
+    }
+    c->rs_nodes[c->rs_n] = call;
+    c->rs_fwd[c->rs_n] = (unsigned char)fwd;
+    c->rs_n++;
+}
+
+/* -1: `call` keeps the heap box (calls @f); 0: it gets a slot of its own;
+ * 1: it forwards this body's %__rs.arg. */
+static int rs_member(Ctx *c, const Node *call)
+{
+    for (int i = 0; i < c->rs_n; i++)
+        if (c->rs_nodes[i] == call) return c->rs_fwd[i];
+    return -1;
+}
+
+static void rs_scan(Ctx *c, const Node *n, const Node *par, const Node *fn, const Node *body)
+{
+    if (!n) return;
+    if (n->kind == NODE_CLOSURE || n->kind == NODE_SPAWN_EXPR || n->kind == NODE_SC_TASK_EXPR)
+        return;
+    const FnSig *p;
+    switch (n->kind) {
+    case NODE_BIND_STMT: case NODE_MUT_BIND_STMT: case NODE_ASSIGN_STMT: {
+        if (n->child_count < 2 || !n->children[0] || n->children[0]->kind != NODE_IDENT) break;
+        int ii = (n->kind != NODE_ASSIGN_STMT && n->child_count >= 3 && n->children[2]) ? 2 : 1;
+        const Node *init = n->children[ii];
+        if (!(p = rs_producer(c, init, fn))) break;
+        char x[NAME_BUF]; tok_cp(c->src, n->children[0], x, sizeof x);
+        if (!la_binds_name(c, fn, x) || lookup_global(c, x)) break;
+        const StructInfo *si = rs_struct(c, p->ret_type_name);
+        if (!rs_bad(c, body, NULL, NULL, x, si && si->is_sum, fn, 0)) rs_add(c, init, 0);
+        break;
+    }
+    case NODE_CALL_EXPR: {
+        const Node *cal = n->child_count > 0 ? n->children[0] : NULL;
+        if (!cal || cal->kind != NODE_IDENT) break;
+        char g[NAME_BUF]; tok_cp(c->src, cal, g, sizeof g);
+        if (la_binds_name(c, fn, g)) break;
+        const Node *gf = la_find_user_fn(c, g);
+        if (!gf) break;
+        for (int i = 1; i < n->child_count; i++)
+            if (rs_producer(c, n->children[i], fn) && rs_param_nr(c, gf, i - 1, 0))
+                rs_add(c, n->children[i], 0);
+        break;
+    }
+    case NODE_FIELD_EXPR:
+        if (n->child_count >= 2 && rs_producer(c, n->children[0], fn) &&
+            !(par && par->kind == NODE_CALL_EXPR && par->child_count > 0 && par->children[0] == n))
+            rs_add(c, n->children[0], 0);
+        break;
+    case NODE_MATCH_STMT:
+        if (n->child_count > 0 && (p = rs_producer(c, n->children[0], fn))) {
+            const StructInfo *si = rs_struct(c, p->ret_type_name);
+            if (si && si->is_sum) rs_add(c, n->children[0], 0);
+        }
+        break;
+    case NODE_RETURN_STMT:
+        if (c->rs_on && n->child_count > 0 && (p = rs_producer(c, n->children[0], fn)) &&
+            rs_struct(c, p->ret_type_name) == c->rs_si)
+            rs_add(c, n->children[0], 1);
+        break;
+    default: break;
+    }
+    for (int i = 0; i < n->child_count; i++) rs_scan(c, n->children[i], n, fn, body);
+}
+
+/* The per-function prepass: which call sites of fn own a return slot. */
+static void compute_return_slots(Ctx *c, const Node *fn)
+{
+    c->rs_n = 0;
+    if (c->in_lifted || !fn) return;
+    const Node *body = NULL;
+    for (int i = 0; i < fn->child_count; i++)
+        if (fn->children[i] && fn->children[i]->kind == NODE_STMT_LIST) body = fn->children[i];
+    if (body) rs_scan(c, body, NULL, fn, body);
+}
+
+/* The slot-or-heap allocator a `<$T{..}` return calls (internal, inlined). */
+static void emit_rs_helper(Ctx *c)
+{
+    if (!c->rs_used) return;
+    fputs("\n; 127.236: a return-slot box -- the caller's slot, or malloc when it passed none\n"
+          "define internal i8* @__tk_rs_box(i8* %s, i64 %n) alwaysinline nounwind {\n"
+          "bb.entry:\n"
+          "  %z = icmp eq i8* %s, null\n"
+          "  br i1 %z, label %heap, label %slot\n"
+          "heap:\n"
+          "  %h = call i8* @malloc(i64 %n)\n"
+          "  ret i8* %h\n"
+          "slot:\n"
+          "  ret i8* %s\n"
+          "}\n", c->out);
+}
+
 /* Populate c->linear_arr for the function node `fn`. */
 static void compute_linear_arrays(Ctx *c, const Node *fn) {
     la_collect_linear(c, fn, c->linear_arr, &c->linear_arr_count, 0);
@@ -12248,6 +12609,12 @@ static void emit_stmt(Ctx *c, const Node *n)
                     break;
                 }
             }
+            /* 127.236: `<$T{..}` of the return type builds into the slot. */
+            c->rs_lit = NULL;
+            if (c->rs_on && n->children[0]->kind == NODE_STRUCT_LIT) {
+                char ln[NAME_BUF]; tok_cp(c->src, n->children[0], ln, sizeof ln);
+                if (lookup_struct(c, ln) == c->rs_si) c->rs_lit = n->children[0];
+            }
             /* Detect tail-recursive call: return expr is a call to the current function */
             /* 124.0c item 3: not when this function holds function-value
              * slots — their releases go before the `ret`, and nothing may
@@ -12283,7 +12650,11 @@ static void emit_stmt(Ctx *c, const Node *n)
                         fputs(")\n  ret void\n", c->out);
                     } else {
                         int tv = next_tmp(c);
-                        fprintf(c->out, "  %%t%d = musttail call fastcc %s @%s(", tv, rt, callee_name);
+                        /* 127.236: a slot body's prototype carries the slot, so
+                         * its self tail call is to @<name>.rs, forwarding it. */
+                        fprintf(c->out, "  %%t%d = musttail call fastcc %s @%s%s(", tv, rt, callee_name,
+                                c->rs_on ? ".rs" : "");
+                        if (c->rs_on) fprintf(c->out, "i8* %%__rs.arg%s", na ? "," : "");
                         for (int i = 0; i < na; i++) {
                             if (i) fputc(',', c->out);
                             const char *pty = (callee && i < callee->param_count) ? callee->param_tys[i] : "i64";
@@ -12992,8 +13363,22 @@ static void emit_toplevel(Ctx *c, const Node *n)
         c->cur_fn_ret = ret;
         strncpy(c->cur_fn_name, tb, NAME_BUF - 1); c->cur_fn_name[NAME_BUF - 1] = '\0';
         long fn_ir_off = ftell(c->out);   /* 127.185: the body is re-read below */
-        fprintf(c->out, "\ndefine dso_local fastcc %s @%s(", ret, tb);
+        /* 127.236: a struct/sum-returning function's body is the return-slot
+         * entry point @<name>.rs(i8* %__rs.arg, ...); @<name> is emitted
+         * after it as the null-slot wrapper (runtime-abi.md §5.1). */
+        int rs_b = (!c->cur_fn_err[0] && !strcmp(ret, "i64")) ? fn_rs_bytes(c, lookup_fn(c, tb)) : 0;
+        c->rs_on = rs_b > 0;
+        c->rs_si = NULL;
+        c->rs_lit = NULL;
         int first = 1;
+        if (c->rs_on) {
+            const FnSig *rsig = lookup_fn(c, tb);
+            c->rs_si = rs_struct(c, rsig->ret_type_name);
+            fprintf(c->out, "\ndefine internal fastcc %s @%s.rs(i8* %%__rs.arg", ret, tb);
+            first = 0;
+        } else {
+            fprintf(c->out, "\ndefine dso_local fastcc %s @%s(", ret, tb);
+        }
         for (int i = 1; i < n->child_count; i++) {
             if (n->children[i]->kind != NODE_PARAM) continue;
             char pn[128]; tok_cp(c->src, n->children[i]->children[0], pn, sizeof pn);
@@ -13051,6 +13436,7 @@ static void emit_toplevel(Ctx *c, const Node *n)
         compute_linear_arrays(c, n);
         compute_str_arrays(c, n);
         compute_closure_releases(c, n);   /* 124.0c item 3 */
+        compute_return_slots(c, n);       /* 127.236 */
         if (body_i >= 0) emit_stmt(c, n->children[body_i]);
         if (!c->term) {
             /* 127.112: the IMPLICIT return is an ok return, and 114.55 says
@@ -13095,6 +13481,33 @@ static void emit_toplevel(Ctx *c, const Node *n)
             }
             fseek(c->out, 0, SEEK_END);
         }
+        if (c->rs_on) {
+            /* 127.236: @<name> -- the entry point every other caller (a
+             * function value, a closure, a task, another module) reaches --
+             * passes no slot, so its box comes from malloc as before. */
+            fprintf(c->out, "\ndefine dso_local fastcc %s @%s(", ret, tb);
+            int wf = 1;
+            for (int i = 1; i < n->child_count; i++) {
+                if (n->children[i]->kind != NODE_PARAM) continue;
+                char pn[128]; tok_cp(c->src, n->children[i]->children[0], pn, sizeof pn);
+                const char *pty = "i64";
+                if (n->children[i]->child_count > 1 && n->children[i]->children[1])
+                    pty = resolve_llvm_type(c, n->children[i]->children[1]);
+                fprintf(c->out, "%s%s %%%s.arg", wf ? "" : ", ", pty, pn);
+                wf = 0;
+            }
+            fprintf(c->out, ") nounwind #0 {\nbb.entry:\n  %%__rs.r = call fastcc %s @%s.rs(i8* null", ret, tb);
+            for (int i = 1; i < n->child_count; i++) {
+                if (n->children[i]->kind != NODE_PARAM) continue;
+                char pn[128]; tok_cp(c->src, n->children[i]->children[0], pn, sizeof pn);
+                const char *pty = "i64";
+                if (n->children[i]->child_count > 1 && n->children[i]->children[1])
+                    pty = resolve_llvm_type(c, n->children[i]->children[1]);
+                fprintf(c->out, ", %s %%%s.arg", pty, pn);
+            }
+            fprintf(c->out, ")\n  ret %s %%__rs.r\n}\n", ret);
+        }
+        c->rs_on = 0; c->rs_si = NULL; c->rs_lit = NULL; c->rs_n = 0;
         c->cur_fn_ret = NULL;
         c->cur_fn_name[0] = '\0';
         break;
@@ -13791,6 +14204,9 @@ timeparts_done:
      * @__tk_closure_N symbols are defined at module scope). */
     emit_lifted_closures(&ctx);
     emit_fvc_adapters(&ctx);   /* 127.548: after the closures, whose bodies may request one */
+    emit_rs_helper(&ctx);      /* 127.236 */
+    free((void *)ctx.rs_nodes); free(ctx.rs_fwd);
+    ctx.rs_nodes = NULL; ctx.rs_fwd = NULL; ctx.rs_n = ctx.rs_cap = 0;
     locals_cap_flush(&ctx, NULL, "the module's top level");   /* 127.252 (1): anything left over */
 
     /* Flush forward declarations for cross-module user function calls */

@@ -1183,6 +1183,28 @@ Tests: `C1860`–`C1866`, `D605`–`D608` (`6055e9ca`, `c79119a7`, `e5678505`, `
   and the candidate. Format and recipe: `docs/runtime-abi.md` §10.1. Test:
   C2260.
 
+### Changed — code generation: struct and sum returns use a return slot (127.236)
+
+- **A struct or sum box built by a `<$T{..}` return lives in the caller's
+  frame when the caller cannot let it escape** (127.236). A same-module,
+  non-fallible function that returns a struct or sum is now emitted as two
+  functions: `@f.rs(i8* slot, ...)`, which holds the body, and `@f(...)`, a
+  wrapper that passes a null slot and keeps the old signature. So function
+  values, closures, `std.task`, other modules and C still reach `@f` and get a
+  `malloc`'d box as before. A call site passes a slot (an `alloca` of its own
+  frame) only when the result is read by field, passed to a parameter that
+  only reads it, used as an `mt` scrutinee (sums), or returned on (`<g(..)`
+  forwards the caller's slot). Anything else, such as a return, a copy into
+  another name, a store into a literal or array, a capture, or a task or stdlib
+  argument, keeps the heap box. Nothing a program can see changes:
+  `make diff-codegen` reports no behaviour change. On `bench/programs/struct_ops.tk`
+  (`-O2`), mallocs went from 3,000,004 to 3, peak RSS from 98.0 MB to 1.6 MB, and
+  instructions retired from 1.36 G to 0.08 G, with the same exit status.
+  Fallible (`T!$E`) functions and cross-module calls are unchanged. Design:
+  `docs/runtime-abi.md` §5.1. Tests: C2610 (which sites get a slot), C2611
+  (every call form at `-O0`/`-O2`, across modules, under ASan+UBSan with
+  `detect_stack_use_after_return`, and the allocation count).
+
 ### Changed — code generation: interpolation frees its number conversions (127.299)
 
 - **A string interpolation frees the number conversions it made** (127.299).
