@@ -64,13 +64,35 @@ class ApplyError(Exception):
 # Not the compiler's lexer and not a validator: it only has to find token
 # *boundaries* the way tkc does, so that whitespace can be told from text.
 # Kinds: ws, comment ((* ... *), nesting), str (a whole "..." literal,
-# interpolations \( ... ) included, nesting), word ([A-Za-z0-9_]+), punct
-# (any other single character). An unterminated string or comment runs to
-# the end of the text.
+# interpolations \( ... ) included, nesting), word (a run of letters, digits
+# and `_`, plus the fraction of a decimal literal: `1.5` is one token), punct
+# (a two-character operator of the lexer, taken greedily from the left as the
+# lexer does, else any other single character). An unterminated string or
+# comment runs to the end of the text.
 # ---------------------------------------------------------------------------
+
+# Two-character tokens of the lexer (src/lexer.c), `(*` and `*)` apart: the
+# first opens a comment, the second is never one token outside a comment.
+_OPS = {"==", "//", "<=", "<<", ">=", ">>", "!=", "||", "&&"}
+_DIGITS = frozenset("0123456789")
+
 
 def _is_word(c):
     return c.isalnum() or c == "_"
+
+
+def _skip_word(s, i):
+    """s[i] is a word character; return the index just past the token. A run
+    of decimal digits followed by `.` and a digit is a float literal, one
+    token, as in lex_number (src/lexer.c)."""
+    j, n = i, len(s)
+    while j < n and _is_word(s[j]):
+        j += 1
+    if j + 1 < n and s[j] == "." and s[j + 1] in _DIGITS and all(c in _DIGITS for c in s[i:j]):
+        j += 1
+        while j < n and _is_word(s[j]):
+            j += 1
+    return j
 
 
 def _skip_comment(s, i):
@@ -145,12 +167,10 @@ def scan(s):
             j = _skip_string(s, i)
             out.append(("str", i, j))
         elif _is_word(c):
-            j = i
-            while j < n and _is_word(s[j]):
-                j += 1
+            j = _skip_word(s, i)
             out.append(("word", i, j))
         else:
-            j = i + 1
+            j = i + 2 if s[i:i + 2] in _OPS else i + 1
             out.append(("punct", i, j))
         i = j
     return out
@@ -189,12 +209,16 @@ def _sig(s):
 
 def _find_all_seq(hay, needle, limit=2):
     """Start indices (at most `limit`) of needle -- a list of token texts --
-    as a contiguous run in hay. Tokens never contain NUL, so the lists are
-    joined with NUL separators and searched as strings."""
+    as a contiguous run in hay. The lists are joined with NUL separators and
+    searched as strings; a NUL inside a token (tkc accepts a raw one in a
+    string literal, W1021) is escaped so that it is not a separator."""
     if not needle:
         return []
-    H = "\0" + "\0".join(hay) + "\0"
-    N = "\0" + "\0".join(needle) + "\0"
+
+    def key(t):
+        return t.replace("\1", "\1a").replace("\0", "\1b")
+    H = "\0" + "\0".join(map(key, hay)) + "\0"
+    N = "\0" + "\0".join(map(key, needle)) + "\0"
     out, i = [], H.find(N)
     while i >= 0 and len(out) < limit:
         out.append(H.count("\0", 0, i))
@@ -202,16 +226,36 @@ def _find_all_seq(hay, needle, limit=2):
     return out
 
 
-# Two-character tokens of the lexer (src/lexer.c): if a splice puts the
-# halves of one of these side by side, the result would lex differently.
-_PAIRS = {"(*", "*)", "==", "//", "<=", "<<", ">=", ">>", "!=", "||", "&&"}
+# Pairs that a splice must not put side by side: the result would lex
+# differently.
+_PAIRS = _OPS | {"(*", "*)"}
 
 
-def _glue(a, b):
-    """True when characters a then b, adjacent, would fuse into one token."""
+def _number_edge(s, at_end):
+    """The run of word characters and `.` at one end of s."""
+    i = len(s) if at_end else 0
+    if at_end:
+        while i > 0 and (s[i - 1] == "." or _is_word(s[i - 1])):
+            i -= 1
+        return s[i:]
+    while i < len(s) and (s[i] == "." or _is_word(s[i])):
+        i += 1
+    return s[:i]
+
+
+def _glue(left, right):
+    """True when a token would run across the join of left and right: two word
+    characters, the halves of a two-character token, or the parts of a float
+    literal (`1` + `.5`, `1.` + `5`)."""
+    a, b = left[-1], right[0]
     if a.isspace() or b.isspace():
         return False
-    return (_is_word(a) and _is_word(b)) or (a + b) in _PAIRS
+    if (_is_word(a) and _is_word(b)) or (a + b) in _PAIRS:
+        return True
+    if "." not in (a, b):
+        return False
+    x, y = _number_edge(left, True), _number_edge(right, False)
+    return _sig(x + y)[0] != _sig(x)[0] + _sig(y)[0]
 
 
 def apply_block_tokens(text, search, replace):
@@ -257,11 +301,11 @@ def apply_block_tokens(text, search, replace):
     # (`let`+`x`, `=`+`=`, `(`+`*`), one space keeps them apart.
     pre, post = text[:a], text[b:]
     if rep:
-        if pre and _glue(pre[-1], rep[0]):
+        if pre and _glue(pre, rep):
             rep = " " + rep
-        if post and _glue(rep[-1], post[0]):
+        if post and _glue(pre + rep, post):
             rep = rep + " "
-    elif pre and post and _glue(pre[-1], post[0]):
+    elif pre and post and _glue(pre, post):
         rep = " "
     return pre + rep + post
 

@@ -44,12 +44,15 @@ in this framing; use the JSON framing, one object per block, which carries the s
 
 Blocks are applied in order, each to the text the previous one produced.
 
-1. **Tokens.** Both the search text and the target are read as toke tokens. Whitespace and comments are
+1. **Tokens.** Both the search text and the target are read as the tokens of the toke lexer, so a
+   two-character operator (`==`, `<=`, `<<`, `>=`, `>>`, `!=`, `||`, `&&`) and a float literal (`1.5`) are
+   one token each. Whitespace and comments are
    not tokens: whitespace has no structural role in toke and comments are not part of the language
    (`docs/about/design.md`), and `tkc --min` drops both. A string literal, interpolations included, is one
    token and is compared byte for byte, so whitespace inside a string is significant.
 2. **Exactly one match.** The search text's token sequence must occur exactly once in the target's,
-   starting and ending on token boundaries (`x=1` does not match the tail of `xx=1`). If it occurs nowhere,
+   starting and ending on token boundaries (`x=1` does not match the tail of `xx=1`, `=1` does not match in
+   `a==1`, and `<1` does not match in `x<<1`). If it occurs nowhere,
    or more than once, the block is **refused** and the edit fails, naming the block. An applier never picks
    one of several matches.
 3. **The splice.** The matched region runs from the first matched token's start to the last one's end, so
@@ -61,7 +64,8 @@ Blocks are applied in order, each to the text the previous one produced.
    block is byte-exact, and in any other layout it still gives the right tokens.
 5. **No fused tokens.** Where the target has no whitespace at an edge and the splice would join two tokens
    into one (two word characters, as in `let`+`x`, or the halves of a two-character token of the lexer:
-   `(*`, `*)`, `==`, `//`, `<=`, `<<`, `>=`, `>>`, `!=`, `||`, `&&`), the applier inserts one space.
+   `(*`, `*)`, `==`, `//`, `<=`, `<<`, `>=`, `>>`, `!=`, `||`, `&&`, or the parts of a float, as in `t.1`+`.5`),
+   the applier inserts one space.
 
 An edit is **reversed** by applying each block with its search and replace texts swapped, in the same order.
 

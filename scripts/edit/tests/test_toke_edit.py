@@ -37,6 +37,13 @@ def test_scan_covers_text_and_keeps_literals_whole():
     assert ("word", "ab12") in kinds
 
 
+def test_scan_cuts_operators_and_floats_as_the_lexer_does():
+    assert te._sig("a<<1<=b>>=c==d!=e&&f||!g>=1.5")[0] == [
+        "a", "<<", "1", "<=", "b", ">>", "=", "c", "==", "d", "!=", "e", "&&", "f", "||", "!", "g", ">=", "1.5"]
+    assert te._sig("x.0.y a1.5 0x1f.5 2.")[0] == [
+        "x", ".", "0", ".", "y", "a1", ".", "5", "0x1f", ".", "5", "2", "."]
+
+
 def test_nl_lines_splits_only_on_newline():
     assert te.nl_lines("a\x0cb\nc") == ["a\x0cb\n", "c"]
 
@@ -204,12 +211,13 @@ def _vectors():
 
 @pytest.mark.parametrize("v", _vectors(), ids=lambda v: v["name"])
 def test_vectors(v):
-    blocks = te.parse_blocks(v["patch"])
+    def run():
+        return te.apply_blocks(v["text"], te.parse_blocks(v["patch"]), "tokens", v.get("reverse", False))
     if v.get("error"):
         with pytest.raises(te.ApplyError):
-            te.apply_blocks(v["text"], blocks, "tokens")
+            run()
     else:
-        assert te.apply_blocks(v["text"], blocks, "tokens") == v["expect"]
+        assert run() == v["expect"]
 
 
 # --- CLI ---------------------------------------------------------------------
