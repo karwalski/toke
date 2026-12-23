@@ -604,8 +604,10 @@ error union type. Its semantics are:
    or record types is a check-time error `[errors.md E4076]`. A re-raise
    the checker cannot judge, between two types whose layouts differ, traps
    `RT010` when the error occurs (memory-model §6.6). An error from a
-   `std.*` call is re-raised without its payload when its type is not the
-   enclosing function's.
+   `std.*` call, or from a value bound from one, cannot be re-raised into a
+   sum of another type: a std record, a `str` error, or another sum's
+   variant is not one of that sum's variants `[errors.md E4076]` (127.587).
+   Into a record whose layout differs, it is re-raised without its payload.
 6. A call through a function value (a `let` bound to a function, a copy of
    `&f`, a closure, an array element, an immediately applied closure) is a
    call of that value's signature, and the error type is part of the
