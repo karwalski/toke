@@ -1080,6 +1080,12 @@ A map literal `@(k1:v1; k2:v2; ...)` is typed as follows:
    - If `type(vi) != V` and neither is `unknown`: `[errors.md E4043]`.
 4. The map literal type is `@($k:$v)`.
 
+A store `m.set(k;v)` on a map of type `@($k:$v)` takes a key of type `$k` and
+a value of type `$v` (127.670), by the rules of an array store (`a.set(i;v)`,
+`a.append(v)`): an integer literal narrows, there is no int-to-float
+promotion, and an empty `@()` is an empty array, never a map. Violation:
+`[errors.md E4031]`, no `fix`.
+
 ### 10.1 Map lookup is fallible
 
 `m.get(k)` on a map `@($k:$v)` is a lookup that can fail (story 127.30,

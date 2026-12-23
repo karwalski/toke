@@ -7512,6 +7512,52 @@ static void check_array_store_elem(Ctx *cx, const Node *call) {
 }
 
 /*
+ * check_map_store (127.670) -- `m.set(k;v)` on a map `@(K:V)` of established
+ * type must be given a key of type K and a value of type V.  Nothing judged
+ * either: `@("a":1).set("b";"x")` stored a str pointer where the readers load
+ * an i64, and `.set(2;3)` on the same map handed an integer key to the str-key
+ * reader (RT006 at run time).  Since 127.650 the result is typed @(K:V), so
+ * the wrong value also reached typed uses.  Flow direction and rules are the
+ * array store's (check_array_store_elem): types_compat, an integer literal
+ * narrows, no int -> float promotion (ADR-0004); an empty `@()` value is an
+ * empty array and never a map, as for `.getor`'s default.  The key is judged
+ * first and one E4031 is drawn per call.  Silent where a type is unknown.
+ * No `fix`: the key, the value or the map's type may be what is wrong.
+ */
+static int map_store_side(Ctx *cx, const Node *call, const Node *vn,
+                          const Type *slot, int is_key) {
+    if (!vn || !slot || slot->kind == TY_UNKNOWN || slot->kind == TY_VOID) return 0;
+    const Type *vt = vn->rtype;
+    if (!vt || vt->kind == TY_UNKNOWN) return 0;
+    if (types_compat(vt, slot) || lit_narrows(cx->src, vn, slot)) return 0;
+    if (!tc_first_report(cx, call) || !tc_can_emit(cx)) return 1;
+    char en[64], gn[64], msg[256];
+    snprintf(en, sizeof en, "%s", type_name(slot));
+    snprintf(gn, sizeof gn, "%s", type_name(vt));
+    snprintf(msg, sizeof msg, is_key
+             ? "type mismatch: '.set' is given a key of type '%s', but the "
+               "map's keys are '%s'"
+             : "type mismatch: '.set' stores a '%s' into a map whose values "
+               "are '%s'", gn, en);
+    diag_emit(DIAG_ERROR, E4031, vn->start, vn->line, vn->col, msg,
+              "expected", en, "got", gn, (const char *)NULL);
+    return 1;
+}
+static void check_map_store(Ctx *cx, const Node *call) {
+    if (!call || call->child_count != 3) return;   /* arity is E4026's business */
+    const Node *callee = call->children[0];
+    if (!callee || callee->kind != NODE_FIELD_EXPR || callee->child_count < 2
+        || !callee->children[1]) return;
+    char member[8]; TOKSTR(member, cx->src, callee->children[1]);
+    if (strcmp(member, "set") != 0) return;
+    const Type *rt = recv_value_type(cx, callee->children[0]);
+    if (!rt || rt->kind != TY_MAP) return;
+    if (map_store_side(cx, call, call->children[1], rt->elem, 1)) return;
+    if (rt->field_count > 0 && rt->field_types)
+        map_store_side(cx, call, call->children[2], rt->field_types[0], 0);
+}
+
+/*
  * check_map_getor_default (127.324) -- `m.getor(k;d)` on a map whose value
  * type V is known must be given a default `d` of type V.  The default is
  * what the call yields on a miss, through the same i64 slot as a stored
@@ -9003,6 +9049,8 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
             check_recv_method_call(cx,node);
             /* and an array store must match the element type. */
             check_array_store_elem(cx,node);
+            /* 127.670: and a map store its key and value types. */
+            check_map_store(cx,node);
             /* 127.324: and a map's getor default must be a V. */
             check_map_getor_default(cx,node);
             /* 127.549: and what task.spawn runs must be a ():T value. */

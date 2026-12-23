@@ -1,0 +1,10 @@
+id: D822
+series: D
+description: "127.670: a map .set whose value is not the map's value type is E4031 with no fix"
+input: |
+  m=a;
+  f=g(m:@($str:i64)):i64{let n=m.set("b";"x"); <0};
+  f=main():i64{<0};
+expected_exit_code: 1
+expected_error_codes: ["E4031"]
+expected_fix_absent: true
