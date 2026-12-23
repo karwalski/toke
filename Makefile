@@ -1375,7 +1375,8 @@ check-examples: $(BIN)
 # 131.157 — tkc's canonical forms keep the program: for every tracked .tk,
 # min(min(x)) == min(x), min(fmt(x)) == min(x), fmt(fmt(x)) == fmt(x), no E9037
 # decline, and --min / --fmt parse to the source's AST. --selftest is the
-# negative control (fake compilers that break each property).
+# negative control (fake compilers that break each property). 131.160: --pretty
+# is held to the same properties as --fmt.
 check-min-fmt: $(BIN)
 	@python3 scripts/check_min_fmt.py --selftest
 	@python3 scripts/check_min_fmt.py
