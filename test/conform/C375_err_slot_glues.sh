@@ -144,13 +144,7 @@ PAYLOADLESS = [  # 2026-09-30, 127.246 (2): measured on main at cde89021
     # (the six tk_yaml_* entries left 2026-12-23: 127.601 fixed them)
     # (127.588, 2026-12-23: tk_analytics_* left -- they raise $dferr)
     # (127.588: tk_i18n_load_w left -- it raises $i18nerr)
-    'tk_llm_chat_w',
-    'tk_llm_chatstream_w',
-    'tk_llm_complete_w',
-    'tk_llm_streamnext_w',
-    'tk_llmtool_chatwithtools_w',
-    'tk_llmtool_parsetoolcalls_w',
-    'tk_llmtool_submitresult_w',
+    # (127.588: tk_llm_* and tk_llmtool_* left -- they raise $llmerr)
 ]
 for w, (f, ret) in sorted(te.items()):
     if w in bodies and w in fills and w in flags and w not in PAYLOADLESS:

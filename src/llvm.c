@@ -1695,6 +1695,13 @@ static const char *stdlib_err_payload_type(Ctx *c, const char *prv,
     if (!bang) return NULL;
     bang++;
     if (*bang == '$') bang++;
+    /* 127.588: a payload type another module declares is spelled through
+     * the .tki's own import alias (std.llmtool: `toolcall!llm.llmerr`); the
+     * layout is registered under its bare name (register_tki_struct_types),
+     * so the qualifier is dropped -- with it, the lookup always missed and
+     * the $err arm bound nil whatever the glue stored. */
+    const char *dot = strrchr(bang, '.');
+    if (dot && dot[1]) bang = dot[1] == '$' ? dot + 2 : dot + 1;
     snprintf(buf, bufsz, "%s", bang);
     if (!strcmp(buf, "str")) return "str";
     const StructInfo *si = lookup_struct(c, buf);
