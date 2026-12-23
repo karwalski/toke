@@ -1,7 +1,7 @@
 {
  "story": "131.52",
  "generator": "scripts/gbnf_gate.py --write-fragments",
- "count": 2697,
+ "count": 2741,
  "fragments": [
   {
    "id": "19d7a1a4de0e",
@@ -3332,6 +3332,86 @@
    "id": "b0ada7db7c11",
    "src": "types/T044#0~ws",
    "text": "m=p;t=$e{$x:$str};\nf=g():$str!$e{<\"abc\"};\nf=a():$str{<mt g(){$ok:v v.upper();$err:e \"\"}};\nf=b():$str!$e{let y=g()!$e; <y.upper()};\n"
+  },
+  {
+   "id": "d1bdaa4ba1f6",
+   "src": "types/T050#0",
+   "text": "m=a;\nt=$w{$n:i32;$m:$str};\nf=g(e:$w):i32{<mt e{$n:n n;$m:m 0}};\nf=h(e:$w):i32{<mt e{$m:m -1;$n:n n}};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "f50eb490d766",
+   "src": "types/T050#0~del",
+   "text": "m=a;\nt=$w{$n:i32;$m:$str};\nf=g(e:$w):i32{<mt e{$n:n n;$m:m 0}};\nf=h(e:$w:i32{<mt e{$m:m -1;$n:n n}};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "44669a37e64f",
+   "src": "types/T050#0~ins",
+   "text": "m=a;\nt=$w{$n:i32;$m:$str};\nf=g(e:$w):i32{<mt e{$n:n n;$m}:m 0}};\nf=h(e:$w):i32{<mt e{$m:m -1;$n:n n}};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "46bc27955308",
+   "src": "types/T050#0~ws",
+   "text": "m=a;\nt=$w{$n:i32;$m:$str};\nf=g(e:$w):i32{<mt e{$n:n n;$m:m 0}};\nf=h(e:$w):i32{<mte{$m:m -1;$n:n n}};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "b6a2cd45ba1c",
+   "src": "types/T051#0",
+   "text": "m=a;\nt=$s{$a:i64;$b:i64};\nf=g(a:@($s)):i64{<mt a.get(0){$ok:e mt e{$a:n n;$b:n n};$err:q 0}};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "49884096386a",
+   "src": "types/T051#0~del",
+   "text": "m=a;\nt=$s{$a:i64;$b:i64};\nf=g(a:@($s)):i64{<mt a.get(0){$ok:e mt e{$a:n n;$b:n n};$err:q 0}};\nf=main():i64{<0}\n"
+  },
+  {
+   "id": "3be3b557f2ab",
+   "src": "types/T051#0~ins",
+   "text": "m=a;\nt=$s{$a:i64;$b:i64};\nf=g(a:@($s)):i{64{<mt a.get(0){$ok:e mt e{$a:n n;$b:n n};$err:q 0}};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "a0c54177d3c1",
+   "src": "types/T051#0~ws",
+   "text": "m=a;\nt=$s{$a:i64;$b:i64};\nf=g(a:@($s)):i64{<mt a.get(0){$ok:e mt e{$a:n n;$b:n n};$err:q 0}};f=main():i64{<0};\n"
+  },
+  {
+   "id": "b9c4726c09b5",
+   "src": "types/T052#0",
+   "text": "m=a;\nf=g(m:@($str:u8);n:@($str:i64)):i64{let p=m.set(\"k\";7); let q=n.set(\"k\";n.len); <0};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "963c0bffc038",
+   "src": "types/T052#0~del",
+   "text": "m=a;\nf=g(m:@($str:u8;n:@($str:i64)):i64{let p=m.set(\"k\";7); let q=n.set(\"k\";n.len); <0};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "63579b241f34",
+   "src": "types/T052#0~ins",
+   "text": "m=a;\nf=g(m:@($str:u8);n:@($str:i64)):i64{let p\"=m.set(\"k\";7); let q=n.set(\"k\";n.len); <0};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "7e7ff35d64e6",
+   "src": "types/T052#0~ws",
+   "text": "m=a;\nf=g(m:@($str:u8);n:@($str:i64)):i64{let p=m.set(\"k\";7); let q=n.set(\"k\";n.len); <0};\nf=main():i64{<0};"
+  },
+  {
+   "id": "48bff3478260",
+   "src": "types/T053#0",
+   "text": "m=a;\ni=toml:std.toml;\nt=$r{msg:$str};\nf=g(s:$str):i64!$r{let v=toml.load(s)!$r; <1};\nf=h(m:@($str:i64)):i64!$r{let v=m.get(\"k\")!$r; <v};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "833d1fd74d4b",
+   "src": "types/T053#0~del",
+   "text": "m=a;\ni=toml:std.toml;\nt=$r{msg:$str};\nf=g(s:$str):i64!$r{let v=toml.load(s)!$r; <1};\nf=h(m:@($str:i64)):i64!$r{lt v=m.get(\"k\")!$r; <v};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "5d494559020b",
+   "src": "types/T053#0~ins",
+   "text": "m=a;\ni=toml:std.toml;\nt=$r{msg:$str};\nf=g(s:$str):i64!$r{let v=toml.load(s)!$r; <;1};\nf=h(m:@($str:i64)):i64!$r{let v=m.get(\"k\")!$r; <v};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "4106edcdb91c",
+   "src": "types/T053#0~ws",
+   "text": "m=a;\ni=toml:std.toml;\nt=$r{msg:$str};\nf=g(s:$str):i64!$r{letv=toml.load(s)!$r; <1};\nf=h(m:@($str:i64)):i64!$r{let v=m.get(\"k\")!$r; <v};\nf=main():i64{<0};\n"
   },
   {
    "id": "2794e8b0c11f",
@@ -8357,6 +8437,146 @@
    "id": "cfb62af0d4c8",
    "src": "diagnostics/D806#0~ws",
    "text": "m=p;\ni=str:std.str;\nf=a(s:$str):$str{<str.slice(s;0;3).upper()};\nf=b(s:$str):$str{letu=str.slice(s;0;3); <u.upper()};\n"
+  },
+  {
+   "id": "0f5940f6a3c6",
+   "src": "diagnostics/D820#0",
+   "text": "m=a;\nt=$s{$a:i64;$b:$str};\nf=g(m:@($str:i64)):i64!$s{let v=m.get(\"k\")!$s; <v};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "8f3eac8666c8",
+   "src": "diagnostics/D820#0~del",
+   "text": "m=;\nt=$s{$a:i64;$b:$str};\nf=g(m:@($str:i64)):i64!$s{let v=m.get(\"k\")!$s; <v};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "b0f6859be90f",
+   "src": "diagnostics/D820#0~ins",
+   "text": "m=a;\nt=$s*){$a:i64;$b:$str};\nf=g(m:@($str:i64)):i64!$s{let v=m.get(\"k\")!$s; <v};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "5458b0177787",
+   "src": "diagnostics/D820#0~ws",
+   "text": "m=a;\nt=$s{$a:i64;$b:$str};f=g(m:@($str:i64)):i64!$s{let v=m.get(\"k\")!$s; <v};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "f059575ec5dc",
+   "src": "diagnostics/D821#0",
+   "text": "m=a;\ni=toml:std.toml;\nt=$r{code:i64;why:$str};\nf=g(s:$str):i64!$r{let v=toml.load(s)!$r; <1};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "daf7c13df7a9",
+   "src": "diagnostics/D821#0~del",
+   "text": "m=a;\ni=tom:std.toml;\nt=$r{code:i64;why:$str};\nf=g(s:$str):i64!$r{let v=toml.load(s)!$r; <1};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "ac209c859758",
+   "src": "diagnostics/D821#0~ins",
+   "text": "m=a;\ni=toml:std.toml;\nt=$r{code:i64;why:$str};\nf=g(s:$str):i64!$r{let v=toml.load(s)!$r; =<1};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "f25d0e4d267e",
+   "src": "diagnostics/D821#0~ws",
+   "text": "m=a;\ni=toml:std.toml;\nt=$r{code:i64;why:$str};\nf=g(s:$str):i64!$r{let v=toml.load(s)!$r; <1};\nf=main():i64{<0};"
+  },
+  {
+   "id": "f4446dfe4efe",
+   "src": "diagnostics/D822#0",
+   "text": "m=a;\nf=g(m:@($str:i64)):i64{let n=m.set(\"b\";\"x\"); <0};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "9649e96eed93",
+   "src": "diagnostics/D822#0~del",
+   "text": "m=a;\nf=g(m:@($str:i64)):i64{let n=m.set(\"b\"\"x\"); <0};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "dc96b48ec6a5",
+   "src": "diagnostics/D822#0~ins",
+   "text": "m=a;\nf=g(m:@($str:i64)):i64({let n=m.set(\"b\";\"x\"); <0};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "c8fe22726cc1",
+   "src": "diagnostics/D822#0~ws",
+   "text": "m=a;\nf=g(m:@($str:i64)):i64{let n=m.set(\"b\";\"x\"); <0};\nf=main():i64{<0};"
+  },
+  {
+   "id": "aaebe39fc484",
+   "src": "diagnostics/D823#0",
+   "text": "m=a;\nf=g():i64{let q=mut.@(\"a\":1); q=q.set(2;3); <0};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "0e000ae8e5a7",
+   "src": "diagnostics/D823#0~del",
+   "text": "m=a;\nf=g(:i64{let q=mut.@(\"a\":1); q=q.set(2;3); <0};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "65be834eb2d1",
+   "src": "diagnostics/D823#0~ins",
+   "text": "m=a;\nf=g():i64{let q=mut.@(\"a\":1); q=q.set(2;3); <0};\nf=main()):i64{<0};\n"
+  },
+  {
+   "id": "f3aef1cfeb54",
+   "src": "diagnostics/D823#0~ws",
+   "text": "m=a;\nf=g():i64{let q=mut.@(\"a\":1);q=q.set(2;3); <0};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "290724069942",
+   "src": "diagnostics/D824#0",
+   "text": "m=a;\nf=g(a:@(i64)):i64{let x=a+1; <0};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "c3c12840f635",
+   "src": "diagnostics/D824#0~del",
+   "text": "m=a;\nf=g(a:@(i64)):i64{let x=a+1; 0};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "1e97a41c9266",
+   "src": "diagnostics/D824#0~ins",
+   "text": "m=a;\nf=g(a:@(i64)):i64{(*let x=a+1; <0};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "b69587e5ead4",
+   "src": "diagnostics/D824#0~ws",
+   "text": "m=a;f=g(a:@(i64)):i64{let x=a+1; <0};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "bc2f20b7eebd",
+   "src": "diagnostics/D825#0",
+   "text": "m=a;\nf=g(a:@(i64)):i64{let x=1+a; <0};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "eec593e7130e",
+   "src": "diagnostics/D825#0~del",
+   "text": "m=a;\nf=g(a:@(i64)):i64{let x1+a; <0};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "e629db47d01f",
+   "src": "diagnostics/D825#0~ins",
+   "text": "m=a;\nf=g(a:@(i64)):i64{let x=1+a; <0};\nf=main():i64{<0>};\n"
+  },
+  {
+   "id": "80b40de37447",
+   "src": "diagnostics/D825#0~ws",
+   "text": "m=a;\nf=g(a:@(i64)):i64{let x=1+a; <0};f=main():i64{<0};\n"
+  },
+  {
+   "id": "598934e8bdd6",
+   "src": "diagnostics/D826#0",
+   "text": "m=a;\nt=$w{$n:i32;$m:$str};\nf=g(e:$w):i32{<mt e{$n:n n;$m:m 3000000000}};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "cdf8e99dc1fe",
+   "src": "diagnostics/D826#0~del",
+   "text": "m=a;\nt=$w{$n:i32;$m:$str};\nf=g(e:$w):i32{<mt e{$n:n n$m:m 3000000000}};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "729eec2ec98d",
+   "src": "diagnostics/D826#0~ins",
+   "text": "m=a;\nt=$w{$n:i32;$m:$str};*)\nf=g(e:$w):i32{<mt e{$n:n n;$m:m 3000000000}};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "30f6c711d072",
+   "src": "diagnostics/D826#0~ws",
+   "text": "m=a;t=$w{$n:i32;$m:$str};\nf=g(e:$w):i32{<mt e{$n:n n;$m:m 3000000000}};\nf=main():i64{<0};\n"
   },
   {
    "id": "6b6a46956827",
