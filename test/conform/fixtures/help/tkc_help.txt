@@ -13,7 +13,9 @@ Flags:
   -I <dir>            Add .tki interface search directory (repeatable)
   -g / --debug        Emit DWARF debug metadata for lldb/gdb
   -O0/-O1/-O2/-O3    Optimization level (default: -O2)
-  --fmt               Format source to canonical form and print to stdout
+  --fmt               Format source to canonical form and print to stdout;
+                      layout only. Declines (echoes input, E9037, exit 4)
+                      if the result would not be the source's tokens
   --min               Emit the single-line canonical (minified) form and exit
   --pretty            Pretty-print with whitespace for human readability
   --expand            Expand abbreviated identifiers as inline comments
