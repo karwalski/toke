@@ -1204,6 +1204,18 @@ Tests: D730–D734, C2101 (a differential of each fix over every sign combinatio
 `-O0`/`-O2`, and the two traps). Reference: `docs/compiler/lint-rules-v1.md`
 "Page-shape rules".
 
+### Added — the toke edit format and its benchmark (131.57)
+
+A proposed canonical diff/patch dialect for toke, `docs/spec/edit-format-v0.4.md`: SEARCH/REPLACE blocks
+applied in order and matched over toke tokens (whitespace and comments ignored), so an edit written against
+source as written applies to its `tkc --min` form and back; a block that matches nowhere or more than once is
+refused, never applied at a guess. Chosen by `bench/edit/run_edit_bench.py` over 2,636 edits of this
+repository's own programs against eight other dialects (unified diff, the `apply_patch` envelope, byte spans,
+exact-text search/replace, whole file): the only one with no wrong result in any crossing of the as-written,
+`--fmt` and `--min` layouts, at the size of the smallest. Reference implementation
+`scripts/edit/toke_edit.py` (including `tkc --lint` fix objects to edits), test C2451, result
+`bench/edit/results/20261223.json`. toke-mcp gains a `toke_edit` tool. No compiler change.
+
 ### Notes for downstream builds
 
 - **Which stdlib C sources a program links is documented** (138.42): what `tkc
