@@ -1,0 +1,53 @@
+{
+ "meta": {
+  "date": "2026-12-23T19:47:52",
+  "tkc_bin_sha": "f031a19adf6d6d69f56b23d5224be20e52ec02fad260b4f72a5b231d87424ca2",
+  "tkc_version": "toke 3.2.0 (git 77b2ec207cbb, dirty)",
+  "tkc_path": "/Users/matthew.watt/tk/tmpwork/wt_z317/tkc",
+  "tkc_resolved": "/Users/matthew.watt/tk/tmpwork/wt_z317/toke",
+  "tkc_pinned_copy": "/var/folders/gf/4ylkzm4d3bg50537kywj3pph0000gp/T/tkc_pin_7xqo3b93/tkc",
+  "toke_head": "77b2ec207cbbe34df4a9722478f9a216e36dc892",
+  "toke_src_dirty": true,
+  "tkc_git_sha": "77b2ec207cbb",
+  "tkc_git_dirty": true,
+  "stdin_runner": "builtin (validate.py not importable)",
+  "orig_only": false,
+  "rule": "identical iff raw stdout bytes AND exit status equal on every workload run; library pairs must also pass their manifest (norm_stdout, exit 0)",
+  "identical": 1,
+  "total": 1
+ },
+ "pairs": [
+  {
+   "name": "SOC-037",
+   "kind": "library",
+   "identical": true,
+   "reasons": [],
+   "orig_sha256": "d97fdbb93bc845439b76300b91cb6b09ffb285790c8509e0d577855b1a5c0b3a",
+   "orig_check": true,
+   "orig_min_sha256": "57c1ed61f5a1eb81e8d29a44d27baf609c72f729fe83fa83c99437872c9e83c8",
+   "canon_sha256": "77d3750a14d9d93e2d24d1ed5c63986336f5cc028b340a9149f300d9374cc57e",
+   "canon_check": true,
+   "canon_min_sha256": "a5bc11705defceb54191b1dbe4d019b208ae69aae3ea7e8936e7ce0e862517c5",
+   "orig_build": true,
+   "canon_build": true,
+   "cases": [
+    {
+     "case": 0,
+     "exit": {
+      "orig": 0,
+      "canon": 0
+     },
+     "stdout_sha256": {
+      "orig": "5f1647c4cd50946684b8d30389adc008c6cecae1632caa668a5e6d08ef0f5cef",
+      "canon": "5f1647c4cd50946684b8d30389adc008c6cecae1632caa668a5e6d08ef0f5cef"
+     },
+     "manifest_pass": {
+      "orig": true,
+      "canon": true
+     },
+     "identical": true
+    }
+   ]
+  }
+ ]
+}

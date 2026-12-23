@@ -1,4 +1,4 @@
-(* source: ~/tk/toke-test-programs/results/solutions/social-media/SOC-037/solution.tk sha256 f8c6f0c69bae22733ec326ca9350be4ce2f0343a4717201c3f6424d8d25e4832 manifest ~/tk/toke-test-programs/results/library/social-media.json *)
+(* source: ~/tk/toke-test-programs/results/solutions/social-media/SOC-037/solution.tk sha256 f8c6f0c69bae22733ec326ca9350be4ce2f0343a4717201c3f6424d8d25e4832 manifest ~/tk/toke-test-programs/results/library/social-media.json; migrated 127.587 (its three `!$apperr` re-raises of std json calls, now E4076, are explicit matches returning `$apperr{$bad:"json"}`) *)
 m=listfeed;
 i=io:std.io;
 i=j:std.json;
@@ -46,14 +46,14 @@ f=feedresponse(id:$str):$str{
 };
 
 (* Parse the request and dispatch by action.
-   Errors from JSON decoding/lookup propagate as $apperr. *)
+   Errors from JSON decoding/lookup return $apperr. *)
 f=handle(raw:$str):$str!$apperr{
-  let req=j.dec(raw)!$apperr;
-  let action=j.str(req;"action")!$apperr;
+  let req=mt j.dec(raw){$ok:v v;$err:e <$apperr{$bad:"json"}};
+  let action=mt j.str(req;"action"){$ok:v v;$err:e <$apperr{$bad:"json"}};
   if(s.eq(action;"list_feed")==(1==0)){
     <"{\"error\":\"Unknown action\"}"
   };
-  let listid=j.str(req;"list_id")!$apperr;
+  let listid=mt j.str(req;"list_id"){$ok:v v;$err:e <$apperr{$bad:"json"}};
   if(s.eq(listname(listid);"")){
     <"{\"error\":\"List not found\"}"
   };
