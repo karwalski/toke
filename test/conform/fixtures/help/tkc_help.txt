@@ -20,7 +20,8 @@ Flags:
   --min               Emit the single-line canonical (minified) form and exit
   --pretty            As --fmt, with more whitespace for human readability;
                       declines as --fmt does
-  --expand            Expand abbreviated identifiers as inline comments
+  --expand            Expand abbreviated identifiers as inline (* *) comments;
+                      the output is the same program, or declines as --fmt does
   --sourcemap         Emit .map source map alongside --fmt/--pretty output
   --dump-ast          Dump parsed AST as JSON to stdout and exit
   --python-view       Print a read-only Python-like view of the source (display only)

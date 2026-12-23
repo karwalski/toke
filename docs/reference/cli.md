@@ -63,7 +63,7 @@ tkc [flags] <source-file> [source-file ...]
 | `--fmt` | Format source to canonical form and print to stdout; layout only. Declines (echoes input, exit 4) if the result would not be the source's tokens (E9037) or a # or // comment cannot be kept as (* *) (E9038) |
 | `--min` | Emit the single-line canonical (minified) form and exit |
 | `--pretty` | As --fmt, with more whitespace for human readability; declines as --fmt does |
-| `--expand` | Expand abbreviated identifiers as inline `(* *)` comments; the output is the same program (E9037 otherwise) |
+| `--expand` | Expand abbreviated identifiers as inline (* *) comments; the output is the same program, or declines as --fmt does |
 | `--sourcemap` | Emit .map source map alongside --fmt/--pretty output |
 | `--dump-ast` | Dump parsed AST as JSON to stdout and exit |
 | `--python-view` | Print a read-only Python-like view of the source (display only) |
