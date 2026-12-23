@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# C2594_grep_q_under_pipefail.sh — no test script that sets pipefail ends a
+# C2598_grep_q_under_pipefail.sh — no test script that sets pipefail ends a
 # pipe in `grep -q` (127.673).
 #
 # THE DEFECT.  C037 failed now and then under load with every assertion's
@@ -25,7 +25,7 @@ PASS=0; FAIL=0
 pass() { echo "  PASS: $1"; PASS=$((PASS + 1)); }
 fail() { echo "  FAIL: $1"; FAIL=$((FAIL + 1)); }
 
-echo "C2594: no '| grep -q' under pipefail in test scripts (127.673)"
+echo "C2598: no '| grep -q' under pipefail in test scripts (127.673)"
 echo "--------------------------------------------------------------"
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/tkc_c2594_XXXXXX")"

@@ -35,7 +35,7 @@ STOP = {'then', 'do', 'else', 'fi', 'done', '\\'}
 
 # Files that carry the shape on purpose, each with its reason.
 EXEMPT = {
-    'test/conform/C2594_grep_q_under_pipefail.sh':
+    'test/conform/C2598_grep_q_under_pipefail.sh':
         '127.673: this check\'s own test, which writes the racy shape as data',
 }
 

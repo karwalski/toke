@@ -479,7 +479,7 @@ programs only, never a recommendation, a `--fix` rule or a diagnostic `fix`.
   shape was in 96 scripts under `test/` (207 sites). Each now reads a value
   through a here-string (`grep -q PAT <<<"${out}"`) or, where a command
   writes the input, lets grep read to the end (`cmd | grep PAT >/dev/null`).
-  New guard C2594 runs `scripts/check_test_pipes.py`, which fails any other
+  New guard C2598 runs `scripts/check_test_pipes.py`, which fails any other
   `| grep -q` in a tracked test script that sets pipefail.
 - **C2140 no longer fails when two conform runs overlap** (127.584). Its router served
   on a fixed port, 48247, and the machine-wide gate runs two suites at once. When both
