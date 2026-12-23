@@ -195,6 +195,10 @@ void ocr_page_free(TkOcrPage *page);
  * a caller that has to substring-match a prose sentence to tell "no engine
  * on this platform" from "that file is not an image" is one rewording away
  * from treating a scanned statement as an empty one.
+ *
+ * Both belong to the CALLING THREAD (127.598; they were process-wide): they
+ * report the last ocr call made on this thread, like errno, and a call on
+ * another thread never changes them.
  */
 const char *ocr_lasterr(void);       /* prose, for a human          */
 const char *ocr_lasterr_kind(void);  /* "none" | "noengine" | ...   */

@@ -571,14 +571,28 @@ StrArray *csv_parse(const char *data, uint64_t len, uint64_t *nrows_out)
 
 
 /* ── last-error state ───────────────────────────────────────────────────
- * The compiled T!E ABI carries no payload (127.97), so the $err arm binds
- * nothing and these three values ARE the error.  Process-wide, like
- * zip_lasterr (file.c's was withdrawn by 127.594): std.csv has no thread story yet, and a
- * per-reader slot would not cover csv_sniff, which has no reader. */
+ * What the last refusal on THIS THREAD was: csv_glue.c reads it in the same
+ * C frame as the call that set it and copies it into the csverr record the
+ * $err arm binds (127.102a), so the error travels in the result and nothing
+ * else reads it.
+ *
+ * THREAD-LOCAL (127.598).  It was one process-wide slot, like file.c's until
+ * 127.594: with ADR-0017's tasks on pool threads, two tasks calling std.csv
+ * at once raced on it (TSan: write-write in csv_err_clear / csv_fail), and
+ * one task's $err arm could bind another task's message, line and kind.  A
+ * C call never yields, so the thread that set the state is the thread that
+ * reads it.  Per thread rather than per reader because csv_sniff and
+ * csv_reader_open have no reader to keep it in -- the same errno-style
+ * contract keychain.c keeps (KC_TLS). */
+#if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L
+#  define CSV_TLS _Thread_local
+#else
+#  define CSV_TLS __thread
+#endif
 
-static char     g_csv_err[512] = "";
-static const char *g_csv_kind  = "ok";
-static uint64_t g_csv_errline  = 0;
+static CSV_TLS char        g_csv_err[512];
+static CSV_TLS const char *g_csv_kind = "ok";
+static CSV_TLS uint64_t    g_csv_errline;
 
 static void csv_err_clear(void)
 {

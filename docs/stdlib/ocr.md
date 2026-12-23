@@ -222,6 +222,13 @@ The recognition **revision is pinned** to the newest the host's engine supports,
 
 Language correction is **off**. It rewrites recognised text toward dictionary words, which on a statement turns account numbers and reference codes into English -- invisibly, and in exactly the fields that matter.
 
+**Concurrent tasks.** A failure's kind and message travel with that call's
+result: two `sc` tasks that recognise at once each get their own `$ocrerr`.
+Until 127.598 the C runtime kept one process-wide last-error record, so one
+task's `$err` arm could bind the other's kind and message. The record now
+belongs to the calling thread. The settings (`ocr.setlanguages`,
+`ocr.setfast`) are still process-wide: set them before starting tasks.
+
 ## See Also
 
 - [std.pdf](/docs/stdlib/pdf) -- the other end of this route; `pdf.hastext` is what decides between them

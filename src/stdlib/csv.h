@@ -195,6 +195,10 @@ const char  *csv_reader_ragged_at(const TkCsvReader *r, uint64_t i);
  * record {msg, line, kind} the $err arm binds (127.102a), which is why the
  * toke accessors csv.lasterr / lasterrkind / lasterrline could retire.
  *
+ * It belongs to the CALLING THREAD (127.598; it was process-wide): these
+ * report the last csv call made on this thread, like errno, and a call on
+ * another thread never changes them.
+ *
  * csv_lasterrkind returns one stable token:
  *   "ok"        nothing has failed
  *   "eof"       csv_reader_next returned empty because the data ran out

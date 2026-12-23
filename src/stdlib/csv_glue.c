@@ -69,7 +69,7 @@ static const char *seal_copy(const char *s) {
  *                   this file                         — was csv.lasterrkind()
  *
  * `line` was always declared and always 0 until now; `kind` is new.  The
- * message is copied out of csv.c's single static buffer through tk_err_msg()
+ * message is copied out of csv.c's per-thread buffer (127.598) through tk_err_msg()
  * (tk_runtime.c), because a `let`-kept error keeps a copy of its BOX
  * (127.103) and the box holds a pointer: without the copy the next csv call
  * would rewrite a message the caller still holds.  No allocation per error
