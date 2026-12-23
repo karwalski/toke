@@ -292,8 +292,9 @@ result is always JSON. A quoted scalar is a string, its escapes decoded; a
 plain one is a number, `true`, `false` or `null` when it is written as JSON
 writes them (`1.5`, `1e5`), else a string (`1.2.3`, `01`). So
 `yaml.tojson` of `yaml.fromjson`'s output for a flat document of scalars is
-the same document. Until 127.640 a quoted `"42"` became the number 42, and a
-plain `1.2.3` or a string holding a quote made text that was not JSON.
+the same document, `{}` and `[]` included. Until 127.640 a quoted `"42"` became
+the number 42, `[]` became `{}`, and a plain `1.2.3` or a string holding a quote
+made text that was not JSON.
 
 ```toke
 m=app;

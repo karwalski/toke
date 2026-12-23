@@ -1164,7 +1164,12 @@ const char *yaml_to_json(const char *yaml_str) {
 
     /* Detect if top-level is a sequence or mapping */
     const char *first_line = skip_inline_ws(p);
-    if (*first_line == '-') {
+    if (first_line[0] == '[' && first_line[1] == ']'
+        && *json_skip_ws(first_line + 2) == '\0') {
+        /* The whole document is [], as yaml_from_json writes an empty array;
+         * it came back as {} until 127.640. */
+        strbuf_appendn(&ob, "[]", 2);
+    } else if (*first_line == '-') {
         /* Sequence */
         strbuf_appendf(&ob, "[");
         int first = 1;

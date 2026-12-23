@@ -22,12 +22,14 @@
 #   3. yaml.str / yaml.i64 / yaml.arr read back what yaml.fromjson wrote;
 #   4. yaml.tojson(yaml.fromjson(j)) is j, for a mapping and a sequence of
 #      ~2,000 strings (every ASCII character alone, first and last; every
-#      reserved word; random mixtures), compared by Python's JSON parser;
+#      reserved word; random mixtures), compared by Python's JSON parser, and
+#      for [], {}, [1] and [""] ([] came back as {});
 #   5. when Python has PyYAML (an independent YAML 1.1 reader): it reads the
 #      same strings back (skipped otherwise).
 #
 # Negative control: TKC_STDLIB_DIR=<tree at a48914e2>/src/stdlib -> every
-# case of groups 1, 3, 4 and 5 fails (27 failures); group 2 (2 cases) passes.
+# case of groups 1, 3 and 5 fails, and in group 4 all but {}, [1] and [""]
+# (28 failures, 5 passed; group 2 passes).
 #
 # Story: 127.640
 set -uo pipefail
@@ -159,6 +161,12 @@ if got != want:
 PY
 )"; then pass "yaml.tojson(yaml.fromjson(${d}.json)) is the same document"
     else fail "yaml.tojson(yaml.fromjson(${d}.json))"; printf '%s\n' "${msg}" | tail -2 | cut -c1-300 | sed 's/^/        /'; fi
+done
+for j in '[]' '{}' '[1]' '[""]'; do
+    printf '%s' "$j" > small.json
+    got="$(C2670_MODE=json C2670_IN=small.json tk_run ./p 2>&1)"
+    if [ "${got}" = "$j" ]; then pass "yaml.tojson(yaml.fromjson(${j})) is ${j}"
+    else fail "yaml.tojson(yaml.fromjson(${j})): got ${got}"; fi
 done
 if python3 -c 'import yaml' 2>/dev/null; then
     for d in seq map nest; do
