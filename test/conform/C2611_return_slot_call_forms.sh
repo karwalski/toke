@@ -148,7 +148,7 @@ done
 # The task adapter reaches the wrapper, never an entry point with a slot.
 if "${TKC}" --emit-llvm p.tk --out p.ll > ir.log 2>&1; then
     if grep -qE '^define internal fastcc i64 @p_mk0\.rs\(' p.ll && grep -q 'define dso_local fastcc i64 @p_mk0()' p.ll &&
-       ! grep -E 'tk_task_spawn|__tk_fvc_' p.ll | grep -q '\.rs'; then
+       ! grep -E 'tk_task_spawn|__tk_fvc_' p.ll | grep '\.rs' >/dev/null; then
         ok "the spawned &mk0 and its adapter name the @p_mk0 wrapper"
     else bad "the task path names a .rs entry point, or mk0 has no wrapper"; fi
 else bad "p.tk did not lower"; fi

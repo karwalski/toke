@@ -109,7 +109,7 @@ expect hArr      0 0 1 "a let appended to an array keeps the heap box"
 expect hClos     0 0 1 "a let captured by a closure keeps the heap box"
 expect hRetParam 1 0 1 "an argument at a parameter that returns it keeps the heap box (id's own result: slot)"
 expect hFallible 0 0 1 "a fallible callee has no slot entry point"
-if body hRef | grep -q '\.rs('; then bad "hRef: an indirect call named a .rs entry point"
+if body hRef | grep '\.rs(' >/dev/null; then bad "hRef: an indirect call named a .rs entry point"
 else ok "hRef: a call through a function value uses the wrapper"; fi
 
 # Every wrapper passes a null slot; no .rs entry point for chk or main.
