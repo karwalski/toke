@@ -19,7 +19,8 @@
  * marshalling below matches toon's line for line, including the error
  * convention 114.53/127.67 established — set tk_current_error and still
  * return the real value, because 0 and false are legitimate results that the
- * 0 sentinel cannot distinguish from failure.
+ * 0 sentinel cannot distinguish from failure.  A failure stores a $yamlerr
+ * {tag, msg} box, not the payload-less flag 1 (127.577, 127.601).
  */
 #include "yaml.h"
 #include <stdint.h>
@@ -46,6 +47,34 @@ static int64_t yaml_heap(Yaml y) {
     return (int64_t)(intptr_t)heap;
 }
 
+/* A failure stores a {tag, msg} box of $yamlerr's sum layout -- the tag is
+ * YamlErrKind itself ($parse 0, $type 1, $missing 2, $toolarge 3; yaml.h) --
+ * so the $err arm binds the variant, as toon_raise does for $toonerr
+ * (127.241).  127.577 introduced it for yaml.fromjson. */
+static int64_t yaml_raise(YamlErrKind kind, const char *msg) {
+    int64_t *box = (int64_t *)tk_err_box(2 * (int64_t)sizeof(int64_t));
+    box[0] = (int64_t)kind;
+    box[1] = (int64_t)(intptr_t)(msg && *msg ? msg : "yaml: parse error");
+    tk_current_error = (int64_t)(intptr_t)box;
+    return 0;
+}
+
+/* 127.601: yaml.dec and the typed accessors raise a real box too.  Until
+ * 2026-12-23 they stored the payload-less flag 1 (runtime-abi.md 7.2), so
+ * `$err:e` bound nil and a match on $parse/$type/$missing died RT005: nil
+ * dereference, the defect std.toon fixed in 127.241/127.246 (2).  The message
+ * names the call and the key, and is copied through tk_err_msg's per-thread
+ * ring (tk_runtime.c) because the key is the caller's string. */
+static int64_t yaml_raise_at(const char *op, YamlErr e, int64_t key) {
+    const char *why = e.kind == YAML_ERR_MISSING ? "missing key"
+                    : (e.msg && *e.msg ? e.msg : "parse error");
+    return yaml_raise(e.kind, tk_err_msg("%s: %s: %s", op, why,
+                          key ? (const char *)(intptr_t)key : ""));
+}
+static int64_t yaml_raise_null(const char *op) {
+    return yaml_raise(YAML_ERR_PARSE, tk_err_msg("%s: null yaml or key", op));
+}
+
 /* ── documented surface (stdlib/yaml.tki, docs/stdlib/yaml.md) ─────── */
 
 int64_t tk_yaml_enc_w(int64_t v) {
@@ -55,11 +84,15 @@ int64_t tk_yaml_enc_w(int64_t v) {
 }
 
 int64_t tk_yaml_dec_w(int64_t s) {
-    if (!s) { tk_current_error = 1; return 0; }
+    if (!s) return yaml_raise(YAML_ERR_PARSE, "yaml.dec: null input");
     YamlResult r = yaml_dec((const char *)(intptr_t)s);
-    tk_current_error = r.is_err ? 1 : 0;
-    if (r.is_err) return 0;
-    return yaml_heap(r.ok);
+    if (r.is_err)
+        return yaml_raise(r.err.kind, tk_err_msg("yaml.dec: %s",
+                              r.err.msg && *r.err.msg ? r.err.msg : "parse error"));
+    int64_t h = yaml_heap(r.ok);
+    if (!h) return yaml_raise(YAML_ERR_PARSE, "yaml.dec: out of memory");
+    tk_current_error = 0;   /* 127.123: an ok return MUST clear the slot. */
+    return h;
 }
 
 /*
@@ -78,35 +111,39 @@ int64_t tk_yaml_empty_w(void) {
 }
 
 int64_t tk_yaml_str_w(int64_t v, int64_t key) {
-    if (!v || !key) { tk_current_error = 1; return 0; }
+    if (!v || !key) return yaml_raise_null("yaml.str");
     Yaml *y = (Yaml *)(intptr_t)v;
     StrYamlResult r = yaml_str(*y, (const char *)(intptr_t)key);
-    tk_current_error = r.is_err ? 1 : 0;
-    return r.is_err ? 0 : (int64_t)(intptr_t)r.ok;
+    if (r.is_err) return yaml_raise_at("yaml.str", r.err, key);
+    tk_current_error = 0;
+    return (int64_t)(intptr_t)r.ok;
 }
 
 int64_t tk_yaml_i64_w(int64_t v, int64_t key) {
-    if (!v || !key) { tk_current_error = 1; return 0; }
+    if (!v || !key) return yaml_raise_null("yaml.i64");
     Yaml *y = (Yaml *)(intptr_t)v;
     I64YamlResult r = yaml_i64(*y, (const char *)(intptr_t)key);
-    tk_current_error = r.is_err ? 1 : 0;
-    return r.is_err ? 0 : r.ok;
+    if (r.is_err) return yaml_raise_at("yaml.i64", r.err, key);
+    tk_current_error = 0;
+    return r.ok;
 }
 
 int64_t tk_yaml_f64_w(int64_t v, int64_t key) {
-    if (!v || !key) { tk_current_error = 1; return f64_to_i64(0.0); }
+    if (!v || !key) return yaml_raise_null("yaml.f64");
     Yaml *y = (Yaml *)(intptr_t)v;
     F64YamlResult r = yaml_f64(*y, (const char *)(intptr_t)key);
-    tk_current_error = r.is_err ? 1 : 0;
-    return f64_to_i64(r.is_err ? 0.0 : r.ok);
+    if (r.is_err) return yaml_raise_at("yaml.f64", r.err, key);
+    tk_current_error = 0;
+    return f64_to_i64(r.ok);
 }
 
 int64_t tk_yaml_bool_w(int64_t v, int64_t key) {
-    if (!v || !key) { tk_current_error = 1; return 0; }
+    if (!v || !key) return yaml_raise_null("yaml.bool");
     Yaml *y = (Yaml *)(intptr_t)v;
     BoolYamlResult r = yaml_bool(*y, (const char *)(intptr_t)key);
-    tk_current_error = r.is_err ? 1 : 0;
-    return r.is_err ? 0 : (int64_t)r.ok;
+    if (r.is_err) return yaml_raise_at("yaml.bool", r.err, key);
+    tk_current_error = 0;
+    return (int64_t)r.ok;
 }
 
 /*
@@ -117,40 +154,39 @@ int64_t tk_yaml_bool_w(int64_t v, int64_t key) {
  * fed straight back into yaml.str/i64/f64/bool. Mirrors tk_toon_arr_w.
  */
 int64_t tk_yaml_arr_w(int64_t v, int64_t key) {
-    if (!v || !key) { tk_current_error = 1; return tk_arr_alloc(0, 0); }
+    if (!v || !key) return yaml_raise_null("yaml.arr");
     Yaml *y = (Yaml *)(intptr_t)v;
     YamlArrayResult r = yaml_arr(*y, (const char *)(intptr_t)key);
-    if (r.is_err) { tk_current_error = 1; return tk_arr_alloc(0, 0); }
-    tk_current_error = 0;
+    if (r.is_err) return yaml_raise_at("yaml.arr", r.err, key);
 
     int64_t n = (int64_t)r.ok.len;
     int64_t h = tk_arr_alloc(n, n);
-    if (!h) { tk_current_error = 1; return tk_arr_alloc(0, 0); }
+    if (!h) {
+        for (int64_t i = 0; i < n; i++) free((char *)r.ok.data[i].raw);
+        free(r.ok.data);
+        return yaml_raise(YAML_ERR_PARSE, "yaml.arr: out of memory");
+    }
     int64_t *slots = (int64_t *)(intptr_t)h;
     for (int64_t i = 0; i < n; i++) {
         int64_t elem = yaml_heap(r.ok.data[i]);
-        if (!elem) { tk_arr_setlen(h, i); tk_current_error = 1; return h; }
+        if (!elem) {
+            /* slots[0..i) share their raw strings with r.ok.data[]. */
+            for (int64_t j = 0; j < i; j++) free((void *)(intptr_t)slots[j]);
+            for (int64_t j = 0; j < n; j++) free((char *)r.ok.data[j].raw);
+            free(slots - TK_ARR_HDR);   /* the block tk_arr_alloc returned */
+            free(r.ok.data);
+            return yaml_raise(YAML_ERR_PARSE, "yaml.arr: out of memory");
+        }
         slots[i] = elem;
     }
     free(r.ok.data);
+    tk_current_error = 0;   /* 127.123: an ok return MUST clear the slot. */
     return h;
 }
 
-/* 127.577: yaml.fromjson(s:$str):$str!$yamlerr.  A failure stores a
- * {tag, msg} box of $yamlerr's sum layout -- the tag is YamlErrKind itself
- * ($parse 0, $type 1, $missing 2, $toolarge 3; yaml.h) -- so the $err arm
- * binds the variant, as toon_raise does for $toonerr (127.241).  The YAML is
- * refused, never truncated, past 1 MiB + 64 bytes per input byte (at most
- * 256 MiB) or past 256 levels of nesting: $toolarge, whose messages are
- * literals in yaml.c. */
-static int64_t yaml_raise(YamlErrKind kind, const char *msg) {
-    int64_t *box = (int64_t *)tk_err_box(2 * (int64_t)sizeof(int64_t));
-    box[0] = (int64_t)kind;
-    box[1] = (int64_t)(intptr_t)(msg && *msg ? msg : "yaml: parse error");
-    tk_current_error = (int64_t)(intptr_t)box;
-    return 0;
-}
-
+/* 127.577: yaml.fromjson(s:$str):$str!$yamlerr.  The YAML is refused, never
+ * truncated, past 1 MiB + 64 bytes per input byte (at most 256 MiB) or past
+ * 256 levels of nesting: $toolarge, whose messages are literals in yaml.c. */
 int64_t tk_yaml_fromjson_w(int64_t json) {
     if (!json) return yaml_raise(YAML_ERR_PARSE, "yaml.fromjson: null input");
     StrYamlResult r = yaml_from_json_r((const char *)(intptr_t)json);
