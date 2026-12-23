@@ -520,9 +520,14 @@ stdlib type (`ProcessErr:e`) carries the same `fix` as above --
 A bare `lp` init assigns a binding that must already be in force, so
 `lp(i=0;i<3;i=i+1)` with no `i` declared is E3011 at the init, reported once
 (127.289); `lp(let i=0;..)` declares the loop variable. That E3011 carries no
-"did you mean" `fix`: the likely repair is `lp(let i=`, which declares the
-name, so a near-miss name in scope (`ix`, or even `main`) is not a certain
-one.
+closest name either: the likely repair is `lp(let i=`, which declares the
+name.
+
+A similar name in scope is never the `fix` (127.642): it is a guess, and the
+author may equally have left out a binding, a parameter or an import. When one
+name is close -- both names of four characters or more, edit distance 1 or 2,
+and no other name as close -- the message says so: `identifier 'countr' is not
+declared; the closest declared name is 'counter'`.
 
 A `\(..)` segment of a string that does not parse is reported as a parse error
 (E2002, E2003, E2004, ...) at its place inside the string, before names are

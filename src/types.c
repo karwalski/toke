@@ -4764,9 +4764,8 @@ static void tki_arity_error(const Node *call, const char *what,
  *     (127.220 item 7): it exists for the glue, not for toke source.
  *
  * When no candidate clears all five, the caller keeps the generic text. The
- * suggestion is phrased as a question, matching E3011's existing
- * "did you mean 'io'?", and it reuses that diagnostic's edit-distance routine
- * (tk_edit_distance, names.c) rather than adding a second one.
+ * suggestion is phrased as a question, and it reuses E3011's edit-distance
+ * routine (tk_edit_distance, names.c) rather than adding a second one.
  */
 /* Defined below, next to the receiver-call checks that share it. 127.135 asks
  * it the same question they do: is this identifier a VALUE at all? */
@@ -4845,7 +4844,7 @@ static void check_tki_call(Ctx *cx, const Node *call) {
      *
      * The filed row said name resolution gives nothing for an undefined
      * alias. That is false, and the correction inverts the row: `zzz.frob(x)`
-     * already gets a correct E3011 with a `did you mean`. The failing set is
+     * already gets a correct E3011. The failing set is
      * the PRIMITIVE TYPE KEYWORDS — str, i64, u64, f64, bool, void — because
      * names.c seeds them as DECL_PREDEFINED, and 137.4's "a type name is not
      * a value" check keys on DECL_TYPE, so the keywords are exempt from it.

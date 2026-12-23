@@ -684,12 +684,15 @@ conflicts within a single compilation unit.
 | **Code** | E3011 |
 | **Stage** | name_resolution |
 | **Severity** | error |
-| **Message** | `identifier '<name>' is not declared` |
-| **Fix field** | absent |
-| **Conformance test** | -- |
+| **Message** | `identifier '<name>' is not declared`, with `; the closest declared name is '<other>'` when one name in scope is close |
+| **Fix field** | present for an old spelling of a renamed stdlib type (`"did you mean '$dberr'?"`, story 127.251) and as a note for a keyword of another language (`return`, `var`, ...); never a similar name in scope (story 127.642) |
+| **Conformance test** | D099, D840-D843, C537, C2686 |
 
 **Notes:** A reference to an identifier that does not exist in any enclosing
-scope.
+scope. The closest name is a statement, not a fix: the author may equally have
+left out a binding, a parameter or an import. It is given when both names have
+four characters or more, their edit distance is 1 or 2, and no other name in
+scope is as close.
 
 **Example trigger:**
 ```text

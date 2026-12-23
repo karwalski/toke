@@ -41,8 +41,8 @@
 # Section F pins the surfaces these changes could plausibly have broken —
 # std.vec handle receivers, `.tki`-imported record methods, the `tpl.*` / `df.*`
 # / `row.*` sub-namespaces, a local binding that legally shadows a primitive
-# type keyword, and the good diagnostics that already worked (E3011's
-# "did you mean", E9004, E4027 under a non-colliding alias).
+# type keyword, and the good diagnostics that already worked (E3011,
+# E9004, E4027 under a non-colliding alias).
 
 set -uo pipefail
 
@@ -492,11 +492,10 @@ f=main():i64{
   let x=zzzqqq.concat("a";"b");
   <0
 };'
-# F6 — and E3011's edit-distance suggestion, the affordance 127.122 reuses for
-# E4027. `zzzqqq` is deliberately NOT used here: it is beyond distance 3 of
-# everything in scope, so no candidate is offered and none should be. A near
-# miss of a real alias is what exercises the suggester.
-fixsays "F6 and still suggests a near-miss alias" E3011 "did you mean 'io'?" \
+# F6 — a near miss of a real alias is E3011 with no `fix` (127.642): the
+# edit-distance guess "did you mean 'io'?" was right here and wrong for
+# `spawn` -> 'main', and a fix must be right in every case (AGENTS.md §6).
+fixlacks "F6 a near-miss alias gets no guessed fix" E3011 '"fix":' \
 'm=t;
 i=io:std.io;
 f=main():i64{

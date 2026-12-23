@@ -1456,7 +1456,7 @@ static const char *foreign_keyword_fix(const char *name) {
  *   had_error — out-parameter; set to 1 if the identifier is unresolved.
  */
 /*
- * 127.200 — which declarations E3011's "did you mean" may offer.
+ * 127.200 — which declarations E3011's message may point at.
  *
  * s_markers holds the error markers resolve_ident inserts for undeclared
  * names (DECL_PREDEFINED, no def_node — indistinguishable by kind from a
@@ -1499,6 +1499,33 @@ static int name_spellable(const char *nm, int want_type) {
         if (want_type && *p >= 'A' && *p <= 'Z') return 0;
     }
     return 1;
+}
+
+/*
+ * 127.642 -- the declared name E3011's message may point at, or NULL.
+ *
+ * The same bounds as E4027's candidate (types.c tki_closest_member, 127.122):
+ * both names at least four characters, edit distance 1 or 2, and strictly
+ * closer than every other name in scope.  The old search took distance 3 at
+ * any length, first of a tie, and `spawn` was offered 'main'.
+ */
+static const char *closest_name_in_scope(const Scope *scope, const char *nm,
+                                         int want_type) {
+    if (strlen(nm) < 4) return NULL;
+    const char *best = NULL;
+    int best_d = 3, tie = 0;
+    for (const Scope *sc = scope; sc; sc = sc->parent)
+        for (const Decl *d = sc->head; d; d = d->next) {
+            if (!d->name || strlen(d->name) < 4) continue;
+            /* 127.200: only a name of the kind the position needs;
+             * 127.246 (1): only one that can be written there. */
+            if (!suggestion_fits(d, want_type)) continue;
+            if (!name_spellable(d->name, want_type)) continue;
+            int dist = tk_edit_distance(nm, d->name);
+            if (dist < best_d) { best_d = dist; best = d->name; tie = 0; }
+            else if (best && dist == best_d && strcmp(best, d->name) != 0) tie = 1;
+        }
+    return tie ? NULL : best;
 }
 
 /*
@@ -1800,8 +1827,8 @@ static int respawn_form(Node *n, const char *src, const Scope *scope) {
     return 1;
 }
 /* 127.289: the target of the bare `lp(i=e;..)` init being resolved.  E3011
- * there carries no "did you mean" fix: the likely repair is `lp(let i=`,
- * which declares the name, so a near-miss spelling is not deterministic. */
+ * there names no similar name: the likely repair is `lp(let i=`, which
+ * declares the name. */
 static const Node *s_bare_init_target = NULL;
 
 static void resolve_ident(const Node *node, const char *src,
@@ -1907,11 +1934,11 @@ static void resolve_ident(const Node *node, const char *src,
     if (!found) {
         /* Only emit a diagnostic if we have not yet reached the error limit.
          * The diagnostic is emitted BEFORE inserting the error-marker decl so
-         * that the Levenshtein "did you mean?" search does not match the very
-         * identifier that is missing. */
+         * that the closest-name search does not match the very identifier
+         * that is missing. */
         s_name_error_count++;
         if (s_name_error_count <= MAX_NAME_ERRORS) {
-            char msg[256];
+            char msg[512];
             int mlen = len < 200 ? len : 200;
             char nbuf[201];
             memcpy(nbuf, name, (size_t)mlen);
@@ -1929,42 +1956,20 @@ static void resolve_ident(const Node *node, const char *src,
                 fix = renamed_type_fix(scope, nbuf,
                                        node->tok_start > 0 && src[node->tok_start - 1] == '$',
                                        ren_fix, sizeof ren_fix);
-            /* If no foreign-keyword fix, try Levenshtein suggestion from scope */
-            char lev_fix[256];
-            if (!fix && node != s_bare_init_target) {   /* 127.289 */
-                const char *best_name = NULL;
-                int best_dist = 4; /* max distance 3 */
-                int want_type = (node->kind == NODE_TYPE_IDENT ||
-                                 node->kind == NODE_STRUCT_LIT);   /* 138.9 */
-                for (const Scope *sc = scope; sc; sc = sc->parent) {
-                    for (const Decl *d = sc->head; d; d = d->next) {
-                        if (!d->name) continue;
-                        /* 127.200: suggest only a name of the kind the
-                         * position needs.  `$iorec` was offered the module
-                         * alias 'io', `foox` the type 'bool', and a second
-                         * misspelling the first one's error marker. */
-                        if (!suggestion_fits(d, want_type)) continue;
-                        /* 127.246 (1): suggest only a name that can be
-                         * WRITTEN here.  `$fileerr` was offered 'FileErr',
-                         * and `$FileErr` does not lex (E2002: a `$` type
-                         * name is lower-case), so the fix could not be
-                         * applied.  `_` is outside the default profile
-                         * anywhere. */
-                        if (!name_spellable(d->name, want_type)) continue;
-                        int dist = tk_edit_distance(nbuf, d->name);
-                        if (dist < best_dist) {
-                            best_dist = dist;
-                            best_name = d->name;
-                        }
-                    }
-                }
-                if (best_name) {
-                    snprintf(lev_fix, sizeof(lev_fix),
-                             "did you mean '%s'?", best_name);
-                    fix = lev_fix;
-                }
-            }
             snprintf(msg, sizeof(msg), "identifier '%s' is not declared", nbuf);
+            /* 127.642: a similar name in scope is a guess -- the misspelt
+             * name may as well be a missing `let`, parameter or import -- so
+             * it is never the `fix` (AGENTS.md section 6).  A close one is
+             * named in the message instead.  Not at a bare lp init, whose
+             * likely repair is `lp(let i=` (127.289). */
+            if (!fix && node != s_bare_init_target) {
+                const char *near = closest_name_in_scope(scope, nbuf,
+                    node->kind == NODE_TYPE_IDENT || node->kind == NODE_STRUCT_LIT);
+                size_t ml = strlen(msg);
+                if (near)
+                    snprintf(msg + ml, sizeof msg - ml,
+                             "; the closest declared name is '%s'", near);
+            }
             diag_emit(DIAG_ERROR, E3011, node->start, node->line, node->col,
                       msg, "fix", fix, (const char *)NULL);
         }
@@ -2451,8 +2456,8 @@ static int resolve_node(const Node *node, const char *src,
              * in force is E3011 here, at the init, and the error marker
              * resolve_ident leaves in lp_scope keeps the condition, step and
              * body from reporting the same name again.  The type checker
-             * owns mutability (E4070).  The E3011 carries no Levenshtein
-             * fix (s_bare_init_target). */
+             * owns mutability (E4070).  The E3011 names no similar name
+             * (s_bare_init_target). */
             const Node *saved_bt = s_bare_init_target;
             s_bare_init_target = init->child_count > 0 ? init->children[0] : NULL;
             if (init->child_count > 0)
