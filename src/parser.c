@@ -734,12 +734,21 @@ static Node *parse_literal(Parser *p) {
 /*
  * spawn_form — 127.569: the current token starts the withdrawn `spawn X`
  * form (ADR-0017 D7.2): an identifier spelled `spawn`, inside an `sc` block,
- * followed by `&` or by an identifier (`fn` of a closure, or the name of a
- * `():T` value: `spawn g`, `spawn mk(4)`, which semantics.md §7.1.10 gives a
+ * followed by an identifier (`fn` of a closure, or the name of a `():T`
+ * value: `spawn g`, `spawn mk(4)`, which semantics.md §7.1.10 gives a
  * migration fix, so the recogniser has to see them).  An identifier is never
  * followed by an identifier otherwise, so this needs no context to be safe.
  * Anywhere else `spawn` is an ordinary identifier (`let spawn=3;
  * sc{let x=spawn+1;}`, `spawn(x)` a call).
+ *
+ * 127.603: `spawn` followed by `&` is NOT recognised here.  `&` is the
+ * bitwise and (114.8), so `spawn&x` with a binding named `spawn` is a valid
+ * expression, and since 127.569 the parser read it inside `sc` as the spawn
+ * form (`let spawn=6; sc{let y=spawn&x;}` died in clang, E9003).  Which of
+ * the two `spawn & name` is depends on whether `spawn` names a declaration,
+ * which only name resolution knows, so the parser reads it as the bitwise
+ * and it is, and names.c (respawn_form) takes the withdrawn form `spawn &w`
+ * from there when no declaration named `spawn` is in scope.
  *
  * Staging (ADR-0017 S2 of S5): the form still parses into NODE_SPAWN_EXPR,
  * which the shipped checker (E4081) and lowering handle, so programs that
@@ -749,8 +758,7 @@ static Node *parse_literal(Parser *p) {
  */
 static int spawn_form(Parser *p) {
     if(!p->in_sc||peek(p)!=TK_IDENT||!teq(p,cur(p),"spawn")) return 0;
-    TokenKind k=peek_at(p,1);
-    return k==TK_AMP||k==TK_IDENT;
+    return peek_at(p,1)==TK_IDENT;   /* 127.603: not '&' (bitwise and) */
 }
 
 static Node *parse_call(Parser *p);   /* 127.569: the operand of `sc E` */
@@ -799,8 +807,8 @@ static Node *parse_primary(Parser *p) {
         if(!xp(p,TK_RBRACE,"'}'"))eerr(p,E2004,cur(p),"unclosed delimiter");
         return n;
     }
-    /* The withdrawn `spawn` form (ADR-0017 D7.2), recognised only where
-     * `spawn` is followed by `&` or an identifier: see spawn_form(). */
+    /* The withdrawn `spawn` form (ADR-0017 D7.2), recognised here only where
+     * `spawn` is followed by an identifier: see spawn_form() (127.603). */
     if(spawn_form(p)){
         Token *st=cur(p);adv(p);
         Node *sp=mk(p,NODE_SPAWN_EXPR,st);ch(p,sp,parse_expr(p));return sp;
@@ -1610,7 +1618,8 @@ static Node *parse_stmt(Parser *p) {
                 /* auto-correct: skip the missing dot and continue */
             } else {if(!xp(p,TK_DOT,"'.'")){ sync(p);return n;}}
         }
-        /* the withdrawn form inside sc block: let x = spawn &f (ADR-0017 D7.2) */
+        /* the withdrawn form inside sc block: let x = spawn g (ADR-0017 D7.2;
+         * `spawn &f` is taken by name resolution, 127.603) */
         if(spawn_form(p)){
             Token *st=cur(p);adv(p);
             Node *sp=mk(p,NODE_SPAWN_EXPR,st);ch(p,sp,parse_expr(p));

@@ -204,9 +204,10 @@ PrimaryExpr  = IDENT
 (* inside a block, are the type checker's rules (E4085, E4082), which    *)
 (* keeps this grammar context-free.  The withdrawn `spawn` form is not   *)
 (* part of the grammar: until story 127.572 makes it E2038 the parser    *)
-(* still reads `spawn &f` / `spawn g` / `spawn fn..` inside an `sc`      *)
-(* block (`spawn` followed by '&' or an IDENT), and                     *)
-(* everywhere else `spawn` is an ordinary IDENT.                         *)
+(* still reads `spawn g` / `spawn fn..` inside an `sc` block (`spawn`    *)
+(* followed by an IDENT), and everywhere else `spawn` is an ordinary     *)
+(* IDENT: `spawn&x` is a BitAnd (127.603).  Name resolution takes        *)
+(* `spawn &f` for the withdrawn form only when no `spawn` is declared.   *)
 ScTaskExpr   = 'sc' CallExpr ;
 
 
@@ -373,7 +374,7 @@ LiteralExpr  = INT_LIT | FLOAT_LIT | STR_LIT | BOOL_LIT ;
 (*        followed by anything else is a ScTaskExpr; `sc` '{' there is an   *)
 (*        error, since a block has no value.  Inside an `sc` block the      *)
 (*        withdrawn `spawn` form is recognised by IDENT `spawn` followed by *)
-(*        '&' or an IDENT (2-token), until 127.572.                        *)
+(*        an IDENT (2-token), until 127.572; not by '&' (127.603).          *)
 (*                                                                        *)
 (* FOLLOW is governed by the universal separators: every list (params,     *)
 (* args, fields, array/map elements, match arms, StmtList) uses ';' as the *)

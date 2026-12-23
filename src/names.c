@@ -1743,6 +1743,62 @@ static int mt_not_string_match(const Node *m, const char *src, const Scope *scop
 
 /* 127.98 (i): set while the base identifier of a member access is resolved */
 static int s_resolving_member_base = 0;
+
+/*
+ * 127.603: the withdrawn `spawn &w` form (ADR-0017 D7.2), taken here.
+ *
+ * `&` is the bitwise and (114.8), so the tokens `spawn & w` are a valid
+ * expression whenever a declaration named `spawn` is in scope, and the
+ * parser, which cannot know that, reads them as one (parser.c spawn_form).
+ * When no declaration named `spawn` is visible, `spawn & w` can only be the
+ * withdrawn form: inside an `sc` block the node is turned into the
+ * NODE_SPAWN_EXPR the parser built until 127.603 (operand `&w`, or
+ * `&alias.f`), so the staged std.task path is unchanged (G110, C2309,
+ * C736); 127.572 replaces this with the withdrawal diagnostic, which
+ * ADR-0017 D7.2 assigns to the parser and to name resolution.  Only a whole expression is taken (a
+ * let initialiser, an argument, a statement), never an operand of another
+ * binary operator (`spawn &w|1`, whose old reading `spawn ((&w)|1)` was a
+ * type error): outside `sc`, as an operand, or with a right operand other
+ * than `w` / `alias.f`, nothing changes and the unbound `spawn` is E3011.
+ *
+ * s_sc_depth counts the enclosing `sc` blocks, lexically, as the parser's
+ * in_sc does (a closure inside a block is inside it).
+ */
+static int s_sc_depth = 0;
+static int s_binary_operand_next = 0;   /* see resolve_node */
+
+static int respawn_form(Node *n, const char *src, const Scope *scope) {
+    if (s_sc_depth == 0 || n->kind != NODE_BINARY_EXPR || n->op != TK_AMP ||
+        n->child_count != 2)
+        return 0;
+    Node *l = n->children[0], *r = n->children[1];
+    if (!l || !r || l->kind != NODE_IDENT || l->child_count != 0 ||
+        l->tok_len != 5 || memcmp(src + l->tok_start, "spawn", 5) != 0 ||
+        scope_lookup(scope, "spawn", 5))
+        return 0;
+    if (r->kind == NODE_IDENT && r->child_count == 0) {
+        r->kind = NODE_FUNC_REF;                          /* &w */
+    } else if (r->kind == NODE_FIELD_EXPR && r->child_count == 2 &&
+               r->children[0] && r->children[0]->kind == NODE_IDENT &&
+               r->children[0]->child_count == 0 &&
+               r->children[1] && r->children[1]->kind == NODE_IDENT) {
+        const Node *a = r->children[0];                   /* &alias.f */
+        r->kind = NODE_FUNC_REF;
+        r->start = a->start; r->line = a->line; r->col = a->col;
+        r->tok_start = a->tok_start; r->tok_len = a->tok_len;
+        r->children[0] = r->children[1];
+        r->child_count = 1;
+    } else {
+        return 0;
+    }
+    n->kind = NODE_SPAWN_EXPR;
+    n->op = (TokenKind)0;
+    n->start = l->start; n->line = l->line; n->col = l->col;
+    n->tok_start = l->tok_start; n->tok_len = l->tok_len;
+    n->children[0] = r;
+    n->child_count = 1;
+    return 1;
+}
 /* 127.289: the target of the bare `lp(i=e;..)` init being resolved.  E3011
  * there carries no "did you mean" fix: the likely repair is `lp(let i=`,
  * which declares the name, so a near-miss spelling is not deterministic. */
@@ -2243,6 +2299,10 @@ static int resolve_func(const Node *node, const char *src,
 static int resolve_node(const Node *node, const char *src,
                         Scope *scope, Arena *arena, int *had_error) {
     if (!node) return 0;
+    /* 127.603: whether this node is an operand of a binary operator is
+     * known to its parent only; read it once, then clear it for the rest. */
+    const int as_operand = s_binary_operand_next;
+    s_binary_operand_next = 0;
 
     switch (node->kind) {
     case NODE_IDENT:
@@ -2432,10 +2492,25 @@ static int resolve_node(const Node *node, const char *src,
         /* sc { ... } — open a new scope for the structured concurrency block
          * so that let-bindings inside are scoped to the block (story 76.1.1b). */
         Scope *sc_scope = push_scope(arena, scope);
+        s_sc_depth++;                                     /* 127.603 */
         for (int i = 0; i < node->child_count; i++)
             resolve_node(node->children[i], src, sc_scope, arena, had_error);
+        s_sc_depth--;
         break;
     }
+
+    case NODE_BINARY_EXPR:
+        /* 127.603: `spawn & w` with no `spawn` declared is the withdrawn
+         * form (respawn_form).  The rewritten node's children are walked as
+         * the parser-built NODE_SPAWN_EXPR's were before 127.603. */
+        if (!as_operand) (void)respawn_form((Node *)node, src, scope);
+        for (int i = 0; i < node->child_count; i++) {
+            /* only a whole expression is taken: in `spawn &w|1` the `&` is
+             * an operand of `|`, and is left to E3011 */
+            s_binary_operand_next = node->kind == NODE_BINARY_EXPR;
+            resolve_node(node->children[i], src, scope, arena, had_error);
+        }
+        break;
 
     case NODE_STRUCT_LIT:
         /* 138.9 (T-42): the literal's own token is its TYPE name, and nothing
@@ -2534,6 +2609,8 @@ int resolve_names(const Node *ast, const char *src,
     /* Reset the multi-error counter (story 84.1.8) */
     s_name_error_count = 0;
     s_marker_count = 0;   /* 127.200 */
+    s_sc_depth = 0;       /* 127.603 */
+    s_binary_operand_next = 0;
 
     /* Seed predefined identifiers */
     static const char *predefined[] = {

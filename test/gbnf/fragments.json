@@ -1,7 +1,7 @@
 {
  "story": "131.52",
  "generator": "scripts/gbnf_gate.py --write-fragments",
- "count": 2601,
+ "count": 2609,
  "fragments": [
   {
    "id": "19d7a1a4de0e",
@@ -2452,6 +2452,26 @@
    "id": "dc5aeb748660",
    "src": "grammar/G110#0~ws",
    "text": "m=test;\ni=task:std.task;\nf=w():i64{<42};\nf=mk(k:i64):():i64{<fn():i64{<k}};\nf=main():i64{\n  let g=&w;\n  sc{ let a=spawn &w; let b=spawn g; let c=spawn mk(1); let d=spawnfn():i64{<1}; };\n  <0\n};\n"
+  },
+  {
+   "id": "2e84f93820fe",
+   "src": "grammar/G114#0",
+   "text": "m=test;\ni=task:std.task;\nf=main():i64{\n  let spawn=6;\n  let x=3;\n  let n=mut.0;\n  sc{ let y=spawn&x; n=y; };\n  <n\n};\n"
+  },
+  {
+   "id": "a3f2802720f7",
+   "src": "grammar/G114#0~del",
+   "text": "m=test;\ni=task:std.task;\nf=main():i64{\n  let span=6;\n  let x=3;\n  let n=mut.0;\n  sc{ let y=spawn&x; n=y; };\n  <n\n};\n"
+  },
+  {
+   "id": "ccde79328403",
+   "src": "grammar/G114#0~ins",
+   "text": "m=test;\ni=task:std.task;\nf=main():i64{\n  let spawn=6;\n  let x=3;\nel  let n=mut.0;\n  sc{ let y=spawn&x; n=y; };\n  <n\n};\n"
+  },
+  {
+   "id": "2519677c965d",
+   "src": "grammar/G114#0~ws",
+   "text": "m=test;\ni=task:std.task;\nf=main():i64{\n  let spawn=6;let x=3;\n  let n=mut.0;\n  sc{ let y=spawn&x; n=y; };\n  <n\n};\n"
   },
   {
    "id": "6950ba1eac46",
@@ -7877,6 +7897,26 @@
    "id": "69a5c57f3fa6",
    "src": "diagnostics/D774#0~ws",
    "text": "m=test;\nf=main():i64{\n  {arena let x=1;x};\n  {arena lety=2;y}\n  if(true){};\n  <1\n};\n"
+  },
+  {
+   "id": "d9672a252ecb",
+   "src": "diagnostics/D790#0",
+   "text": "m=test;\nf=g(c:bool):i64{<mt c {$yes:v 1}};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "c1262b8e4743",
+   "src": "diagnostics/D790#0~del",
+   "text": "m=test;\nf=g(c:bool):i64{<mt c {$ys:v 1}};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "db3948391d26",
+   "src": "diagnostics/D790#0~ins",
+   "text": "m=test;\nf=g(c:bool):i64{<mt c {$yes:v 1}};\nmt f=main():i64{<0};\n"
+  },
+  {
+   "id": "cffb0697ee95",
+   "src": "diagnostics/D790#0~ws",
+   "text": "m=test;\nf=g(c:bool):i64{<mt c{$yes:v 1}};\nf=main():i64{<0};\n"
   },
   {
    "id": "6b6a46956827",

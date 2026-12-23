@@ -22,6 +22,13 @@
 # and the output at most a few hundred bytes per input byte.  What converted
 # before converts to exactly the same text.
 #
+# 127.600: none of the inputs in 1, and none of the elided or empty elements
+# in 2, is JSON, and since 127.600 yaml.fromjson checks the JSON grammar
+# before converting: each is $parse (fj=-1 below), never the partial or
+# lenient YAML this test asserted until then (fj=25, 20, 6, 120002, and the
+# "- 1\n-\n- 2" family).  Termination is still what 1 proves: the program
+# prints its line and exits.  yaml.tojson and yaml.dec are unchanged.
+#
 # WHAT IS ASSERTED (toke programs, each under tk_run's hang guard,
 # TK_CONFORM_RUN_SECS, 127.559; builds under tk_build's, 127.561):
 #   1. yaml.fromjson / yaml.tojson / yaml.dec+str of the fuzz artifact, of a
@@ -32,10 +39,11 @@
 #      refused (fj=-1, $toolarge) instead of returning its first 256 levels;
 #      C2360 tests the depth limit and the output bound themselves.
 #   2. controls that must convert exactly as before (text taken from base
-#      eca5062f): `{"a":1,"b":[1,2]}`, `[1,[2,3],{"k":"v"}]`, `{}`, `[]`, and
-#      the elided elements `[1,,2]`, `{"a":,"b":1}`, `[[1,,2],3]`, and
-#      empty values on a closer, `[{"a":},1]`, `{"x":{"a":},"y":1}`,
-#      `[{"a": }, {"b":3}]`, `[[{"a":],2]` (text taken from v3.2.0).
+#      eca5062f): `{"a":1,"b":[1,2]}`, `[1,[2,3],{"k":"v"}]`, `{}`, `[]`; and
+#      (127.600) the elided elements `[1,,2]`, `{"a":,"b":1}`, `[[1,,2],3]`,
+#      and empty values on a closer, `[{"a":},1]`, `{"x":{"a":},"y":1}`,
+#      `[{"a": }, {"b":3}]`, `[[{"a":],2]`, each $parse with the byte offset
+#      of the first byte that is not JSON (they converted leniently before).
 #
 # WHY NO WALL-CLOCK BOUND (127.561).  Until 127.561 case 1 also asserted
 # "< 5 s wall".  The property under test is termination: the defect never
@@ -53,7 +61,7 @@
 # and pass every control (with TK_CONFORM_RUN_SECS=5 the hang guard fires
 # after 5 s, instead of 120 s of an ever-growing heap per case).
 #
-# Story: 127.542, 127.559, 127.561, 127.577
+# Story: 127.542, 127.559, 127.561, 127.577, 127.600
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
@@ -118,21 +126,21 @@ run() {
 }
 
 # ── 1. inputs that never returned ───────────────────────────────────────────
-run "fuzz artifact crash-yaml-oom-bcd1502b (35 bytes)" "${ART}" "in=35 fj=25 tj=45 k=-1"
+run "fuzz artifact crash-yaml-oom-bcd1502b (35 bytes)" "${ART}" "in=35 fj=-1 tj=45 k=-1"
 run "sequence nested 400 deep (past the depth cap)" "${DEEP}" "in=801 fj=-1 tj=2 k=-1"
 printf '{"b":[1,2@]}' > obj.json
-run "{\"b\":[1,2@]}" obj.json "in=12 fj=20 tj=18 k=-1"
+run "{\"b\":[1,2@]}" obj.json "in=12 fj=-1 tj=18 k=-1"
 printf '[1@]' > seq.json
-run "[1@]" seq.json "in=4 fj=6 tj=2 k=-1"
+run "[1@]" seq.json "in=4 fj=-1 tj=2 k=-1"
 python3 -c "import sys; sys.stdout.write('[' + '1,' * 30000 + '@]')" > big.json
-run "60 KiB sequence ending in '@'" big.json "in=60003 fj=120002 tj=2 k=-1"
+run "60 KiB sequence ending in '@'" big.json "in=60003 fj=-1 tj=2 k=-1"
 
 # ── 2. controls: well-formed JSON converts exactly as before ────────────────
 cat > c.tk <<'TOKE'
 m=c;
 i=io:std.io;
 i=yaml:std.yaml;
-f=y(s:$str):$str{<mt yaml.fromjson(s) {$ok:v v;$err:e "ERR"}};
+f=y(s:$str):$str{<mt yaml.fromjson(s) {$ok:v v;$err:e mt e {$parse:m m;$type:m "TYPE";$missing:m "MISSING";$toolarge:m "TOOLARGE"}}};
 f=main():i64{
   io.println(y("{\"a\":1,\"b\":[1,2]}"));
   io.println("--");
@@ -172,36 +180,19 @@ b:
 {}
 []
 --
-- 1
--
-- 2
+yaml.fromjson: not valid JSON: expected a value at byte 3
 --
-a:
-b: 1
+yaml.fromjson: not valid JSON: expected a value at byte 5
 --
--
-  - 1
-  -
-  - 2
-- 3
+yaml.fromjson: not valid JSON: expected a value at byte 4
 --
--
-  a:
-- 1
+yaml.fromjson: not valid JSON: expected a value at byte 6
 --
-x:
-  a:
-y: 1
+yaml.fromjson: not valid JSON: expected a value at byte 10
 --
--
-  a:
--
-  b: 3
+yaml.fromjson: not valid JSON: expected a value at byte 7
 --
--
-  -
-    a:
-- 2'
+yaml.fromjson: not valid JSON: expected a value at byte 7'
 brc=0; tk_build "${TKC}" --out c c.tk > c.log 2>&1 || brc=$?
 if [ "${brc}" -ne 0 ]; then
     fail "controls: compile: $(tk_build_failed "${brc}")"; head -8 c.log | sed 's/^/        /'
@@ -209,7 +200,7 @@ else
     # (trailing blanks stripped: "b: " and "- " end in a space)
     got="$(tk_run ./c 2>&1 | sed 's/ *$//')"
     if [ "${got}" = "${WANT}" ]; then
-        pass "controls: well-formed objects, nested sequences, {}, [], elided elements and empty values on a closer convert unchanged"
+        pass "controls: well-formed objects, nested sequences, {} and [] convert unchanged; elided elements and empty values on a closer are \$parse with the offset"
     else
         fail "controls: output differs"; printf '%s\n' "${got}" | sed 's/^/        /'
     fi
