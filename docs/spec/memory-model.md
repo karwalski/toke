@@ -227,7 +227,7 @@ A conforming implementation **traps deterministically** — aborting with a diag
 | RT005 | Nil dereference of a struct field     | Struct base tested for null before the field GEP, `tk_nil_trap`. |
 | RT010 | `!` re-raises a user error into a different error type, on a path the checker (E4076) could not judge | Both types' layouts compared at the re-raise; `tk_reraise_trap` names the two types (127.225). |
 
-**Narrow integers wrap (ADR-0012 c).** RT002 covers `i64` and `u64`. The sized types `i8`, `i16`, `i32`, `u8`, `u16` and `u32` do **not** trap on `+ - *` overflow: the result wraps in two's complement at the type's width, identically at `-O0` and `-O2` (`127 as i8 + 1` is `-128`; `255 as u8 + 1` is `0`). This is defined behaviour, not undefined behaviour. Division is the exception: RT004 above applies at every width.
+**Narrow integers wrap (ADR-0012 c).** RT002 covers `i64` and `u64`. The sized types `i8`, `i16`, `i32`, `u8`, `u16` and `u32` do **not** trap on `+ - *` overflow: the result wraps in two's complement at the type's width, identically at `-O0` and `-O2` (`127 as i8 + 1` is `-128`; `255 as u8 + 1` is `0`). This is defined behaviour, not undefined behaviour. It holds wherever the value came from: a parameter, a cast, an array element, or a binding of a match or an expression-`if` one of whose arms is an integer literal (127.632, C2655). Division is the exception: RT004 above applies at every width.
 
 Every emitted function additionally carries a stack canary (`sspstrong`), so a stack-buffer overflow aborts rather than redirecting control flow.
 

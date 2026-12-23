@@ -2916,6 +2916,28 @@ static int type_is_unsigned(const Type *t) {
                  t->kind == TY_U32 || t->kind == TY_U64);
 }
 
+/* narrow_int_ir (127.632) -- the IR type of a narrow integer type, or NULL for
+ * any other type (i64 and u64 included). */
+static const char *narrow_int_ir(const Type *t) {
+    if (!t) return NULL;
+    switch (t->kind) {
+    case TY_I8:  case TY_U8:  return "i8";
+    case TY_I16: case TY_U16: return "i16";
+    case TY_I32: case TY_U32: return "i32";
+    default: return NULL;
+    }
+}
+
+/* lit_wider_than (127.632) -- is `n` an integer literal above the largest value
+ * of the narrow integer type `t`? */
+static int lit_wider_than(Ctx *c, const Node *n, const Type *t) {
+    const char *ir = narrow_int_ir(t);
+    if (!ir || !n || n->kind != NODE_INT_LIT) return 0;
+    char b[NAME_BUF]; tok_cp(c->src, n, b, sizeof b);
+    const int bits = atoi(ir + 1) - (type_is_unsigned(t) ? 0 : 1);
+    return strtoull(b, NULL, 10) >= (1ULL << bits);
+}
+
 /* binop_is_unsigned — lower this integer binary operation with unsigned
  * semantics (icmp u*, udiv/urem, lshr, u*.with.overflow)?  Only when the
  * checker typed BOTH operands unsigned, or one unsigned and the other an
@@ -5676,6 +5698,30 @@ static int emit_expr(Ctx *c, const Node *n)
             fprintf(c->out, "  %%t%d = %s %s %%t%d, %%t%d\n", t, fop, lty, lhs, rhs);
             return t;
         }
+        /* 127.632: a u8/i8/../i32 value is often held in an i64 -- a cast, a
+         * match arm or an `if` tail yields one (80.2.1) -- and `r+100` on it
+         * was computed and kept at 64 bits: `let r=200 as u8; r+100` was 300,
+         * where the same sum on a u8 parameter wraps to 44 (ADR-0012 (c)).
+         * The checker's type is the width: compute `+ - * / %` at it, and
+         * widen the result back when both operands were held as i64 (what
+         * expr_llvm_type answers); a `<<` of two narrow values is cut to it
+         * afterwards (one by a literal is an i64 to the checker). */
+        const char *held = !strcmp(lty, "i64") ? narrow_int_ir(n->rtype) : NULL;
+        const int div_op = n->op == TK_SLASH || n->op == TK_PERCENT;
+        /* A literal wider than the type (127.699) is not a divisor at its
+         * width: `r/256` is 0, not a division by zero. */
+        const int wide_div = held && div_op &&
+            (lit_wider_than(c, n->children[0], n->rtype) ||
+             lit_wider_than(c, n->children[1], n->rtype));
+        const int cut_after = n->op == TK_SHL || (wide_div && !rhs_narrow_int);
+        if (held && !wide_div && (div_op || n->op == TK_PLUS ||
+                                  n->op == TK_MINUS || n->op == TK_STAR)) {
+            lhs = coerce_value(c, lhs, "i64", held);
+            rhs = coerce_value(c, rhs, "i64", held);
+            lty = held;
+            is_narrow_int = 1;
+            if (rhs_narrow_int) held = NULL;      /* the result stays narrow */
+        } else if (!cut_after) held = NULL;
         /* Determine the integer type string for operations */
         const char *ity = lty; /* e.g. "i64", "i32", "i16", "i8" */
         /* 127.217: u8..u64 share the signed types' IR widths; signedness
@@ -5793,6 +5839,13 @@ static int emit_expr(Ctx *c, const Node *n)
                 }
             }
             fprintf(c->out, "  %%t%d = %s %%t%d, %%t%d\n", t, op_buf, lhs, rhs);
+        }
+        if (held) {                                              /* 127.632 */
+            if (cut_after) t = coerce_value(c, t, "i64", held);
+            int z = next_tmp(c);
+            fprintf(c->out, "  %%t%d = %s %s %%t%d to i64\n", z,
+                    type_is_unsigned(n->rtype) ? "zext" : "sext", held, t);
+            t = z;
         }
         return t;
     }

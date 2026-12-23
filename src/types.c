@@ -480,6 +480,11 @@ static int is_integer(const Type *t) {
               || t->kind==TY_U8  || t->kind==TY_U16 || t->kind==TY_U32);
 }
 
+/* is_narrow_int -- an integer type narrower than 64 bits. */
+static int is_narrow_int(const Type *t) {
+    return is_integer(t) && t->kind != TY_I64 && t->kind != TY_U64;
+}
+
 /*
  * cast_fix_certain (127.230 item 4) — may an E4031 between a value of type
  * `from` and a destination of type `to` carry the fix "cast … to <to> using
@@ -3397,7 +3402,13 @@ static int arm_types_agree(const Type *a, const Type *b) {
  * call, u64 beside i64) -- answer NULL.  No join rule.  Codegen types the
  * match by its ok-or-first value arm (llvm.c mt_arm_order); with every arm
  * identical, that arm has the agreed type too.
+ *
+ * 127.632: an integer literal arm has its siblings' NARROW type, as in the
+ * agreement check (E4011) -- `let r=mt e{$x:n n;$y:m 200}` with n:u8 is a u8.
+ * Left unknown, `r+100` was computed at 64 bits and gave 300.
  */
+static int mt_lit_arms_narrow(const char *src, const Node *m, int end,
+                              const Type *to);
 static Type *mt_arms_agreed_type(Ctx *cx, const Node *m) {
     Type *agreed = NULL;
     for (int i = 1; i < m->child_count; i++) {
@@ -3409,7 +3420,10 @@ static Type *mt_arms_agreed_type(Ctx *cx, const Node *m) {
         Type *bt = tail_value_type(cx, body);
         if (!known_value_type(bt)) return NULL;
         if (!agreed) agreed = bt;
-        else if (!arm_types_agree(agreed, bt)) return NULL;
+        else if (arm_types_agree(agreed, bt)) continue;
+        else if (is_narrow_int(agreed) && lit_narrows(cx->src, body, agreed)) continue;
+        else if (is_narrow_int(bt) && mt_lit_arms_narrow(cx->src, m, i, bt)) agreed = bt;
+        else return NULL;
     }
     return agreed;
 }
@@ -4114,13 +4128,16 @@ static Type *empty_arr_first_elem(Ctx *cx, const Node *bn) {
  * them once per reference to the binding.  A tail not yet walked has no
  * rtype and answers NULL.  An `el if` chain recurses (depth-guarded), and
  * since 127.327 so does a tail that is itself an `mt` (tail_value_type).
+ * 127.632: an integer literal tail has the other tail's narrow type, as in
+ * if_tails_agree: `if(c){200}el{y}` with y:u8 is a u8.
  */
 static Type *if_expr_bind_type(Ctx *cx, const Node *ifn) {
     if (!ifn || ifn->kind != NODE_IF_STMT || ifn->child_count < 3) return NULL;
     if (cx->bind_infer_depth >= MAX_BIND_INFER_DEPTH) return NULL;
     Type *agreed = NULL;
+    const Node *first = NULL;                    /* the then-tail expression */
     for (int i = 1; i < 3; i++) {
-        const Node *br = ifn->children[i];
+        const Node *br = ifn->children[i], *te = NULL;
         Type *bt = NULL;
         if (!br) return NULL;
         if (br->kind == NODE_IF_STMT) {
@@ -4130,11 +4147,15 @@ static Type *if_expr_bind_type(Ctx *cx, const Node *ifn) {
             if (!tail || tail->kind != NODE_EXPR_STMT || tail->child_count < 1
                 || !tail->children[0])
                 return NULL;
-            bt = tail_value_type(cx, tail->children[0]);   /* 127.327 */
+            te = tail->children[0];
+            bt = tail_value_type(cx, te);                  /* 127.327 */
         }
         if (!known_value_type(bt)) return NULL;
-        if (!agreed) agreed = bt;
-        else if (!arm_types_agree(agreed, bt)) return NULL;
+        if (!agreed) { agreed = bt; first = te; }
+        else if (arm_types_agree(agreed, bt)) continue;
+        else if (is_narrow_int(agreed) && lit_narrows(cx->src, te, agreed)) continue;
+        else if (is_narrow_int(bt) && lit_narrows(cx->src, first, bt)) agreed = bt;
+        else return NULL;
     }
     return agreed;
 }
