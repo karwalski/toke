@@ -913,6 +913,17 @@ Tests: `C1860`–`C1866`, `D605`–`D608` (`6055e9ca`, `c79119a7`, `e5678505`, `
   sources (the toke tree, ooke, the website, toke-test-programs); emitted IR
   byte-identical for the 1,273 that compile. Tests: T041, T042, T043.
 
+### Fixed — `tkc --compress` keeps every CSV value (127.691)
+
+- It split on commas inside quotes and stopped at the header's column count,
+  so `"Smith, J",Oslo` under `name,city` lost Oslo, columns past 32 vanished
+  and a row longer than its header was cut, exit 0. Fields are now read by the
+  RFC 4180 rules `std.csv` uses, with any number of columns; `""` is one `"`
+  and spaces are part of a value. **Output change:** CSV the `TK:CSV` form
+  cannot hold (a row longer than the header, a value with a tab or line break,
+  a column name with a comma, malformed quoting) comes back unchanged, without
+  the magic, and `--decompress` returns it byte for byte. Test: C2693.
+
 ### Fixed — `tkc --pretty` keeps the program; `--fmt` keeps line comments (131.160, 131.161)
 
 - **`--pretty` changes layout, never tokens** (131.160). It had its own copy

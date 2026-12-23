@@ -106,7 +106,11 @@ int compress_json(const char *input, size_t len, char *out_buf);
  *   <val1>\t<val2>\t...\n
  *   (one line per data row)
  *
- * Falls back to compress_text() if no header row can be parsed.
+ * Fields are read by the RFC 4180 rules std.csv uses, and a value is written
+ * without its quotes ("" as ").  Input the form cannot hold is returned
+ * unchanged, without the magic (127.691): a row longer than the header, a
+ * value with a tab or line break, a column name with a comma, or malformed
+ * quoting.  decompress_text() returns such output as it is.
  *
  * input   : CSV input buffer
  * len     : length in bytes
