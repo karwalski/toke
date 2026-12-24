@@ -1554,8 +1554,9 @@ declared `"kind":"record"`, which nothing registered) or RT005.
 
 `!` passes a stdlib payload through only into an error type of the same
 layout — the same type, or a record whose fields have the same types in the
-same order. Anything else is re-raised payload-less exactly as a
-sentinel-ABI callee is (127.56): a tag `-1` box into a sum, `1` otherwise.
+same order. Anything else is E4076 at check time where the checker knows both
+types (127.587, 127.631, 127.696), and otherwise re-raised payload-less exactly
+as a sentinel-ABI callee is (127.56): a tag `-1` box into a sum, `1` otherwise.
 Passing it through blind would let a `{msg}` box be read as a sum's
 `{tag, payload}`, or a `jsonerr {Missing, msg}` box select a user sum's third
 variant.
@@ -1571,6 +1572,14 @@ dereferencing the address `1`.
 `expr!$Err` propagates: it branches on the same slot, and on the error
 path re-raises into the caller's declared error type and returns the
 zero filler.
+
+`<u`, with `u` a value of the function's own union, is the same lowering
+(127.725). The slot says whether a *call* just failed, not whether a value it
+once returned is a failure, so a `let` or `mut` that binds a union keeps the
+slot in a local beside the value, and an `if` or `mt` that yields one writes
+the slot at each branch: `0` for a binding that holds a success, the saved
+word for one that holds a failure. A tail call of the function itself
+(`musttail`) leaves the slot as the callee's own return set it.
 
 ### 7.5 Restrictions (as implemented)
 

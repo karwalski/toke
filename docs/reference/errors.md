@@ -692,6 +692,10 @@ f=bad(): i64 { < mt true {$true:v 1} };
 
 Triggers E4010 (non-exhaustive match: missing arm for `false`).
 
+A match on a fallible result whose arms name only error variants has no arm for
+success and is E4010, used or not (story 127.721):
+`mt load(p) {$notfound:m ..;$io:m ..}`.
+
 A result match whose value is used must have both an `$ok` arm and an
 error arm (`$err`, or the variants of the error sum); without one, that side
 would yield the zero value of the result type.  A result match standing as a
@@ -744,7 +748,10 @@ holds for the two branches of an expression-`if` whose value is used
 The binding of an `$err:e` arm has the matched call's error type (story
 127.702), so `let q=mt f() {$ok:v v;$err:e e}` is E4011 when the ok value is
 of another type. Yield a value of the ok type, or leave the function with
-`$err:e <e`.
+`$err:e <e`. An arm that is a call is compared too (story 127.724):
+`let s=mt g() {$ok:v v;$err:e failed(e)}` with `failed` returning a `bool` and
+`v` a `str` is E4011; write `$err:e <failed(e)` to leave with it. The arms of a
+match standing as a statement are not compared.
 
 **Fix:** Ensure all arms (or both `if` branches) yield the same type, using explicit casts if needed.
 
@@ -1391,13 +1398,14 @@ value bound from one (`let r=toml.load(s); r!$serr`), is judged by the same
 rule, whether or not the program imports the module that declares the error
 type (`std.llmtool` raises `std.llm`'s `$llmerr`; the message names the module
 to import): a std record, a `str` error, or a variant of another sum cannot become
-one of a sum's variants, and a std record of another layout or a `str` error
-cannot become a record. Such an error used to be re-raised with no payload: a
+one of a sum's variants, and a sum's variant, a std record of another layout or
+a `str` error cannot become a record. Such an error used to be re-raised with no payload: a
 match on the sum trapped `RT012`, and a read of the record's field trapped
-`RT005`. A map lookup's miss (`m.get(k)!$s`) carries no error value, so into a
-sum it is E4076. Not judged yet are a std sum and a map lookup's miss into a
-record, which still propagate with no payload (story 127.696); nor are `!str`,
-`!$none`, and a type the checker cannot resolve. There is no `fix`, because
+`RT005`. A `str` or scalar error passes only into the same type: a record
+re-raised as a `str` arrived as an empty message. A map lookup's miss
+(`m.get(k)!$s`) and a `$none` error carry no error value, so they pass only
+into `$none` (story 127.696). `!$none` accepts any error, and a type the checker
+cannot resolve is not judged. There is no `fix`, because
 the repair is a choice: declare the function with the callee's error type,
 or match the error and return a value of this function's own type:
 `mt inner(n){$ok:v v;$err:e <$eb{$q:1}}`.

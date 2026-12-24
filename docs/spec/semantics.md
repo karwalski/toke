@@ -588,7 +588,21 @@ A value of an error union type is read only after it is unwrapped -- by an
   postfix `!`, or as the value of `<` in a function (or closure) whose return
   type is an error union. Such a binding holds the union, and the assignment
   is accepted (`let r=mut.0; r=s.toint(x); mt r{..}`, story 135.16a). Copying
-  it (`let z=r`), a bare `r;` statement or an arm value do not consume it.
+  it (`let z=r`), a bare `r;` statement or an arm value do not consume it;
+- as an element of an array or map literal (`@(g())`, `@("k":g())`), as a
+  variant constructor's payload (`$ok(g())`), as a name a closure captures,
+  as the result of a closure that declares no return type, and as the result
+  of the function given to `.map` (story 127.725): each keeps the value only.
+
+A fallible value keeps its error everywhere else it goes. The value of `<` in
+a function (or closure) declaring that union is the propagation `u!$E`: a
+failure leaves as the function's failure, a success as its value (story
+127.725). This holds for a call by name, of another module, of the stdlib or
+through a function value, for a task's result and a map lookup in a function
+declaring `T!$none`, for a `let` or `mut` binding of one and a copy of it, and
+for an `if` or `mt` each of whose branches yields one; and such an `if`, `mt`
+or binding is matched, or propagated with `!`, as the call itself is. Branches
+that mix a `T` and a `T!E` are `[errors.md E4011]`.
 
 This holds for a user function declaring `T!Err`, for a map lookup, for every
 stdlib call whose interface declares `T!E`, and for the receiver spelling of
@@ -610,10 +624,6 @@ failure:
 - the other reads of a `mut` binding that is consumed as a union, as above:
   a read before the assignment is the binding's plain value, so a
   flow-insensitive rule would reject correct programs (story 127.323);
-- an error union stored as an element of an array or map literal
-  (`@(g())`, `@("k":g())`); the collection is judged where it meets a typed
-  parameter, and an element read back is the union;
-- a variant constructor's payload (`$ok(g())`);
 - the receiver spelling of `str.slice` on a receiver whose type the checker
   cannot establish (an untyped binding, or an element of an
   array whose element type is unknown).
@@ -640,12 +650,12 @@ error union type. Its semantics are:
    `RT010` when the error occurs (memory-model §6.6). An error from a
    `std.*` call, or from a value bound from one, follows the same rule: a
    std record, a `str` error, or another sum's variant is not one of a sum's
-   variants, and a std record of another layout or a `str` error is not this
-   function's record `[errors.md E4076]` (127.587, 127.631). A map lookup's
-   miss carries no error value (10.1), so `m.get(k)!$s` with `$s` a sum is
-   `[errors.md E4076]` too. Not judged yet (127.696): a std sum, or a map
-   miss, re-raised into a record. It arrives with no payload, so the caller's
-   `$err` arm is taken and a read of a field of the error traps `RT005`.
+   variants, and a sum's variant, a std record of another layout or a `str`
+   error is not this function's record `[errors.md E4076]` (127.587, 127.631,
+   127.696). The same holds when either error is a `str` or a scalar: each
+   passes only into itself. A map lookup's miss and `$none` carry no error
+   value (10.1), so they pass only into `$none`. `!$none` accepts every error:
+   that type states that no payload is kept.
 6. A call through a function value (a `let` bound to a function, a copy of
    `&f`, a closure, an array element, an immediately applied closure) is a
    call of that value's signature, and the error type is part of the
@@ -663,7 +673,11 @@ is planned but not yet formalized. The binding `e` of an `$err:e` arm has the
 matched call's error type, whatever that is -- a sum, a record, a str or a
 scalar (127.585, 127.702) -- so an arm that yields it beside an ok value of
 another type is `[errors.md E4011]`; this holds for a call through a function
-value and for a `mut` binding as for a call by name. Two unions `T!E` with
+value and for a `mut` binding as for a call by name. Where the error has no
+payload -- `$none`, and a map lookup's miss -- `e` is a `$none`, which is no
+value of another type (127.725). An `$err` arm that is a call is compared with
+the other arms like any arm (127.724). A function value an arm binds is called
+as one bound by `let` is (127.726). Two unions `T!E` with
 different error types are different types, so assigning or returning one where
 the other is declared is `[errors.md E4031]`. In a match that is itself returned from a
 function of that error type, `$err:e e` raises it, as `$err:e <e` does. The
@@ -1087,7 +1101,8 @@ variants the checker establishes -- declared in this module, in another user
 module, or in a std interface -- and it covers the error sum of a fallible
 call: in `mt f(..){$ok:v ..;$err:e mt e {..}}` the inner match must list every
 variant of `f`'s error sum, as must the flat form `mt f(..){$ok:v ..;$v1:m ..;..}`
-(127.231). The grammar has no wildcard arm. An `$err:e` arm that does not
+(127.231), and a match on a fallible result must have an `$ok` arm
+beside its error variants (127.721). The grammar has no wildcard arm. An `$err:e` arm that does not
 match on `e` covers the whole error side, and is how a program handles "any
 failure" without listing variants.
 
@@ -1164,8 +1179,10 @@ judged as a user `T!Err` is: a use that does not consume the error channel —
 `m.get(k)+1`, a lookup passed to a `$v` parameter or returned as a `$v`,
 and the same through a `let v=m.get(k)` or `let v=mut.m.get(k)` binding — is
 `[errors.md E4031]` (no `fix`: `mt`, `!` and `getor` are all repairs).
-`m.get(k)!$e` inside a function returning `T!$e` propagates a miss on the
-error channel, so a stored `0`/`false` is a hit; a `$ok`/`$err` match on a
+`m.get(k)!$none` inside a function returning `T!$none` propagates a miss on
+the error channel, so a stored `0`/`false` is a hit. A miss has no error value,
+so `!` into any other error type is `[errors.md E4076]` (127.696): match the
+lookup and return an error of that type. A `$ok`/`$err` match on a
 bool-valued map is exhaustive. Interpolating a lookup (`"\(m.get(k))"`),
 passing it to a stdlib call, testing it as a condition or with `!`, comparing
 it (`m.get(a)==m.get(b)`), casting it with `as`, and assigning it to an

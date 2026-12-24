@@ -82,8 +82,8 @@ source and `docs/reference/errors.md` by `python3 scripts/check_error_codes.py
 | W3013 | warning | name_resolution | `let` shadows a binding in an enclosing scope | n/s |
 | E3014 | error | name_resolution | Type name declared by more than one import | C2700 |
 | E3020 | error | name_resolution | `!` applied to non-error-union value | -- |
-| E4010 | error | type_check | Non-exhaustive match | C2351 |
-| E4011 | error | type_check | Match arms have inconsistent types | -- |
+| E4010 | error | type_check | Non-exhaustive match | C2351, C2733 |
+| E4011 | error | type_check | Match arms have inconsistent types | C2734 |
 | E4025 | error | type_check | Struct has no field with that name | D092, T001 |
 | E4026 | error | type_check | Wrong argument count in function call | C035, D710-D713, C2057 |
 | E4027 | error | type_check | Module has no exported member with that name | D093, C038, C219, T002 |
@@ -104,7 +104,7 @@ source and `docs/reference/errors.md` by `python3 scripts/check_error_codes.py
 | E4073 | error | type_check | Nested interpolation the interpolation lowering cannot delimit | n/s |
 | E4074 | error | type_check | A comparison stands as a statement: its result is discarded | n/s |
 | E4075 | error | type_check | Regex pattern literal is not in the supported regex language | n/s |
-| E4076 | error | type_check | `!` re-raises an error into an error type that cannot hold it | C2481, C2650 |
+| E4076 | error | type_check | `!` re-raises an error into an error type that cannot hold it | C2481, C2650, C2735 |
 | E4077 | error | type_check | Struct literal leaves out a declared field | n/s |
 | E4078 | error | type_check | Struct literal gives a field more than once | n/s |
 | E4079 | error | type_check | `as str` cast of a composite (record / array / map) | n/s |
@@ -812,7 +812,7 @@ f=bad():i64{if 1{<1}el{<0}};
 | **Severity** | error |
 | **Message** | `non-exhaustive match: missing arm for 'true'` or `...for 'false'`; `non-exhaustive match: missing variant(s) '<v>', ...` |
 | **Fix field** | absent |
-| **Conformance test** | C2351 |
+| **Conformance test** | C2351, C2733 |
 
 **Notes:** A `match` expression over a `bool` scrutinee must cover both `true`
 and `false`. If either arm is missing, this error is emitted (potentially twice,
@@ -830,6 +830,10 @@ type is a sum (`mt file.read(p){$ok:v ..;$err:e mt e {..}}` must list every
 has no wildcard arm; an `$err:e` arm that does not match on `e` covers the
 whole error side. The message names the missing variants; there is no `fix`,
 since what each arm should do is not decidable.
+
+A match on a fallible result whose arms name error variants only is E4010 for
+the missing `$ok` arm, whether or not its value is used (story 127.721).
+Conformance: C2733.
 
 **Example trigger:**
 ```text
@@ -860,9 +864,9 @@ An `$err:e` binding has the matched call's error type (stories 127.585,
 127.702), so `let q=mt f() {$ok:v v;$err:e e}` with an `i64` ok value is
 E4011, in a nested match or an `if` branch as well. A match returned from a
 function of that error type is the exception: there `$err:e e` raises. An
-`$err` arm that is a call yielding a scalar is taken for a filler and not
-compared; one yielding a record, str, array or map is compared. Conformance:
-C2703.
+`$err` arm that is a call is compared as any arm is (story 127.724); a match
+standing as a statement discards its arms' values and is not compared.
+Conformance: C2703, C2734.
 
 The same rule covers the two tails of an expression-`if` (spec v0.4 §C: "the
 two tails must have the same type"; story 138.22). There the message reads
