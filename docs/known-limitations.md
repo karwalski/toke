@@ -109,8 +109,11 @@ that each add to a module-level counter lose updates. Pass values as arguments
 and combine the results that `h()` returns.
 
 **A task's call needs a result type the checker knows.** A task of a stdlib
-function whose interface states no result type stops the build with E9036;
-wrap the call in a function of your own that declares its return type.
+function whose interface states no result type is E9036. Many ordinary
+functions are of this kind, `time.nowms`, `time.sleepms` and `http.body` among
+them; the direct call works. Wrap the call in a function of your own that
+declares its return type, `f=now():i64{<t.nowms()};`, and start that: `sc now()`
+(127.728 tracks giving those interfaces a type).
 
 **Status (2026-12-24):** the construct compiles and runs (127.569 parser,
 127.570 checker, 127.571 lowering and runtime). `std.task` and the `spawn`
