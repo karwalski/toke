@@ -8745,6 +8745,19 @@ static int reraise_err_shape(Ctx *cx, const char *nm) {
     return it->is_sum ? 2 : 1;
 }
 
+/* The type's name with 127.696's shapes: 3 = `$none` or a map miss, which has no
+ * payload; 4 = a str; 5 = a scalar; else reraise_err_shape's answer.  A user
+ * type of that name is what the name means. */
+static int reraise_any_shape(Ctx *cx, const char *nm) {
+    static const char *const sc[] = { "i64","u64","i32","u32","i16","u16","i8",
+                                      "u8","byte","f64","f32","bool", NULL };
+    int s = reraise_err_shape(cx, nm);
+    if (s || !nm) return s;
+    if (!strcmp(nm, "none")) return 3;
+    if (!strcmp(nm, "str")) return 4;
+    for (int i = 0; sc[i]; i++) if (!strcmp(nm, sc[i])) return 5;
+    return 0;
+}
 /* 1 when two record layouts agree field by field, 0 when they differ,
  * -1 when a field type is unknown (not judged). */
 static int reraise_records_agree(const Type *a, const Type *b) {
@@ -8786,16 +8799,15 @@ static void reraise_named_check(Ctx *cx, const Node *node, const char *from,
                                 const Type *from_rec, const char *what) {
     const char *to = cx->fn_ret->name[0] == '$' ? cx->fn_ret->name + 1 : cx->fn_ret->name;
     if (!from || !*to) return;
-    int ts = reraise_err_shape(cx, to);
-    if (!ts) return;
+    int ts = reraise_any_shape(cx, to);
+    if (!ts || ts == 3) return;                  /* `!$none` keeps no payload */
     const char *dot = strrchr(from, '.');     /* std.llmtool's `llm.llmerr` */
     const char *fn = dot ? dot + 1 : from;
     if (fn[0] == '$') fn++;
     if (!*fn || !strcmp(fn, to)) return;
-    int fs = reraise_err_shape(cx, fn);
-    int is_str = !strcmp(fn, "str");
-    if (!fs && !is_str) return;               /* an error type not known here */
-    if (fs == 2 && ts == 1) return;                        /* not yet: 127.696 */
+    int fs = reraise_any_shape(cx, fn);
+    int bare = fs >= 4;                               /* spelled without a '$' */
+    if (!fs) return;                          /* an error type not known here */
     if (fs == 1 && ts == 1) {
         if (!from_rec || from_rec->field_count < 1)
             from_rec = imported_struct_from(cx,
@@ -8804,23 +8816,26 @@ static void reraise_named_check(Ctx *cx, const Node *node, const char *from,
     }
     if (!tc_first_report(cx, node) || !tc_can_emit(cx)) return;
     char msg[768], exp[160], got[160], why[200];
-    snprintf(got, sizeof got, "%s%s", is_str ? "" : "$", fn);
+    snprintf(got, sizeof got, "%s%s", bare ? "" : "$", fn);
     snprintf(why, sizeof why, ts == 2 ? "%s cannot become a variant of the sum '$%s'"
-                                      : "%s cannot become the record '$%s'",
-             is_str ? "a str" : fs == 2 ? "a variant of another sum"
-             : ts == 2 ? "a record" : "a record of another layout", to);
+                            : ts == 1 ? "%s cannot become the record '$%s'"
+                                      : "%s cannot become the '%s'",
+             fs == 3 ? "an error without a payload" : fs == 4 ? "a str"
+             : fs == 5 ? (ts == 5 ? "a scalar of another type" : "a scalar")
+             : fs == 2 ? (ts == 2 ? "a variant of another sum" : "a variant of a sum")
+             : ts == 1 ? "a record of another layout" : "a record", to);
     /* the callee's error type is in scope only once its module is imported */
-    const ImportedType *ft = is_str ? NULL
+    const ImportedType *ft = bare || fs == 3 ? NULL
                            : interface_type_lookup(cx->env->names, fn);
     char imp[128] = "";
     if (ft && ft->via_module)
         snprintf(imp, sizeof imp, " (import %s for it)", ft->via_module);
     snprintf(msg, sizeof msg,
              "'!' re-raises the error of %s, of type '%s', into this "
-             "function's error type '$%s'; %s. Declare the function '!%s'%s, or "
-             "match the error and return a '$%s' value", what, got, to, why, got,
-             imp, to);
-    snprintf(exp, sizeof exp, "$%s", to);
+             "function's error type '%s%s'; %s. Declare the function '!%s'%s, or "
+             "match the error and return a '%s%s' value", what, got, ts >= 4 ? "" : "$",
+             to, why, got, imp, ts >= 4 ? "" : "$", to);
+    snprintf(exp, sizeof exp, "%s%s", ts >= 4 ? "" : "$", to);
     diag_emit(DIAG_ERROR, E4076, node->start, node->line, node->col, msg,
               "expected", exp, "got", got, (const char *)NULL);
 }
@@ -8836,15 +8851,17 @@ static void reraise_named_check(Ctx *cx, const Node *node, const char *from,
  */
 static void reraise_map_miss_check(Ctx *cx, const Node *node) {
     const char *to = cx->fn_ret->name[0] == '$' ? cx->fn_ret->name + 1 : cx->fn_ret->name;
-    if (reraise_err_shape(cx, to) != 2) return;
+    int ts = reraise_any_shape(cx, to);
+    if (!ts || ts == 3) return;
     if (!tc_first_report(cx, node) || !tc_can_emit(cx)) return;
-    char msg[512], exp[160];
+    char msg[640], exp[160], why[200];
+    snprintf(exp, sizeof exp, "%s%s", ts >= 4 ? "" : "$", to);
+    snprintf(why, sizeof why, ts == 2 ? "it is no variant of the sum '%s'"
+                            : ts == 1 ? "it is no '%s' record" : "it is no '%s'", exp);
     snprintf(msg, sizeof msg,
              "'!' re-raises the miss of a map lookup into this function's "
-             "error type '$%s'; a miss carries no error value, so it is no "
-             "variant of the sum '$%s'. Match the lookup and return a '$%s' "
-             "value for the miss", to, to, to);
-    snprintf(exp, sizeof exp, "$%s", to);
+             "error type '%s'; a miss carries no error value, so %s. Match the "
+             "lookup and return a '%s' value for the miss", exp, why, exp);
     diag_emit(DIAG_ERROR, E4076, node->start, node->line, node->col, msg,
               "expected", exp, "got", "a map lookup's miss", (const char *)NULL);
 }
@@ -8912,6 +8929,17 @@ static void check_reraise_type(Ctx *cx, const Node *node, const Type *inner) {
     const char *to = cx->fn_ret->name[0] == '$' ? cx->fn_ret->name + 1 : cx->fn_ret->name;
     if (!*fn || !strcmp(fn, to)) return;
     int fs = reraise_err_shape(cx, fn), ts = reraise_err_shape(cx, to);
+    if ((!fs || !ts) && reraise_any_shape(cx, fn)) {
+        /* 127.696: a str, a scalar or `$none` on either side.  A str error
+         * into a record arrived as a nil (RT005), a record into a str as "". */
+        char what[300];
+        if (callee->kind == NODE_IDENT) {
+            char nb[128]; TOKSTR(nb, cx->src, callee);
+            snprintf(what, sizeof what, "'%s'", nb);
+        } else snprintf(what, sizeof what, "the call");
+        reraise_named_check(cx, node, fn, NULL, what);
+        return;
+    }
     if (!fs && ts) {
         /* 127.714: a type of a module this file does not import.  Its layout
          * cannot be compared, so the payload cannot be carried: it was

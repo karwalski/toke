@@ -105,9 +105,8 @@ A sum type representing either a success value of type `T` or an error.
 ```toke
 m=types;
 i=file:std.file;
-t=$err{code:i64};
-f=readfile(path:$str):$str!$err{
-  let content=file.read(path)!$err;
+f=readfile(path:$str):$str!$fileerr{
+  let content=file.read(path)!$fileerr;
   < content
 };
 ```

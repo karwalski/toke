@@ -164,7 +164,7 @@ expect "12 bytes, and a negated or inverted value ${o}" "$(run "${o}" 'm=a;
 i=io:std.io;
 i=str:std.str;
 i=enc:std.encoding;
-f=u(p:$str):i64!$str{let b=enc.b64decode(p)!$str;io.println("\(b.get(0)+100)");<0};
+f=u(p:$str):i64!$encodingerr{let b=enc.b64decode(p)!$encodingerr;io.println("\(b.get(0)+100)");<0};
 f=main():i64{
   let b=str.bytes("\xC8a");let v=b.get(0);io.println("\(b.get(0)+100) \(v+100) \(v) \(b.get(0)*65536)");
   let q=mt u("yGE="){$ok:v v;$err:e 1};
