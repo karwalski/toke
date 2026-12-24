@@ -475,6 +475,9 @@ programs only, never a recommendation, a `--fix` rule or a diagnostic `fix`.
   the Linux CI jobs (lint, ASAN + UBSAN, coverage). `yaml.c`,
   `vecstore_glue.c` and `tki_scan.h` had gone without it; they now include it.
   No behaviour change: the macOS objects are byte-identical.
+- **cppcheck passes again on `types.c` and `tkc_caps.h`** (127.718). Both
+  findings were false: one is suppressed in place with its reason, the other
+  is answered by an explicit guard. No behaviour change.
 - **CI installs `tokenizers<1`** (127.717). tokenizers 1.0.0 removed the API
   that `scripts/patterns` uses, which failed C1100.
 
