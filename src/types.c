@@ -734,6 +734,7 @@ typedef struct { TypeEnv *env; const char *src;
                   * compare it (nominal_spell). */
                  int nominal;
                  int nominal_scan;   /* nominal_stored is searching */
+                 int nominal_steps;  /* nominal_of: what is left of one search */
                } Ctx;
 
 /* tc_first_report — 1 the first time `n` is reported on, 0 afterwards. */
@@ -3321,8 +3322,12 @@ static int arm_of_sum(Ctx *cx, const Node *arm) {
         && decl_spell(cx, scr, sp, sizeof sp, cn, sizeof cn, 0) && !strchr(sp, '!');
 }
 static const Type *nominal_of(Ctx *cx, const Node *e, const Type *t, int depth) {
-    if (!e || depth > 8 || !cx->env->names) return NULL;
+    if (!e || depth > 64 || !cx->env->names) return NULL;
     if (t && !shape_unknown(t, 0)) return t;
+    /* A chain of copies may be long; branches that both say nothing, nested,
+     * double the work at each level, so the whole search is bounded. */
+    if (depth == 0) cx->nominal_steps = 4096;
+    if (cx->nominal_steps-- <= 0) return NULL;
     char sp[256], cn[260];
     switch (e->kind) {
     case NODE_IDENT: {
@@ -3442,7 +3447,7 @@ static const Type *declared_union(Ctx *cx, const Node *n) {
 }
 /* The union `n` holds, `t` being infer()'s answer for it, or NULL. */
 static const Type *union_held(Ctx *cx, const Node *n, const Type *t, int depth) {
-    if (!n || depth > 8) return NULL;
+    if (!n || depth > 64) return NULL;
     if (t && t->kind == TY_ERROR_TYPE) return t;
     if (n->kind == NODE_IDENT) {
         const Node *b = fnval_binding(cx, n);
@@ -13321,7 +13326,7 @@ int type_check(const Node *ast, const char *src,
     cx.armb_count=0; cx.mt_discard=NULL; cx.resolving_n=0;   /* 138.13 */
     cx.if_discard=NULL; cx.valued_block=NULL;               /* 127.252 (2) */
     cx.interp_host=NULL;                                    /* 127.476 */
-    cx.nominal=0; cx.nominal_scan=0;                                           /* 127.714 */
+    cx.nominal=0; cx.nominal_scan=0; cx.nominal_steps=0;                                           /* 127.714 */
     cx.root=ast;
     cx.has_sc=sc_has_forms(ast,0);                          /* 127.570 */
     for (int i=0;i<ast->child_count;i++) withdrawn_import(&cx,ast->children[i]);

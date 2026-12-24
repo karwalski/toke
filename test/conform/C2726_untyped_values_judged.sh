@@ -134,6 +134,7 @@ let v=mut.0;v=$x{a:7;b:1};<my(v)
 let h=q.gv();let m=@($res{n:1;z:2}).map(h);<0
 <p.arr().map(fn(r:p.$res):i64{<r.nosuch}).get(0)
 let v=@(p.mk(1)).get(0);<v.z
+let a=if(1<2){p.mk(1)}el{p.mk(2)};let b=a;let c=b;let d=c;let e=d;let g=e;let h=g;let i=h;let j=i;let k=j;let l=if(1<2){k}el{k};<mine(l)
 E
 echo 'f=main():i64{<0};'
 } > co.tk
@@ -156,7 +157,8 @@ WANT='2:E4031:(p.res):R:(res):i64
 18:E4031:y:x
 19:E4031:(res):R:(p.res):i64
 20:E4025:a valid field name:nosuch
-21:E4025:a valid field name:z'
+21:E4025:a valid field name:z
+22:E4031:res:p.res'
 expect "another type where one is required is E4031" "$(build -O0 pr.tk mid.tk co.tk)" "${WANT}"
 
 # 5. the same shapes with the right types, and a .map / .reduce whose result
