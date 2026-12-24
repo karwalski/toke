@@ -1374,9 +1374,6 @@ static uint64_t router_parse_headers(const char *raw, char *buf, size_t cap,
 
 TkRouterErr router_serve(TkRouter *r, const char *host, uint64_t port)
 {
-    TkRouterErr ok_err;
-    memset(&ok_err, 0, sizeof(ok_err));
-
     if (!r) {
         TkRouterErr e = {1, "router is NULL"};
         return e;
@@ -1453,14 +1450,18 @@ TkRouterErr router_serve(TkRouter *r, const char *host, uint64_t port)
      * and says so once per episode (tk_accept.h). */
     TkAcceptGuard ag;
     tk_accept_guard_init(&ag, "router", TK_ACCEPT_REFUSAL_503);
+    (void)tk_accept_set_nonblock(srv, 1);   /* 127.720: tk_accept_wait polls */
     for (;;) {
         struct sockaddr_in peer;
         socklen_t peer_len = sizeof(peer);
-        int backoff = 0;
-        int fd = tk_accept(&ag, srv, (struct sockaddr *)&peer, &peer_len, &backoff);
+        int fd = tk_accept_wait(&ag, srv, (struct sockaddr *)&peer, &peer_len);
         if (fd < 0) {
-            if (backoff) (void)poll(NULL, 0, backoff);   /* "NO SPARE" only */
-            continue;
+            /* 127.720: this used to retry any failure at once, for ever. */
+            fprintf(stderr, "error: router.serve: accept failed: %s\n", strerror(errno));
+            tk_accept_guard_close(&ag);
+            close(srv);
+            TkRouterErr e = {1, "accept() failed"};
+            return e;
         }
         /* 127.350: SO_NOSIGPIPE where it exists, so a write on this
          * connection -- ours or a handler's -- to a client that has gone
@@ -1507,10 +1508,7 @@ TkRouterErr router_serve(TkRouter *r, const char *host, uint64_t port)
         close(fd);
     }
 
-    /* unreachable in normal operation */
-    tk_accept_guard_close(&ag);
-    close(srv);
-    return ok_err;
+    /* not reached: the loop ends only by returning an error */
 }
 
 void router_handle_fd(TkRouter *r, int fd)

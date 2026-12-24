@@ -675,20 +675,13 @@ int tls_listen(int32_t port, TlsConfig cfg, TlsConnCallback cb)
      * ends the loop, now with a line saying why. */
     TkAcceptGuard ag;
     tk_accept_guard_init(&ag, "tls", NULL);
+    (void)tk_accept_set_nonblock(listenfd, 1);   /* 127.720: tk_accept_wait polls */
     for (;;) {
         struct sockaddr_in peer_addr;
         socklen_t peer_len = sizeof(peer_addr);
-        int backoff = 0;
-        int connfd = tk_accept(&ag, listenfd, (struct sockaddr *)&peer_addr, &peer_len, &backoff);
+        int connfd = tk_accept_wait(&ag, listenfd, (struct sockaddr *)&peer_addr, &peer_len);
         if (connfd < 0) {
-            int e = errno;
-            if (backoff) { (void)poll(NULL, 0, backoff); continue; }   /* "NO SPARE" */
-            if (e == EINTR || e == EAGAIN || e == ECONNABORTED
-#ifdef EPROTO
-                || e == EPROTO
-#endif
-               ) continue;
-            fprintf(stderr, "error: tls.listen: accept failed: %s\n", strerror(e));
+            fprintf(stderr, "error: tls.listen: accept failed: %s\n", strerror(errno));
             break;
         }
 
