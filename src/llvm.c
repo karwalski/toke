@@ -3656,6 +3656,9 @@ static const char *fnv_llvm_ty(const Type *t) {
     case TY_I16: case TY_U16: return "i16";
     case TY_I32: case TY_U32: return "i32";
     case TY_STR: case TY_ARRAY: case TY_MAP: case TY_STRUCT: case TY_PTR: return "i8*";
+    /* 127.730: a `T!E` function returns T; its error is on the channel.  The
+     * i64 default called an `f64!$e` one through the wrong register. */
+    case TY_ERROR_TYPE: return fnv_llvm_ty(t->elem);
     default: return "i64";
     }
 }
