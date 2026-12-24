@@ -1137,6 +1137,12 @@ Tests: `C1860`–`C1866`, `D605`–`D608` (`6055e9ca`, `c79119a7`, `e5678505`, `
 - **The std.yaml accessors do not read a comment as part of the value** (127.704):
   `yaml.str` of `a: x # note` was `x # note`, and `yaml.bool` of `c: true # on` was
   `$type`.
+- **An SSE connection's state is its `$ssectx`, and nothing else** (127.705). std.sse
+  kept a table of 64 ids that nothing was removed from: a new connection on a
+  closed one's descriptor was refused with "out of memory", the 65th id was
+  refused for the life of the process, and two tasks opening streams at once
+  raced on it. An id above 2147483647 is refused; it was cut to 32 bits, so
+  4294967297 wrote to stdout.
 - **`yaml.enc` escapes what it quotes, and quotes what YAML would not read as a
   string** (127.703). It put quotes round `C:\new\table` and left the
   backslashes bare, so the text meant a line break and a tab; `a "b": c` gave
