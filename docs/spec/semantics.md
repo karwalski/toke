@@ -97,13 +97,32 @@ signatures. Use of `*T` in a function with a body is a compile error
 | `func`      | Function | First-class function reference (internal)  |
 
 **Struct.** Declared via `t=$name{field1:$type1; field2:$type2; ...}`.
-Two struct types are equal if and only if they have the same name (nominal
-typing). Field access is via dot notation: `expr.field`. Accessing a
+Two struct types are equal if and only if they are the same declaration: the
+same name in the same module (nominal typing; "Type names across modules"
+below). Field access is via dot notation: `expr.field`. Accessing a
 non-existent field is a compile error `[errors.md E4025]`.
 A struct literal `$name{f1:v1; f2:v2; ...}` gives every declared field exactly
 once, in any order; fields have no default value. Leaving a field out is
 `[errors.md E4077]` and giving one twice is `[errors.md E4078]` (127.365,
 127.366). A sum-type literal names one variant and is not subject to this rule.
+
+**Type names across modules (127.714).** A type is identified by its module and
+its name, so two modules may each declare `$res` and the two are different
+types: a value of one is never a value of the other, whatever their fields. In a type position `$name` means this module's
+own declaration of the name; failing that, the one an imported module
+declares. `alias.$name` means the type `name` of the module imported as
+`alias`, always. A bare `$name` that this module does not declare and two or
+more of its imports do is ambiguous, `[errors.md E3014]`; `alias.$name` where
+that module exports no such type is `[errors.md E3011]`. A value of one where
+the other is required is `[errors.md E4031]`, and this holds for a value whose
+type's module is not imported here, and for the elements of an array or map.
+The one conversion is `!`, which re-raises an error record of one type as
+another when their fields have the same types in the same order; any other
+re-raise is `[errors.md E4076]`, including one of a type whose module is not
+imported, because its fields are not known here. The two std modules that state one shared
+record (`$encodingerr`, `std.str` and `std.encoding`) state one type. A
+variant's name is not a type's: `t=$b{..}` beside a sum with a variant `$b` is
+its own type wherever a type is written (127.697).
 
 **Task handle.** The type `sc():T` is the type of a task expression `sc E`
 whose call `E` has type `T` (ADR-0017 D4.1). `T` is any type, including
@@ -359,7 +378,7 @@ Two types are *equal* according to the following rules:
 1. **Identity:** A type is equal to itself.
 2. **Primitives:** Two primitive types are equal iff they have the same kind
    (e.g., `i64 == i64`, `i64 != u64`).
-3. **Structs:** Two struct types are equal iff they have the same name
+3. **Structs:** Two struct types are equal iff they have the same module and name
    (nominal equality).
 4. **Pointers:** `*T == *U` iff `T == U`.
 5. **Arrays:** `@$t == @$u` iff `T == U`, or if either element type is `unknown`.
@@ -643,7 +662,15 @@ error union type. Its semantics are:
 ### 5.3 Match on Error Types
 
 STUB: Matching on error union variants (e.g., `mt result { $ok:v expr; $err:e expr }`)
-is planned but not yet formalized. The type checker validates exhaustiveness
+is planned but not yet formalized. The binding `e` of an `$err:e` arm has the
+matched call's error type, whatever that is -- a sum, a record, a str or a
+scalar (127.585, 127.702) -- so an arm that yields it beside an ok value of
+another type is `[errors.md E4011]`; this holds for a call through a function
+value and for a `mut` binding as for a call by name. Two unions `T!E` with
+different error types are different types, so assigning or returning one where
+the other is declared is `[errors.md E4031]`. In a match that is itself returned from a
+function of that error type, `$err:e e` raises it, as `$err:e <e` does. The
+type checker validates exhaustiveness
 for `bool` scrutinees and, since 127.581, for sum scrutinees including the
 error sum bound by an `$err` arm (§8.2).
 
@@ -672,6 +699,15 @@ without implementation bodies.
 
 STUB: The precise format of `.tki` files is not yet formalized in this
 specification. The reference compiler emits `.tki` files during codegen.
+
+In an interface a type the module declares is written with its bare name. A
+type of another module is written `alias.name`, and the alias is stated in the
+top-level array `"imports": [{"alias": "p", "module": "pkg.mod"}]`
+(127.714). An interface that mentions no other module's types has no
+`"imports"`. A name an interface neither declares nor qualifies (one written
+before 127.714) is read as the only type of that name among the modules it can
+come from; when there are several, it is a type of unknown layout, never a
+guess.
 
 ### 6.3 Version Constraints
 
@@ -1189,6 +1225,7 @@ The following error codes are referenced by this specification:
 | E2038 | 4.3, 7.1.10 | Use of the withdrawn concurrency surface (`std.task`, `spawn`); the construct is `sc` (planned: 127.572) |
 | E3011 | 4.6        | Identifier not declared                     |
 | E3012 | 4.5        | Identifier already declared in scope        |
+| E3014 | 1.3        | Type name declared by more than one import  |
 | E3020 | 5.2        | `!` on non-error-union value                |
 | E4010 | 8.2        | Non-exhaustive match                        |
 | E4011 | 8.1        | Match arms have inconsistent types          |

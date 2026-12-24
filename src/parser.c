@@ -586,6 +586,9 @@ static void interp_reloc(Node *n, int delta, int line, int str_start, int str_co
     if (!n) return;
     n->tok_start += delta;
     n->start     += delta;
+    /* 127.714: the alias of `alias.$name` is a span of its own.  Left behind,
+     * the type was looked up under whatever text stood there. */
+    if (n->qual_len > 0) n->qual_start += delta;
     n->line       = line;
     n->col        = str_col + (n->tok_start - str_start);
     for (int i = 0; i < n->child_count; i++)

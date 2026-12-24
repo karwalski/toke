@@ -35,8 +35,11 @@
  */
 
 #include "ir.h"
+#include "stdlib/tk_c99_string.h"  /* C99 strchr & co. on glibc */
+#include "typeid.h"  /* 127.714: which module a type name means */
 #include "readall.h"   /* 121.77: tk_read_stream() for interface_hash */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <errno.h>
 
@@ -161,6 +164,42 @@ static const char *tok_copy(const Node *n, const char *src, char *buf, int size)
 }
 
 /*
+ * 127.714: the modules whose types this interface names.  A type of another
+ * module is spelled `alias.name`, with the alias under "imports" -- the form
+ * the std interfaces use (std.llmtool's `llm.llmerr`) -- so a reader knows
+ * whose `res` a signature means when several modules declare one.  A bare
+ * name is this module's own type.
+ */
+typedef struct { char alias[80]; const char *module; } TkiImport;
+static TkiImport *s_imps;
+static int        s_imp_n, s_imp_cap;
+
+static const char *import_alias_for(const char *module, const char *alias) {
+    for (int i = 0; i < s_imp_n; i++)
+        if (!strcmp(s_imps[i].module, module)) return s_imps[i].alias;
+    if (s_imp_n >= s_imp_cap) {
+        int nc = s_imp_cap ? s_imp_cap * 2 : 8;
+        TkiImport *ni = (TkiImport *)realloc(s_imps, (size_t)nc * sizeof *ni);
+        if (!ni) return NULL;
+        s_imps = ni; s_imp_cap = nc;
+    }
+    TkiImport *im = &s_imps[s_imp_n];
+    const char *dot = strrchr(module, '.');
+    im->module = module;                 /* typeid.c's: for the process */
+    snprintf(im->alias, sizeof im->alias, "%.63s", alias ? alias : dot ? dot + 1 : module);
+    size_t base = strlen(im->alias);     /* a module with no alias here (a type
+                                          * a callee passed on): keep it unique */
+    for (int k = 2, clash = 1; clash; k++) {
+        clash = 0;
+        for (int i = 0; i < s_imp_n; i++)
+            if (!strcmp(s_imps[i].alias, im->alias)) clash = 1;
+        if (clash) snprintf(im->alias + base, sizeof im->alias - base, "%d", k);
+    }
+    s_imp_n++;
+    return im->alias;
+}
+
+/*
  * render_type_node — Stage 1 (113.B.10): recursively serialize a type-annotation
  * AST subtree to its full .tki type string, so compound element/key/value types
  * survive into the interface. The old tok_copy lifted only the head token,
@@ -214,6 +253,17 @@ static void render_type_node(const Node *n, const char *src, char *buf, int size
         }
         default: {
             char t[128]; tok_copy(n, src, t, sizeof t);
+            if (n->kind == NODE_TYPE_IDENT) {   /* 127.714 */
+                char id[TID_NAME_SZ]; const char *al = NULL;
+                (void)tid_node_type(src, n, id, sizeof id, NULL, 0);
+                const char *own = tid_owner(id, &al);
+                if (own) al = import_alias_for(own, al);
+                if (own && al) {
+                    tid_base(id, id, sizeof id);
+                    snprintf(buf, size, "%s.%s", al, id);
+                    return;
+                }
+            }
             /* strip a leading '$' sigil so .tki uses bare scalar names */
             snprintf(buf, size, "%s", (t[0] == '$') ? t + 1 : t);
             return;
@@ -253,6 +303,7 @@ int emit_interface(const Node *ast, const char *src,
     fputs("\",\n  \"version\": \"1.0.0\",\n  \"exports\": [", fp);
 
     int first = 1;
+    s_imp_n = 0;
     char nbuf[128], tbuf[128];
     for (int i = 0; i < ast->child_count; i++) {
         const Node *top = ast->children[i];
@@ -376,7 +427,13 @@ int emit_interface(const Node *ast, const char *src,
         }
     }
     if (!first) fputs("\n  ", fp);
-    fputs("]\n}\n", fp);
+    fputs("]", fp);
+    for (int i = 0; i < s_imp_n; i++) {   /* 127.714 */
+        fputs(i ? ",\n    " : ",\n  \"imports\": [\n    ", fp);
+        fprintf(fp, "{\"alias\": \"%s\", \"module\": \"%s\"}", s_imps[i].alias, s_imps[i].module);
+    }
+    if (s_imp_n) fputs("\n  ]", fp);
+    fputs("\n}\n", fp);
     if (fclose(fp) != 0) {
         diag_emit(DIAG_ERROR, E9001, 0, 0, 0,
                   "failed to write interface file '%s': %s",

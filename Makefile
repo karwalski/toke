@@ -171,7 +171,7 @@ VENDOR_SENTINELS = stdlib/vendor/tomlc99/toml.c \
                    stdlib/vendor/miniz/miniz.c \
                    stdlib/vendor/miniz/miniz.h
 
-SRCS    = src/lexer.c src/parser.c src/names.c src/types.c \
+SRCS    = src/lexer.c src/parser.c src/names.c src/typeid.c src/types.c \
           src/arena.c src/ir.c src/llvm.c src/diag.c src/config.c src/fmt.c src/progress.c \
           src/sourcemap.c src/ast_json.c src/pyview.c src/migrate.c src/companion.c src/sha256.c src/compress.c \
           src/stdlib_deps.c src/stdlib_tables.c src/glue_gen.c src/lint.c src/tkir.c src/tkir_ast.c \

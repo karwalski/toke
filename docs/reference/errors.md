@@ -575,6 +575,31 @@ Triggers E3012 on the second `t=box`.
 
 ---
 
+### E3014
+
+**Type name declared by more than one import**
+
+| Field    | Value           |
+|----------|-----------------|
+| Severity | error           |
+| Stage    | name_resolution |
+
+A type is identified by its module and its name, so two imported modules may
+each declare `$res`. A bare `$res` in a module that does not declare one
+itself then has no one meaning (story 127.714). A module's own `$res` takes
+precedence over its imports' and draws nothing.
+<!-- skip-check -->
+```text
+m=test;
+i=p:shop.item;
+i=q:shop.order;
+f=total(r:$res):i64{<r.code};
+```
+
+**Fix:** Name the module: `f=total(r:p.$res):i64{<r.code};`.
+
+---
+
 ### E3020
 
 **`!` applied to non-error-union value**
@@ -659,6 +684,11 @@ holds for the two branches of an expression-`if` whose value is used
 (`let v=if(c){ n }el{ "s" }`): the message then reads
 `if branches have inconsistent types: '<T1>' vs '<T2>'`.
 
+The binding of an `$err:e` arm has the matched call's error type (story
+127.702), so `let q=mt f() {$ok:v v;$err:e e}` is E4011 when the ok value is
+of another type. Yield a value of the ok type, or leave the function with
+`$err:e <e`.
+
 **Fix:** Ensure all arms (or both `if` branches) yield the same type, using explicit casts if needed.
 
 ---
@@ -688,6 +718,8 @@ A field access expression (`expr.field`) references a field name that does not e
 | Stage    | type_check |
 
 The workhorse type error. Emitted for mismatched operands in binary expressions, mismatched function arguments, mismatched binding annotations, mismatched assignment sides, and mismatched return values.
+
+A call of a value that is not a function value is E4031 with no `fix` (story 127.713): `let x=3;x(2)` and `n(1)(2)`, where `n` returns an i64. `expected` is `a function value`. A call's result that is one may be called where it stands: `mk(2)(5)`. Until 127.713 these answered the argument.
 
 A `json.parse` result -- the call, or a name an un-annotated `let` bound to one -- passed as the document argument of a `std.json` member that reads a `$jsonval` (`json.str`, `json.getstr`, `json.keys`, `json.has`, ...) is E4031 with no `fix`: `json.parse` returns a str, number, bool or array, never a document; decode object text with `json.decode` or `json.dec` (story 138.9, loke T-17).
 
@@ -1333,6 +1365,11 @@ i=toml:std.toml;
 t=$serr{$bad:str;$worse:i64};
 f=viasum(s:str):i64!$serr{let v=toml.load(s)!$serr;<1};
 ```
+
+An error type of a module this file does not import is E4076 as well (story
+127.714): `let v=a.fail(n)!q.$bad;` where `a.fail` raises module `pr`'s
+`$bad` and `pr` is not imported. Its fields are not known here, so the
+payload cannot be carried. Conformance: C2700.
 
 ### E4077
 
