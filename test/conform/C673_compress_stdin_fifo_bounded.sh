@@ -44,7 +44,10 @@ echo "---------------------------------------------------------------------"
 # run_bounded OUT IN CMD...: CMD < IN > OUT under the hang guard (tk_run,
 # TK_CONFORM_RUN_SECS; 127.566: was a 30 s counter loop that a loaded host
 # could reach).  CMD's status, or 142 when the guard killed it.
-run_bounded() { local out="$1" in="$2"; shift 2; tk_run "$@" < "${in}" > "${out}" 2> "${out}.err"; }
+# In a subshell, so that the shell that opens the FIFO is not the writer's
+# parent: SIGCHLD from a writer that is already done interrupts that open(2),
+# and bash reports "Interrupted system call" instead of trying again (131.168).
+run_bounded() ( out="$1" in="$2"; shift 2; tk_run "$@" < "${in}" > "${out}" 2> "${out}.err" )
 # The writer blocks in open(2) until tkc's stdin redirection opens the FIFO.
 # If tkc never gets that far it is killed, never waited on unbounded.
 reap() {
