@@ -5,8 +5,8 @@
 # The literal's own token is its type name and name resolution never looked at
 # it: `$ghost{name:"a"}`, a type declared nowhere, was accepted, typed unknown,
 # and read positionally through whatever struct it later met (`r.label`
-# printed the ghost's first field).  It is now E3011 with the usual
-# kind-aware did-you-mean.
+# printed the ghost's first field).  It is now E3011.  (Its
+# "did you mean" fix was a guess and went with 127.642.)
 #
 # Negative control: TKC=<main's toke> -- cases 1 and 2 fail (rc=0).
 #
@@ -39,8 +39,8 @@ PY
 }
 expect "1 a literal of an undeclared struct type (loke T-42)" \
     "$(diags 'm=q;t=$real{label:str;value:str};t=$box{items:@$real};f=main():i64{let xs=@($ghost{name:"a";value:"b"});let b=$box{items:xs};<0};')" "E3011||ABSENT"
-expect "2 a misspelt struct type gets the did-you-mean" \
-    "$(diags 'm=q;t=$pt{x:i64};f=main():i64{let p=$pnt{x:1};<0};')" "E3011||did you mean 'pt'?"
+expect "2 a misspelt struct type is E3011 with no guessed fix (127.642)" \
+    "$(diags 'm=q;t=$pt{x:i64};f=main():i64{let p=$pnt{x:1};<0};')" "E3011||ABSENT"
 expect "3 declared struct and sum literals stay clean" \
     "$(diags 'm=q;t=$pt{x:i64};t=$lvl{$a:i64;$b:i64};f=main():i64{let p=$pt{x:1};let l=$lvl{$a:0};<p.x};')" "rc=0"
 expect "4 an imported type's literal stays clean" \

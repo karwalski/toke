@@ -342,7 +342,7 @@ With `let i = 7;` (immutable) instead, the first loop's init is E4070, and
 so is its step `i = i + 1`. Either repair is a different program -- `let i =
 mut.7` makes the loop assign `i`; `lp(let i = 0; ...)` leaves `i` at 7 -- so
 neither E4070 carries a `fix`; an assignment to `i` elsewhere keeps the usual
-one. With no `i` declared, the init's E3011 carries no "did you mean" `fix`
+one. With no `i` declared, the init's E3011 carries no `fix`
 either: the likely repair is `lp(let i = 0; ...)`.
 
 The grammar of record states the clause as the parser reads it (story

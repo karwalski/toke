@@ -5140,10 +5140,18 @@ static int emit_expr(Ctx *c, const Node *n)
          * of a single tk_str_join_n call. Carrying char[] slots in this stack
          * frame is bounded by the 2 KB token-length the lexer accepts. */
         typedef struct { int start; int end; int is_expr; } Seg;
-        enum { MAX_SEGS = 128 };
-        Seg segs[MAX_SEGS]; int nsegs = 0;
         int last = 1;                   /* skip leading `"` */
         int content_end = rlen - 1;     /* skip trailing `"` */
+        /* 127.709: sized to the literal -- each `\(` adds at most itself and
+         * the text before it, then the tail.  A fixed 128 dropped every later
+         * value and the text after it from the string, silently. */
+        int max_segs = 1;
+        for (int i = 1; i + 1 < content_end; i++)
+            if (raw[i] == '\\') { if (raw[i + 1] == '(') max_segs += 2; i++; }
+        Seg *segs = (Seg *)arena_alloc(c->arena, max_segs * (int)sizeof *segs);
+        int *seg_vals = (int *)arena_alloc(c->arena, max_segs * (int)sizeof *seg_vals);
+        int *seg_own = (int *)arena_alloc(c->arena, max_segs * (int)sizeof *seg_own);   /* 127.299: 1 = a conversion temp the join frees */
+        int nsegs = 0;
         for (int i = 1; i < content_end; i++) {
             if (raw[i] == '\\' && i + 1 < content_end && raw[i + 1] == '(') {
                 /* 127.50: an empty literal segment (the one before a
@@ -5152,7 +5160,7 @@ static int emit_expr(Ctx *c, const Node *n)
                  * is what made `"\(n)"` cost two allocations — the
                  * conversion and a tk_str_join_n of ("", conversion) —
                  * against one for `n as str`. */
-                if (i > last && nsegs < MAX_SEGS) {
+                if (i > last) {
                     segs[nsegs].start = last;
                     segs[nsegs].end   = i;
                     segs[nsegs].is_expr = 0;
@@ -5173,27 +5181,24 @@ static int emit_expr(Ctx *c, const Node *n)
                     j++;
                 }
                 if (j >= content_end) break;  /* malformed — bail out */
-                if (nsegs < MAX_SEGS) {
-                    segs[nsegs].start = i + 2;
-                    segs[nsegs].end   = j;
-                    segs[nsegs].is_expr = 1;
-                    nsegs++;
-                }
+                segs[nsegs].start = i + 2;
+                segs[nsegs].end   = j;
+                segs[nsegs].is_expr = 1;
+                nsegs++;
                 i = j;
                 last = j + 1;
             } else if (raw[i] == '\\') {
                 i++;  /* skip ordinary escape */
             }
         }
-        if (last < content_end && nsegs < MAX_SEGS) {
+        if (last < content_end) {
             segs[nsegs].start = last;
             segs[nsegs].end   = content_end;
             segs[nsegs].is_expr = 0;
             nsegs++;
         }
         int accumulator = -1;
-        int seg_vals[MAX_SEGS]; int nvals = 0;
-        int seg_own[MAX_SEGS];          /* 127.299: 1 = a conversion temp the join frees */
+        int nvals = 0;
         for (int p = 0; p < nsegs; p++) {
             int seg_val;
             int seg_conv = -1;

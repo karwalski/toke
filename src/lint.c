@@ -860,7 +860,13 @@ static int rule_unused_import(const Node *root, const char *src,
      * report: it counts a field read whose layout only the import
      * establishes (`r.text` on the `$res` another module returns, E4034
      * without it, 138.40).  A use only codegen needs is not seen. */
-    int probe = opts && opts->typed && opts->recheck;
+    /* 139.15: a file that does not type-check -- most often because the
+     * interfaces of its user modules are not on the search path -- has nothing
+     * to re-check against, and its text does not show which imports it needs:
+     * `mk.mk(3).x`, `mt mk.rk(3) {$ok:v ..;$err:e ..}` and `mk.usep(e)` on an
+     * `$err` payload all need the module that declares the type, and none
+     * names it.  No import is provably unused there, so none is reported. */
+    if (!opts || !opts->typed || !opts->recheck) return 0;
     int drop_s[64], drop_e[64], drop_n = 0;
 
     for (int i = 0; i < root->child_count; i++) {
@@ -885,7 +891,7 @@ static int rule_unused_import(const Node *root, const char *src,
             if (qual_type_used_in(decl, name, name_len, src)) { used = 1; break; }
         }
 
-        if (!used && probe) {
+        if (!used) {
             int ss = span_start_of_stmt(imp, src);
             int se = span_end_of_stmt(imp, src, src_len);
             if (drop_n >= 64) used = 1;     /* cannot probe: keep it */

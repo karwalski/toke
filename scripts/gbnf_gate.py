@@ -81,6 +81,9 @@ _FN = ("`fn` used as a plain name with a postfix (`fn.x`): `fn(` opens a closure
 _SCOPND = ("127.570: the operand of an `sc` task must be a call (E4085, ADR-0017 D1) is a checker rule; "
            "the parser takes any expression after `sc` so the checker can name it (`sc &f`, `sc g`, `sc 3`), "
            "and the grammar, which constrains generation, admits a task only as a call")
+_HOLE = ("127.690: a `\\(..)` segment that is not an expression is a parse error; the grammar takes any text "
+         "with balanced parentheses there (`interp`), because a string's segments cannot nest strings freely "
+         "and the full expression rules would be repeated inside the string rule")
 KNOWN: dict[str, str] = {
     "78888dc2f4d4": _DUP, "655ed8fa089e": _DUP, "f134f743d983": _DUP,
     "f1de6173a24a": _E1006, "84b9b547153c": _E1006, "aeefef26f76a": _E1006,
@@ -90,6 +93,8 @@ KNOWN: dict[str, str] = {
     "001e3711c97b": _NOTSL, "8e1523f78654": _NOTSL, "9adf20ab762d": _NOTSL,
     "801672a6590f": _FN, "c1512f75758a": _FN,
     "18716c5c79a2": _SCOPND, "ce21d7c076f4": _SCOPND, "99d7085c51b6": _SCOPND,
+    "e87ec361caa2": _HOLE, "7b978324d0d2": _HOLE, "08871ef2b7c1": _HOLE, "a03b5ee5b1cc": _HOLE,
+    "776810ed559a": _HOLE,
 }
 
 RECOVERY = {"W2021", "W2022"}

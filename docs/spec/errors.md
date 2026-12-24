@@ -684,12 +684,15 @@ conflicts within a single compilation unit.
 | **Code** | E3011 |
 | **Stage** | name_resolution |
 | **Severity** | error |
-| **Message** | `identifier '<name>' is not declared` |
-| **Fix field** | absent |
-| **Conformance test** | -- |
+| **Message** | `identifier '<name>' is not declared`, with `; the closest declared name is '<other>'` when one name in scope is close |
+| **Fix field** | present for an old spelling of a renamed stdlib type (`"did you mean '$dberr'?"`, story 127.251) and as a note for a keyword of another language (`return`, `var`, ...); never a similar name in scope (story 127.642) |
+| **Conformance test** | D099, D840-D843, C537, C2686 |
 
 **Notes:** A reference to an identifier that does not exist in any enclosing
-scope.
+scope. The closest name is a statement, not a fix: the author may equally have
+left out a binding, a parameter or an import. It is given when both names have
+four characters or more, their edit distance is 1 or 2, and no other name in
+scope is as close.
 
 **Example trigger:**
 ```text
@@ -1074,6 +1077,15 @@ record (`wr.r.text`). The message names the record and where it came from
 import`). It is refused even when another struct in scope declares a field of
 that name: codegen's field-owner fallback would otherwise read that struct's
 offset. No `fix`.
+
+Story 139.15 extends it to an `mt` that needs such a layout: the matched value
+is a type of a module this file does not import (`the arms of this match cannot
+be selected: the matched value is '$rk' (from 'mk.rk')`), an `$err:e` arm uses
+`e` and E is such a type (`the '$err' value of this match cannot be read`), or
+an arm names a variant of such an E. These passed `--check`; the build stopped
+with E9005, or, when the labels were `$ok`/`$err` or type names, succeeded and
+the program read the wrong value. An `e` the arm does not use is accepted.
+No `fix`.
 
 ---
 

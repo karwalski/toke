@@ -520,9 +520,18 @@ stdlib type (`ProcessErr:e`) carries the same `fix` as above --
 A bare `lp` init assigns a binding that must already be in force, so
 `lp(i=0;i<3;i=i+1)` with no `i` declared is E3011 at the init, reported once
 (127.289); `lp(let i=0;..)` declares the loop variable. That E3011 carries no
-"did you mean" `fix`: the likely repair is `lp(let i=`, which declares the
-name, so a near-miss name in scope (`ix`, or even `main`) is not a certain
-one.
+closest name either: the likely repair is `lp(let i=`, which declares the
+name.
+
+A similar name in scope is never the `fix` (127.642): it is a guess, and the
+author may equally have left out a binding, a parameter or an import. When one
+name is close -- both names of four characters or more, edit distance 1 or 2,
+and no other name as close -- the message says so: `identifier 'countr' is not
+declared; the closest declared name is 'counter'`.
+
+A `\(..)` segment of a string that does not parse is reported as a parse error
+(E2002, E2003, E2004, ...) at its place inside the string, before names are
+resolved (127.690), so E3011 is reported only in a segment that parses.
 
 **Fix:** Declare the identifier before using it, or check for typos.
 
@@ -945,6 +954,8 @@ Emitted when a `.field` access reaches lowering and the base's struct type is no
 Codegen used to answer both cases with a guess that looked like data: `struct_field_index()` returns `0` for "not found", and an unresolved base took the first registered struct declaring a field of that name. That is how a 512-byte secure buffer reported its size as `51` (127.86), a nonexistent field returned the first field (127.89), and a documented field read landed in another struct's slot (136.28).
 
 No `fix` is supplied: the obvious instruction — annotate the binding — is not correct for every shape.
+
+An `mt` reads a layout too, and is refused in the same way when the type belongs to a module the file does not import (story 139.15): a match on a sum such a module declares, an `$err:e` whose arm uses `e`, and an arm that names a variant of the error type. Until 139.15 `mt mk.rk(3) {$ok:v v;$err:e 7}` over a sum with variants `$ok` and `$err` answered the address of the value, and `$err:e` bound 0. Import the module that declares the type. An `$err:e` whose arm does not use `e` needs no import.
 
 A field read on a value the checker knows is a `str` is the same case: a str has no struct layout, and its only property is `.len` (story 127.430). `--check` reports it as E4034 with the message `a str has no field '<name>': its only property is 'len'`, `got` set to the field name, and no `fix` -- whether the receiver or the name is wrong is not decidable. This covers `let s="hey"; s.nosuch`, a str parameter or str struct field, `ss.get(0).nosuch` and the `$ok` binding of a match over a `[str]` lookup, and a method name written without parentheses (`s.upper`). Until 127.430 the checker passed these and the build stopped with E4034, or -- when some struct in scope declared a field of that name -- built a program that read a struct slot out of the string's bytes and crashed. Method calls (`s.split(",")`, `s.len()`) are not field reads and are unaffected.
 

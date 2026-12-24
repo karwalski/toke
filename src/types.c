@@ -854,10 +854,9 @@ static int handle_value_use(Ctx *cx, const Node *at, const Type *t,
 static void check_interp_composites(Ctx *cx, const Node *strnode) {
     if (!strnode || strnode->tok_len <= 3) return;
     int tl = strnode->tok_len;
-    char raw[1024];
-    if (tl >= (int)sizeof(raw)) return;           /* skip pathologically long literals */
-    memcpy(raw, cx->src + strnode->tok_start, (size_t)tl);
-    raw[tl] = '\0';
+    /* 127.709: read in place.  A 1024-byte copy skipped every literal longer
+     * than that, so its segments were never type-checked. */
+    const char *raw = cx->src + strnode->tok_start;
     Arena *A = cx->env->arena;
 
     int content_end = tl - 1;                     /* the closing `"` */
@@ -910,11 +909,16 @@ static void check_interp_composites(Ctx *cx, const Node *strnode) {
                 return;
             }
         }
-        /* Find the matching ')' with paren depth, ignoring nested strings. */
+        /* Find the matching ')' with paren depth, ignoring nested strings.
+         * 127.709: the parser's scan (parser.c attach_interp), which steps
+         * over an escape pair: a quote after `\\` closes the string, and
+         * taking it for an escaped one ran off the segment and left it, and
+         * every later one, unchecked. */
         int depth = 1, j = i + 2, instr = 0;
-        for (; j < tl && depth > 0; j++) {
+        for (; j < content_end && depth > 0; j++) {
             char c = raw[j];
-            if (instr) { if (c == '"' && raw[j - 1] != '\\') instr = 0; continue; }
+            if (c == '\\' && j + 1 < content_end) { j++; continue; }
+            if (instr) { if (c == '"') instr = 0; continue; }
             if (c == '"') instr = 1;
             else if (c == '(') depth++;
             else if (c == ')') { depth--; if (depth == 0) break; }
@@ -930,7 +934,7 @@ static void check_interp_composites(Ctx *cx, const Node *strnode) {
          * private re-parse left the child untyped, so `\(e)` on a u8 and
          * `\(b.words.get(1))` lowered on the backend's guesses.  Infer the
          * child itself; the re-parse is only the fallback for literals the
-         * parser did not attach (non-default profile, depth or segment cap). */
+         * parser did not attach (non-default profile or depth cap). */
         const Node *attached = NULL;
         for (int q = 0; q < strnode->child_count; q++) {
             const Node *ch = strnode->children[q];
@@ -948,16 +952,19 @@ static void check_interp_composites(Ctx *cx, const Node *strnode) {
         int delta = (strnode->tok_start + i + 2) - (int)(sizeof(WRAP_PREFIX) - 1);
         int tcap = elen + 32;
         Token *toks = (Token *)arena_alloc(A, (size_t)tcap * sizeof(Token));
-        /* 127.186: a lex/parse error in the segment is reported inside the
-         * literal, not at the wrapper's offset on line 1. */
-        /* The segment is still lexed and parsed here even when the parser
-         * attached it: the parser's own sub-parse reports nothing, so this
-         * is where a lex/parse error inside `\(..)` is diagnosed (C078). */
-        diag_rebase_push((int)(sizeof(WRAP_PREFIX) - 1), strnode->tok_start + i + 2, elen);
-        int tc = lex(wrap, wlen, toks, tcap, 0 /* PROFILE_DEFAULT */);
-        Node *ast = tc > 0 ? parse(toks, tc, wrap, A, 0) : NULL;
-        diag_rebase_pop();
-        if (tc > 0) {
+        /* 127.690: a segment the parser attached has been lexed, parsed and
+         * reported there, before name resolution.  Only one it did not
+         * attach (above) is lexed and parsed here, and its errors are
+         * reported inside the literal, not at the wrapper's offset on
+         * line 1 (127.186). */
+        Node *ast = NULL;
+        if (!attached) {
+            diag_rebase_push((int)(sizeof(WRAP_PREFIX) - 1), strnode->tok_start + i + 2, elen);
+            int tc = lex(wrap, wlen, toks, tcap, 0 /* PROFILE_DEFAULT */);
+            if (tc > 0) ast = parse(toks, tc, wrap, A, 0);
+            diag_rebase_pop();
+        }
+        if (attached || ast) {
             Node *expr = NULL, *fn = NULL;
             if (ast) {
                 for (int k = 0; k < ast->child_count; k++) {
@@ -984,7 +991,7 @@ static void check_interp_composites(Ctx *cx, const Node *strnode) {
                         }
                 }
             }
-            if (expr && attached) expr = (Node *)attached;
+            if (attached) expr = (Node *)attached;
             else if (expr)
                 /* Re-home the sub-expression onto the real source, then infer
                  * against the real environment (no src swap). */
@@ -3060,18 +3067,14 @@ static const char *decl_elem_spell(Ctx *cx, const Node *coll, char *out,
     snprintf(out, outsz, "%s", el);
     return out;
 }
-/* unimported_decl_rec — decl_spell's answer when it is a bare record name
- * that no imported module and nothing this file declares provides (the
- * 138.40 test), else NULL. */
-static const char *unimported_decl_rec(Ctx *cx, const Node *base,
-                                       char *out, size_t outsz,
-                                       char *callee, size_t calleesz) {
+/* unimported_type_name — `sp` without its `$` when it is a bare type name that
+ * no imported module and nothing this file declares provides (the 138.40
+ * test), else NULL. */
+static const char *unimported_type_name(Ctx *cx, const char *sp,
+                                        char *out, size_t outsz) {
     static const char *const scal[] = {
         "i64","u64","f64","str","bool","void","i8","i16","i32","u8","u16",
         "u32","f32","byte","any",NULL };
-    char sp[256];
-    callee[0] = '\0';
-    if (!decl_spell(cx, base, sp, sizeof sp, callee, calleesz, 0)) return NULL;
     const char *r = sp[0] == '$' ? sp + 1 : sp;
     if (!*r) return NULL;
     for (const char *q = r; *q; q++)
@@ -3082,6 +3085,99 @@ static const char *unimported_decl_rec(Ctx *cx, const Node *base,
     if (tc_lookup(cx->env->names->module_scope, r, (int)strlen(r))) return NULL;
     snprintf(out, outsz, "%s", r);
     return out;
+}
+/* unimported_decl_rec — the same for the type decl_spell answers for `base`. */
+static const char *unimported_decl_rec(Ctx *cx, const Node *base,
+                                       char *out, size_t outsz,
+                                       char *callee, size_t calleesz) {
+    char sp[256];
+    callee[0] = '\0';
+    if (!decl_spell(cx, base, sp, sizeof sp, callee, calleesz, 0)) return NULL;
+    return unimported_type_name(cx, sp, out, outsz);
+}
+
+/*
+ * 139.15 — the rest of 138.40/138.58: an `mt` that needs the layout of a type
+ * whose module this file does not import.  Three forms passed --check and
+ * built a program that crashed or answered a wrong value:
+ *   - the matched value IS such a type: only its declaration says which tag an
+ *     arm label selects, so `mt a.rk(3) {$ok:v ..;$err:e ..}` over a sum with
+ *     variants $ok and $err was lowered as a result match on the box address
+ *     (labels codegen could not mistake stopped the build with E9005);
+ *   - `$err:e` of a `T!E` whose E is such a type, with `e` used: codegen
+ *     cannot size the payload box and bound `e` to 0;
+ *   - an arm of such a `T!E` that names a variant of E.
+ * E4034 as for a field read; an `e` the body never uses needs no layout.
+ * This is also what lets lint's unused-import see that the import is needed
+ * (it re-checks the file without it).  The receiver of a field read and the
+ * scrutinee of a nested `mt` are left to their own report.
+ */
+static const Node *mt_payload_use(Ctx *cx, const Node *n, const Node *arm,
+                                  const char *nm, int nl) {
+    if (!n) return NULL;
+    if (n->kind == NODE_IDENT)
+        return n->tok_len == nl && !memcmp(cx->src + n->tok_start, nm, (size_t)nl)
+               && tk_binder_at(cx->fn_node, cx->src, in_tree_use(cx, n), nm, nl,
+                               NULL) == arm ? n : NULL;
+    for (int i = 0; i < n->child_count; i++) {
+        const Node *c = n->children[i];
+        if (!c) continue;
+        if (n->kind == NODE_FIELD_EXPR && (i == 1 || c->kind == NODE_IDENT)) continue;
+        if (n->kind == NODE_MATCH_STMT && i == 0 && c->kind == NODE_IDENT) continue;
+        const Node *u = mt_payload_use(cx, c, arm, nm, nl);
+        if (u) return u;
+    }
+    return NULL;
+}
+static void check_mt_layout(Ctx *cx, const Node *mt) {
+    const Node *scr = mt->children[0];
+    char rn[128], cn[260], got[160], msg[700], sp[256];
+    if (!scr || !cx->fn_node || !cx->env->names) return;
+    if (unimported_decl_rec(cx, scr, rn, sizeof rn, cn, sizeof cn)) {
+        if (!tc_first_report(cx, mt) || !tc_can_emit(cx)) return;
+        snprintf(msg, sizeof msg,
+                 "the arms of this match cannot be selected: the matched value is "
+                 "'$%s' (from %s), a type of a module this file does not import",
+                 rn, cn);
+        snprintf(got, sizeof got, "$%s", rn);
+        diag_emit(DIAG_ERROR, E4034, scr->start, scr->line, scr->col, msg,
+                  "expected", "a value of an established type", "got", got,
+                  (const char *)NULL);
+        return;
+    }
+    cn[0] = '\0';
+    if (!decl_spell(cx, scr, sp, sizeof sp, cn, sizeof cn, 0)) return;
+    const char *bang = strchr(sp, '!');
+    if (!bang || !unimported_type_name(cx, bang + 1, rn, sizeof rn)) return;
+    for (int i = 1; i < mt->child_count; i++) {
+        const Node *arm = mt->children[i];
+        if (!arm || arm->kind != NODE_MATCH_ARM || arm->child_count < 1
+            || !arm->children[0]) continue;
+        char lb[128]; TOKSTR(lb, cx->src, arm->children[0]);
+        const char *lab = lb[0] == '$' ? lb + 1 : lb;
+        const Node *at = NULL;
+        if (!strcmp(lab, "ok") || !strcmp(lab, "Ok")) continue;
+        if (!strcmp(lab, "err") || !strcmp(lab, "Err")) {
+            if (arm->child_count > 2 && arm->children[1])
+                at = mt_payload_use(cx, arm->children[2], arm,
+                                    cx->src + arm->children[1]->tok_start,
+                                    arm->children[1]->tok_len);
+        } else at = arm->children[0];
+        if (!at || !tc_first_report(cx, at) || !tc_can_emit(cx)) continue;
+        if (at == arm->children[0])
+            snprintf(msg, sizeof msg,
+                     "the arm '$%s' cannot be selected: the error type of this match "
+                     "is '$%s' (from %s), a type of a module this file does not import",
+                     lab, rn, cn);
+        else
+            snprintf(msg, sizeof msg,
+                     "the '$err' value of this match cannot be read: it is '$%s' (from "
+                     "%s), a type of a module this file does not import", rn, cn);
+        snprintf(got, sizeof got, "$%s", rn);
+        diag_emit(DIAG_ERROR, E4034, at->start, at->line, at->col, msg,
+                  "expected", "a value of an established type", "got", got,
+                  (const char *)NULL);
+    }
 }
 
 /*
@@ -4897,9 +4993,8 @@ static void tki_arity_error(const Node *call, const char *what,
  *     (127.220 item 7): it exists for the glue, not for toke source.
  *
  * When no candidate clears all five, the caller keeps the generic text. The
- * suggestion is phrased as a question, matching E3011's existing
- * "did you mean 'io'?", and it reuses that diagnostic's edit-distance routine
- * (tk_edit_distance, names.c) rather than adding a second one.
+ * suggestion is phrased as a question, and it reuses E3011's edit-distance
+ * routine (tk_edit_distance, names.c) rather than adding a second one.
  */
 /* Defined below, next to the receiver-call checks that share it. 127.135 asks
  * it the same question they do: is this identifier a VALUE at all? */
@@ -4978,7 +5073,7 @@ static void check_tki_call(Ctx *cx, const Node *call) {
      *
      * The filed row said name resolution gives nothing for an undefined
      * alias. That is false, and the correction inverts the row: `zzz.frob(x)`
-     * already gets a correct E3011 with a `did you mean`. The failing set is
+     * already gets a correct E3011. The failing set is
      * the PRIMITIVE TYPE KEYWORDS — str, i64, u64, f64, bool, void — because
      * names.c seeds them as DECL_PREDEFINED, and 137.4's "a type name is not
      * a value" check keys on DECL_TYPE, so the keywords are exempt from it.
@@ -10447,6 +10542,7 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
                           (const char*)NULL);
             }
         }
+        check_mt_layout(cx,node);   /* 139.15 */
         /* 127.202: a result match over a known non-union scalar. */
         if (has_result_arm) {
             const char *st=mt_nonunion_scalar(cx,node->children[0],0);

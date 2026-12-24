@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# C537_did_you_mean_only_writable_names.sh — E3011's "did you mean" fix never
-# suggests a name that cannot be written where the error is (story 127.246
+# C537_did_you_mean_only_writable_names.sh — E3011's closest-name note never
+# names a name that cannot be written where the error is (story 127.246
 # item 1, AGENTS §6).
 #
 # THE DEFECT.  An interface may declare an upper-case type name (std.file's
@@ -18,7 +18,10 @@
 # "did you mean 'WidgetErr'?".  Case 2 (a spellable suggestion) is green on
 # both.
 #
-# Story: 127.246
+# 127.642: a similar name is a guess, so it moved from `fix` to the message
+# ("; the closest declared name is 'shape'"), and no case here has a fix.
+#
+# Story: 127.246, 127.642
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
@@ -31,16 +34,19 @@ expect() {
 }
 WORK="$(mktemp -d)"; trap 'rm -rf "${WORK}"' EXIT
 cd "${WORK}" || exit 1
-# diags FILE: code|fix-or-ABSENT of each diagnostic, joined by ' / '.
+# diags FILE: code|closest-name-or-none|fix-or-ABSENT of each diagnostic,
+# joined by ' / '.
 diags() {
     "${TKC}" --check -I . "$1" > o 2>&1
     python3 - o <<'PY'
-import sys, json
+import sys, json, re
 out = []
 for l in open(sys.argv[1]):
     try: d = json.loads(l)
     except Exception: continue
-    out.append("%s|%s" % (d.get("error_code"), d.get("fix", "ABSENT")))
+    near = re.search(r"closest declared name is '([^']*)'", d.get("message", ""))
+    out.append("%s|%s|%s" % (d.get("error_code"), near.group(1) if near else "none",
+                             d.get("fix", "ABSENT")))
 print(" / ".join(out) if out else "none")
 PY
 }
@@ -55,8 +61,8 @@ cat > wlib.tki <<'EOF2'
 }
 EOF2
 printf 'm=main;\ni=w:wlib;\nf=g(e:$widgeterr):i64{<0};\nf=main():i64{<0};\n' > a.tk
-expect "1 \$widgeterr is not offered 'WidgetErr'" "$(diags a.tk)" "E3011|ABSENT"
+expect "1 \$widgeterr is not offered 'WidgetErr'" "$(diags a.tk)" "E3011|none|ABSENT"
 printf 'm=main;\nt=$shape{$a:i64};\nf=g(e:$shap):i64{<0};\nf=main():i64{<0};\n' > b.tk
-expect "2 control: a spellable type is offered" "$(diags b.tk)" "E3011|did you mean 'shape'?"
+expect "2 control: a spellable type is named, not offered as a fix" "$(diags b.tk)" "E3011|shape|ABSENT"
 echo "C537: ${PASS} passed, ${FAIL} failed"
 [ "${FAIL}" -eq 0 ]
