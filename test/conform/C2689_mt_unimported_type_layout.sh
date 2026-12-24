@@ -12,7 +12,8 @@
 # makes each of them right (C2687).
 #
 # Negative control: TKC=<a48914e2's toke> -- the seven "without" cases and
-# the nested-match control fail.
+# the nested-match control fail.  "a nested arm binds the same name" is red
+# (E4034) on d33336ae, which took the inner binder for a use.
 #
 # Story: 139.15
 
@@ -42,6 +43,7 @@ f=many(v:i64):@$rk{<@($rk{$err:v})};
 f=opt(v:i64):i64!$pt{if(v>3){<$pt{x:v;y:v}};<v};
 f=okp(v:i64):$pt!i64{<$pt{x:v;y:v}};
 f=es(v:i64):i64!$es{if(v>3){<$es{$bb:v}};<v};
+f=ec(v:i64):i64!i64{if(v>3){<$err(v*2)};<v};
 TK
 # build WITH|WITHOUT BODY: the exit code of the program, or the codes that
 # stopped its build
@@ -69,6 +71,10 @@ expect "control: an \$ok record passed on" "$(build without '<mt mk.okp(3) {$ok:
 expect "control: a scalar \$err payload" "$(build without '<mt mk.okp(3) {$ok:v 1;$err:e e}')" "rc 1"
 expect "control: a field read is reported once" "$(build without '<mt mk.opt(9) {$ok:v v;$err:e e.x}')" "E4034 "
 expect "control: a nested match on the payload once" "$(build without '<mt mk.es(9) {$ok:v v;$err:e mt e {$ok:q 1;$err:q 2}}')" "E4034 "
+# review: a nested arm that binds the same name does not use the outer payload
+expect "control: a nested arm binds the same name" "$(build without '<mt mk.opt(9) {$ok:v v;$err:e (mt mk.ec(5) {$ok:q 1;$err:e e})}')" "rc 10"
+expect "control: so does a closure's parameter" "$(build without '<mt mk.opt(9) {$ok:v v;$err:e (fn(e:i64):i64{<e+1})(5)}')" "rc 6"
+expect "a nested arm that does use it" "$(build without '<mt mk.opt(9) {$ok:v v;$err:e (mt mk.ec(5) {$ok:q 1;$err:z mk.usep(e)})}')" "E4034 "
 
 echo "C2689: ${PASS} passed, ${FAIL} failed"
 [ "${FAIL}" -eq 0 ]

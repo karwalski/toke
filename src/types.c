@@ -3124,6 +3124,10 @@ static const Node *mt_payload_use(Ctx *cx, const Node *n, const Node *arm,
         if (!c) continue;
         if (n->kind == NODE_FIELD_EXPR && (i == 1 || c->kind == NODE_IDENT)) continue;
         if (n->kind == NODE_MATCH_STMT && i == 0 && c->kind == NODE_IDENT) continue;
+        /* a name being bound is not a use: a nested `$err:e e` */
+        if (n->kind == NODE_MATCH_ARM && i == 1) continue;
+        if ((n->kind == NODE_BIND_STMT || n->kind == NODE_MUT_BIND_STMT
+             || n->kind == NODE_LOOP_INIT || n->kind == NODE_PARAM) && i == 0) continue;
         const Node *u = mt_payload_use(cx, c, arm, nm, nl);
         if (u) return u;
     }
