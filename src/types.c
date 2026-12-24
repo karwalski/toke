@@ -79,6 +79,7 @@
  * =========================================================================
  */
 #include "types.h"
+#include "typeid.h"  /* 127.714: module-plus-name type identity */
 #include "lexer.h"   /* 123.11-fu: re-lex interpolation sub-expressions */
 #include "parser.h"  /* 123.11-fu: re-parse interpolation sub-expressions */
 #include <string.h>
@@ -635,7 +636,10 @@ static Decl *tc_lookup(const Scope *s, const char *name, int len) {
  * AST node tokens (stored as offset+length into the source) into C strings
  * for name lookups and diagnostic messages.
  */
+/* 127.714: a qualified type `alias.$name` whose name another module declares
+ * too reads as its identity (typeid.h), not as the bare name. */
 #define TOKSTR(buf,src,node) do { \
+    if ((node)->op==TK_DOT&&tid_node_renamed((src),(node),(buf),sizeof(buf))) break; \
     int _l=(node)->tok_len<(int)(sizeof(buf)-1)?(node)->tok_len:(int)(sizeof(buf)-1); \
     memcpy(buf,(src)+(node)->tok_start,(size_t)_l); buf[_l]='\0'; \
 } while(0)
@@ -1642,7 +1646,7 @@ static int struct_array_spelling(const char *sp, char *out, size_t osz) {
     for (size_t i = 0; i < il; i++) {
         char ch = sp[n + i];
         if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
-              (ch >= '0' && ch <= '9') || ch == '_')) return 0;
+              (ch >= '0' && ch <= '9') || ch == '_' || ch == TID_SEP)) return 0;
     }
     memcpy(out, sp + n, il); out[il] = '\0';
     return (int)n;
@@ -2929,7 +2933,7 @@ static const char *unimported_user_ret(Ctx *cx, const Node *base,
     if (!ret || !*ret) return NULL;
     for (const char *q = ret; *q; q++)
         if (!((*q >= 'a' && *q <= 'z') || (*q >= 'A' && *q <= 'Z')
-              || (*q >= '0' && *q <= '9') || *q == '_')) return NULL;
+              || (*q >= '0' && *q <= '9') || *q == '_' || *q == TID_SEP)) return NULL;
     for (int i = 0; scal[i]; i++) if (!strcmp(ret, scal[i])) return NULL;
     if (imported_type_lookup(cx->env->names, ret)) return NULL;
     if (tc_lookup(cx->env->names->module_scope, ret, (int)strlen(ret)))
@@ -3079,7 +3083,7 @@ static const char *unimported_type_name(Ctx *cx, const char *sp,
     if (!*r) return NULL;
     for (const char *q = r; *q; q++)
         if (!((*q >= 'a' && *q <= 'z') || (*q >= 'A' && *q <= 'Z')
-              || (*q >= '0' && *q <= '9') || *q == '_')) return NULL;
+              || (*q >= '0' && *q <= '9') || *q == '_' || *q == TID_SEP)) return NULL;
     for (int i = 0; scal[i]; i++) if (!strcmp(r, scal[i])) return NULL;
     if (imported_type_lookup(cx->env->names, r)) return NULL;
     if (tc_lookup(cx->env->names->module_scope, r, (int)strlen(r))) return NULL;
@@ -5885,6 +5889,16 @@ static void check_user_fn_args(Ctx *cx, const Node *call) {
         Type *pt = tki_compound_type(cx, ps, strlen(ps), 0);
         if (!pt) pt = imported_sum_param_type(cx, ps);    /* 127.382 */
         const Type *at = an->rtype;
+        /* 127.714: the parameter is a type of a module this file does not
+         * import, so its layout is not known here -- but its identity is, and
+         * a record that is not that type is refused as any other mismatch.
+         * Passed on, the callee read the argument by its own type's layout. */
+        char un[128];
+        if (!pt && at && at->kind == TY_STRUCT && at->field_count > 0 && at->name
+            && unimported_type_name(cx, ps, un, sizeof un) && strcmp(un, at->name) != 0) {
+            Type *nt = mk_type(cx->env->arena, TY_STRUCT);
+            if (nt) { nt->name = ty_intern(cx->env->arena, un); pt = nt; }
+        }
         if (!pt || pt->kind == TY_UNKNOWN || pt->kind == TY_VOID
             || (pt->kind == TY_FUNC && !func_has_sig(pt))
             || !at || at->kind == TY_UNKNOWN) continue;

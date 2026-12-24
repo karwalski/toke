@@ -264,6 +264,7 @@ int tk_edit_distance(const char *a, const char *b);
 /* Error codes for name resolution */
 #define E3011 3011  /* identifier not declared    */
 #define E3012 3012  /* identifier already declared in this scope */
+#define E3014 3014  /* type name declared by more than one import (127.714) */
 
 /* Resolve all identifier references in the AST.
  * symtab: output of resolve_imports().

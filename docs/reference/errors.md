@@ -575,6 +575,31 @@ Triggers E3012 on the second `t=box`.
 
 ---
 
+### E3014
+
+**Type name declared by more than one import**
+
+| Field    | Value           |
+|----------|-----------------|
+| Severity | error           |
+| Stage    | name_resolution |
+
+A type is identified by its module and its name, so two imported modules may
+each declare `$res`. A bare `$res` in a module that does not declare one
+itself then has no one meaning (story 127.714). A module's own `$res` takes
+precedence over its imports' and draws nothing.
+<!-- skip-check -->
+```text
+m=test;
+i=p:shop.item;
+i=q:shop.order;
+f=total(r:$res):i64{<r.code};
+```
+
+**Fix:** Name the module: `f=total(r:p.$res):i64{<r.code};`.
+
+---
+
 ### E3020
 
 **`!` applied to non-error-union value**

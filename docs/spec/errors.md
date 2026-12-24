@@ -79,6 +79,7 @@ source and `docs/reference/errors.md` by `python3 scripts/check_error_codes.py
 | E3011 | error | name_resolution | Identifier not declared | -- |
 | E3012 | error | name_resolution | Identifier already declared in this scope | -- |
 | W3013 | warning | name_resolution | `let` shadows a binding in an enclosing scope | n/s |
+| E3014 | error | name_resolution | Type name declared by more than one import | C2700 |
 | E3020 | error | name_resolution | `!` applied to non-error-union value | -- |
 | E4010 | error | type_check | Non-exhaustive match | C2351 |
 | E4011 | error | type_check | Match arms have inconsistent types | -- |
@@ -723,6 +724,35 @@ is not E3012.
 m=test;
 f=bad():i64{<1};
 f=bad():i64{<2};
+```
+
+---
+
+### E3014 -- Type name declared by more than one import
+
+| Field | Value |
+|-------|-------|
+| **Code** | E3014 |
+| **Stage** | name_resolution |
+| **Severity** | error |
+| **Message** | `type '$<name>' is ambiguous: more than one import declares it; name it as '<alias>.$<name>' or '<alias>.$<name>'` |
+| **Fix field** | absent |
+| **Conformance test** | C2700 |
+
+**Notes:** A type is its module and its name (semantics.md §1.3, story
+127.714). A bare `$name` this module does not declare, and two or more of its
+imports do, has no one meaning. Before 127.714 it took whichever interface
+was read first, and a field read used that layout for a value of the other.
+No `fix`: which type is meant is the author's to say. A module's own
+declaration of the name takes precedence over its imports', without a
+diagnostic.
+
+**Example trigger** (`shop.item` and `shop.order` each declare `t=$res{..}`):
+```text
+m=test;
+i=p:shop.item;
+i=q:shop.order;
+f=total(r:$res):i64{<r.code};
 ```
 
 ---

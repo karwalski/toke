@@ -26,6 +26,7 @@
  * (diag_emit) and return 0 on success or -1 on any failure.
  */
 #include "names.h"
+#include "typeid.h"  /* 127.714: module-plus-name type identity */
 #include "stdlib_deps.h"   /* 127.42: std.* module existence gate */
 #include "types.h"        /* 137.4: E4033 — a type name is not a value */
 #include "tkc_limits.h"
@@ -1343,6 +1344,92 @@ const ImportedType *interface_type_lookup(const NameEnv *env, const char *name) 
     return NULL;
 }
 
+/* The whole of an open interface file, closed and NUL-terminated, or NULL. */
+static char *read_tki(FILE *f, long max) {
+    if (!f) return NULL;
+    fseek(f, 0, SEEK_END); long sz = ftell(f); fseek(f, 0, SEEK_SET);
+    char *buf = (sz > 0 && sz <= max) ? (char *)malloc((size_t)sz + 1) : NULL;
+    if (!buf) { fclose(f); return NULL; }
+    size_t rd = fread(buf, 1, (size_t)sz, f);
+    fclose(f);
+    buf[rd] = '\0';
+    return buf;
+}
+
+/* std.<tail>'s interface -- TKC_STDLIB_DIR points at src/stdlib, so the
+ * repo-root stdlib directory is ../../stdlib from it (as in llvm.c). */
+static char *read_std_tki(const char *tail) {
+    const char *env_dir = getenv("TKC_STDLIB_DIR");
+    const char *base = env_dir ? env_dir : TKC_STDLIB_DIR;
+    char path[TKC_MAX_PATH * 2];
+    snprintf(path, sizeof path, "%s/../../stdlib/%s.tki", base, tail);
+    return read_tki(fopen(path, "r"), 1000000);
+}
+
+/* The interface of an import found by its module path, dotted then with '/'
+ * for '.', in the current directory and then the -I directories. */
+static char *read_import_tki(const ImportEntry *ie,
+                             const char **search_paths, int search_path_count) {
+    char tki_rel[256], tki_slash[256];
+    snprintf(tki_rel, sizeof tki_rel, "%.250s.tki", ie->module_path);
+    snprintf(tki_slash, sizeof tki_slash, "%.250s", ie->module_path);
+    for (char *p = tki_slash; *p; p++) if (*p == '.') *p = '/';
+    memcpy(tki_slash + strlen(tki_slash), ".tki", 5);
+    FILE *tf = fopen(tki_rel, "r");
+    if (!tf) tf = fopen(tki_slash, "r");
+    for (int si = 0; si < search_path_count && !tf; si++) {
+        char sp_try[512];
+        snprintf(sp_try, sizeof sp_try, "%s/%s", search_paths[si], tki_rel);
+        tf = fopen(sp_try, "r");
+        if (!tf) {
+            snprintf(sp_try, sizeof sp_try, "%s/%s", search_paths[si], tki_slash);
+            tf = fopen(sp_try, "r");
+        }
+    }
+    return read_tki(tf, 64 * 1024);
+}
+
+/*
+ * settle_type_identity (127.714) -- before any interface is recorded, tell
+ * the type table (typeid.h) every type name in reach and its module: the
+ * program's own `t=` declarations, its imports', and those of the std modules
+ * its std imports name (127.636).  Every reader of an interface then sees a
+ * type two modules declare under two spellings.
+ */
+static void settle_type_identity(const Node *ast, const char *src,
+                                 const SymbolTable *symtab,
+                                 const char **search_paths, int search_path_count) {
+    tid_begin();
+    for (int i = 0; i < ast->child_count; i++) {
+        const Node *d = ast->children[i];
+        if (d && d->kind == NODE_TYPE_DECL && d->child_count > 0 && d->children[0])
+            tid_declare_local(src + d->children[0]->tok_start, d->children[0]->tok_len);
+    }
+    TkiStdMods mods; mods.n = 0; mods.overflow = 0;
+    for (int i = 0; i < symtab->count; i++) {
+        const ImportEntry *ie = &symtab->entries[i];
+        if (!ie->resolved) continue;
+        char *buf = NULL;
+        if (strncmp(ie->module_path, "std.", 4) == 0) {
+            const char *tail = strrchr(ie->module_path, '.') + 1;
+            buf = read_std_tki(ie->module_path + 4);
+            (void)tki_std_mods_add(&mods, tail);
+        }
+        if (!buf) buf = read_import_tki(ie, search_paths, search_path_count);
+        tid_add_interface(ie->alias_name, ie->module_path, buf);
+        free(buf);
+    }
+    for (int i = 0; i < mods.n; i++) {   /* the list grows as it is walked */
+        char *buf = read_std_tki(mods.v[i]);
+        if (!buf) continue;
+        tki_std_mods_add_imports(&mods, buf);
+        char full[80]; snprintf(full, sizeof full, "std.%s", mods.v[i]);
+        tid_add_interface(NULL, full, buf);
+        free(buf);
+    }
+    tid_settle();
+}
+
 /*
  * record_interface_types (127.631) -- the type layouts of every std module
  * reached from the program's std imports through their interfaces' own
@@ -1361,25 +1448,16 @@ static void record_interface_types(NameEnv *env, Arena *arena,
         (void)tki_std_mods_add(&mods, tail + 1);
     }
     const int direct = mods.n;
-    const char *env_dir = getenv("TKC_STDLIB_DIR");
-    const char *base = env_dir ? env_dir : TKC_STDLIB_DIR;
     NameEnv via; memset(&via, 0, sizeof via);
     for (int i = 0; i < mods.n; i++) {   /* the list grows as it is walked */
-        char path[TKC_MAX_PATH * 2];
-        snprintf(path, sizeof path, "%s/../../stdlib/%s.tki", base, mods.v[i]);
-        FILE *f = fopen(path, "r");
-        if (!f) continue;
-        fseek(f, 0, SEEK_END); long sz = ftell(f); fseek(f, 0, SEEK_SET);
-        char *buf = (sz > 0 && sz <= 1000000) ? (char *)malloc((size_t)sz + 1) : NULL;
-        if (!buf) { fclose(f); continue; }
-        size_t rd = fread(buf, 1, (size_t)sz, f);
-        fclose(f);
-        buf[rd] = '\0';
+        char *buf = read_std_tki(mods.v[i]);
+        if (!buf) continue;
         tki_std_mods_add_imports(&mods, buf);   /* overflow: E9010, llvm.c */
         if (i >= direct) {
             const int from = via.itype_count;
-            tki_record_exports(&via, arena, NULL, buf);
             char full[80]; snprintf(full, sizeof full, "std.%s", mods.v[i]);
+            (void)tid_rewrite_buf(full, &buf);   /* 127.714 */
+            tki_record_exports(&via, arena, NULL, buf);
             for (int k = from; k < via.itype_count; k++)
                 via.itypes[k].via_module = arena_intern(arena, full,
                                                         (int)strlen(full));
@@ -1747,15 +1825,20 @@ static int label_names_type(const Scope *scope, const char *nm, int len) {
     if (d && d->kind == DECL_TYPE) return 1;
     if (s_name_env)
         for (int i = 0; i < s_name_env->itype_count; i++) {
-            const char *tn = s_name_env->itypes[i].name;
-            if (tn && (int)strlen(tn) == len && memcmp(tn, nm, (size_t)len) == 0) return 1;
+            char tn[128];
+            if (!s_name_env->itypes[i].name) continue;
+            tid_base(s_name_env->itypes[i].name, tn, sizeof tn);   /* 127.714 */
+            if ((int)strlen(tn) == len && memcmp(tn, nm, (size_t)len) == 0) return 1;
         }
     return 0;
 }
 
 static int type_node_is_sum(const Scope *scope, const char *src, const Node *t) {
     if (!t || t->kind != NODE_TYPE_IDENT || t->tok_len <= 0) return 0;
-    const char *nm = src + t->tok_start; int len = t->tok_len;
+    /* 127.714: `alias.$name` may name a type apart from this module's own */
+    char id[TID_NAME_SZ];
+    (void)tid_node_type(src, t, id, sizeof id, NULL, 0);
+    const char *nm = id; int len = (int)strlen(id);
     const Decl *d = scope_lookup(scope, nm, len);
     if (d && d->kind == DECL_TYPE && d->def_node) {
         const Node *td = d->def_node;
@@ -2304,6 +2387,33 @@ static int resolve_func(const Node *node, const char *src,
 }
 
 /*
+ * type_ref_owner (127.714) -- a type reference whose name more than one module
+ * declares.  `$name` is this module's own declaration, else the one its
+ * imports give; when two imports declare it the program has not said which
+ * (E3014).  `alias.$name` is that module's: when the module has no such type
+ * but another in reach has, the reference used to take the other's (E3011).
+ */
+static void type_ref_owner(const Node *node, const char *src, int *had_error) {
+    char id[TID_NAME_SZ], hint[256], msg[512];
+    TidStatus st = tid_node_type(src, node, id, sizeof id, hint, sizeof hint);
+    if (st == TID_OK) return;
+    *had_error = 1;
+    if (++s_name_error_count > MAX_NAME_ERRORS) return;
+    if (st == TID_AMBIGUOUS) {
+        /* No fix field: which of them is meant is the author's to say. */
+        snprintf(msg, sizeof msg, "type '$%.120s' is ambiguous: more than one import "
+                 "declares it; name it as %s", id, hint);
+        diag_emit(DIAG_ERROR, E3014, node->start, node->line, node->col, msg,
+                  "expected", hint, (const char *)NULL);
+    } else {
+        snprintf(msg, sizeof msg, "module '%.*s' exports no type '$%.120s'",
+                 node->qual_len < 120 ? node->qual_len : 120, src + node->qual_start, id);
+        diag_emit(DIAG_ERROR, E3011, node->start, node->line, node->col, msg,
+                  (const char *)NULL);
+    }
+}
+
+/*
  * resolve_node — the main recursive name-resolution dispatcher.
  *
  * Dispatches on the AST node kind to perform the appropriate scope and
@@ -2372,9 +2482,11 @@ static int resolve_node(const Node *node, const char *src,
         break;
 
     case NODE_TYPE_IDENT:
+        /* 127.714: which module's type this names */
+        type_ref_owner(node, src, had_error);
         /* Qualified type references (module.$type) are marked with op==TK_DOT
          * by the parser.  Skip name resolution — the module's type is not in
-         * local scope; the type checker treats it as TY_UNKNOWN. (story 75.5) */
+         * local scope; the type checker resolves it. (story 75.5) */
         if (node->op == TK_DOT) break;
         /* Type identifiers are resolved the same way as regular identifiers. */
         resolve_ident(node, src, scope, had_error);
@@ -2561,6 +2673,17 @@ static int resolve_node(const Node *node, const char *src,
         break;
     }
 
+    case NODE_CALL_EXPR:
+        /* 127.714: `$name(x)` constructs a variant; its callee is resolved as
+         * a name and is no type reference (E4072 judges a shared variant). */
+        for (int i = 0; i < node->child_count; i++) {
+            const Node *ch = node->children[i];
+            if (i == 0 && ch && ch->kind == NODE_TYPE_IDENT && ch->op != TK_DOT)
+                resolve_ident(ch, src, scope, had_error);
+            else resolve_node(ch, src, scope, arena, had_error);
+        }
+        break;
+
     case NODE_BINARY_EXPR:
         /* 127.603: `spawn & w` with no `spawn` declared is the withdrawn
          * form (respawn_form).  The rewritten node's children are walked as
@@ -2582,8 +2705,10 @@ static int resolve_node(const Node *node, const char *src,
          * field).  Resolve it as a type reference, exactly as a `$name` in a
          * type position is; a qualified `mod.$t{..}` is left to the module
          * (story 75.5), as for NODE_TYPE_IDENT. */
-        if (node->op != TK_DOT && node->tok_len > 0)
+        if (node->op != TK_DOT && node->tok_len > 0) {
+            type_ref_owner(node, src, had_error);   /* 127.714 */
             resolve_ident(node, src, scope, had_error);
+        }
         for (int i = 0; i < node->child_count; i++)
             resolve_node(node->children[i], src, scope, arena, had_error);
         break;
@@ -2701,6 +2826,8 @@ int resolve_names(const Node *ast, const char *src,
         mscope->head = d;
     }
 
+    settle_type_identity(ast, src, symtab, search_paths, search_path_count);
+
     /* Register type names from imported .tki files so they can be used
      * as type annotations ($color, $point) in the importing module.
      * For sum types, also register variant names ($red, $green) as
@@ -2708,36 +2835,9 @@ int resolve_names(const Node *ast, const char *src,
     for (int i = 0; i < symtab->count; i++) {
         const ImportEntry *ie = &symtab->entries[i];
         if (!ie->resolved) continue;
-        /* Build .tki path — try dotted name in search paths */
-        char tki_rel[256];
-        strncpy(tki_rel, ie->module_path, sizeof(tki_rel) - 5);
-        strncat(tki_rel, ".tki", sizeof(tki_rel) - strlen(tki_rel) - 1);
-        /* Also try with dots replaced by slashes */
-        char tki_slash[256];
-        strncpy(tki_slash, ie->module_path, sizeof(tki_slash) - 5);
-        for (char *p = tki_slash; *p; p++) if (*p == '.') *p = '/';
-        strncat(tki_slash, ".tki", sizeof(tki_slash) - strlen(tki_slash) - 1);
-        FILE *tf = fopen(tki_rel, "r");
-        if (!tf) tf = fopen(tki_slash, "r");
-        /* Try -I search paths */
-        if (!tf) {
-            for (int si = 0; si < search_path_count && !tf; si++) {
-                char sp_try[512];
-                snprintf(sp_try, sizeof sp_try, "%s/%s", search_paths[si], tki_rel);
-                tf = fopen(sp_try, "r");
-                if (!tf) {
-                    snprintf(sp_try, sizeof sp_try, "%s/%s", search_paths[si], tki_slash);
-                    tf = fopen(sp_try, "r");
-                }
-            }
-        }
-        if (!tf) continue;
-        fseek(tf, 0, SEEK_END); long tsz = ftell(tf); fseek(tf, 0, SEEK_SET);
-        if (tsz <= 0 || tsz > 64*1024) { fclose(tf); continue; }
-        char *tbuf = (char *)malloc((size_t)(tsz+1));
-        if (!tbuf) { fclose(tf); continue; }
-        size_t trd = fread(tbuf, 1, (size_t)tsz, tf); fclose(tf);
-        tbuf[trd] = '\0';
+        char *tbuf = read_import_tki(ie, search_paths, search_path_count);
+        if (!tbuf) continue;
+        (void)tid_rewrite_buf(ie->module_path, &tbuf);   /* 127.714 */
         /* 127.66: record the full export surface (type layouts + function
          * return types) so the type checker can apply E4025 across the
          * import boundary instead of falling through to TY_UNKNOWN. */
@@ -2761,6 +2861,7 @@ int resolve_names(const Node *ast, const char *src,
             if (tnlen >= (int)sizeof(tname)) tnlen = (int)sizeof(tname) - 1;
             memcpy(tname, tq1 + 1, (size_t)tnlen);
             tname[tnlen] = '\0';
+            tid_base(tname, tname, sizeof tname);   /* 127.714 */
             /* Register type name as predefined so $typename is valid */
             seed_predefined(mscope, arena, tname);
             /* Check for is_sum and register variants */
@@ -2813,28 +2914,10 @@ int resolve_names(const Node *ast, const char *src,
         if (!ie->resolved) continue;
         if (strncmp(ie->module_path, "std.", 4) != 0) continue;
 
-        /* Build path to .tki file — mirror the logic in llvm.c
-         * load_stdlib_tki(): TKC_STDLIB_DIR points to src/stdlib, so
-         * ../../stdlib/<mod>.tki resolves to the repo-root stdlib dir. */
         const char *mod_tail = ie->module_path + 4; /* after "std." */
-        const char *env_dir = getenv("TKC_STDLIB_DIR");
-        const char *base = env_dir ? env_dir : TKC_STDLIB_DIR;
-        char tki_path[TKC_MAX_PATH * 2];
-        snprintf(tki_path, sizeof tki_path, "%s/../../stdlib/%s.tki", base, mod_tail);
-
-        FILE *tkf = fopen(tki_path, "r");
-        if (!tkf) continue;
-
-        /* Read entire file (tki files are small) */
-        fseek(tkf, 0, SEEK_END);
-        long fsz = ftell(tkf);
-        fseek(tkf, 0, SEEK_SET);
-        if (fsz <= 0 || fsz > 64 * 1024) { fclose(tkf); continue; }
-        char *tki_buf = (char *)malloc((size_t)(fsz + 1));
-        if (!tki_buf) { fclose(tkf); continue; }
-        size_t rd = fread(tki_buf, 1, (size_t)fsz, tkf);
-        fclose(tkf);
-        tki_buf[rd] = '\0';
+        char *tki_buf = read_std_tki(mod_tail);
+        if (!tki_buf) continue;
+        (void)tid_rewrite_buf(ie->module_path, &tki_buf);   /* 127.714 */
 
         /* 127.66: std.* .tki files are found only by this loop (the loop above
          * probes module-path / -I dirs, not TKC_STDLIB_DIR), so record their
@@ -2863,6 +2946,7 @@ int resolve_names(const Node *ast, const char *src,
                             char tnm[128];
                             if (nl2 >= (int)sizeof tnm) nl2 = (int)sizeof tnm - 1;
                             memcpy(tnm, a1 + 1, (size_t)nl2); tnm[nl2] = '\0';
+                            tid_base(tnm, tnm, sizeof tnm);   /* 127.714 */
                             seed_predefined(mscope, arena, tnm);
                         }
                     }

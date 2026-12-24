@@ -33,6 +33,7 @@
 #include "tkc_caps.h"     /* 138.15: the funcs/structs caps, one counting rule */
 #include "stdlib_tables.h" /* 135.21: the stdlib lookup tables, moved out */
 #include "parser.h"
+#include "typeid.h"  /* 127.714: module-plus-name type identity */
 #include "types.h"   /* Stage 2: codegen consumes node->rtype (Type/TypeKind) */
 #include "diag.h"
 #include "tkc_limits.h"
@@ -251,7 +252,10 @@ static int next_dbg(Ctx *c){return c->dbg_next++;}
  * buffer.  Uses the node's tok_start and tok_len to locate the text.
  * Truncates to sz-1 if the token is longer than the buffer.
  */
-static void tok_cp(const char *src,const Node *n,char *buf,int sz){int len=n->tok_len<sz-1?n->tok_len:sz-1;memcpy(buf,src+n->tok_start,(size_t)len);buf[len]='\0';}
+static void tok_cp(const char *src,const Node *n,char *buf,int sz){
+    /* 127.714: `alias.$name` whose name another module declares too */
+    if (n->op == TK_DOT && tid_node_renamed(src, n, buf, (size_t)sz)) return;
+    int len=n->tok_len<sz-1?n->tok_len:sz-1;memcpy(buf,src+n->tok_start,(size_t)len);buf[len]='\0';}
 
 /*
  * mangle_fn_name — Prepend the module prefix to a function name buffer.
@@ -560,6 +564,13 @@ static const char *reg_alias(Ctx *c, const char *name) {
     const char *ln = get_llvm_name(c, name);
     return (ln && ln != name && strcmp(ln, name)) ? ln : NULL;
 }
+/* 127.714: std.vec's $vechandle, not a type of that name the program has. */
+static int is_std_vechandle(const char *st) {
+    char id[TID_NAME_SZ];
+    tid_of("std.vec", "vechandle", id, sizeof id);
+    return !strcmp(st, id);
+}
+
 static int is_ptr_local_raw(Ctx *c, const char *name) {
     for (int i = 0; i < c->ptr_count; i++)
         if (!strcmp(c->ptrs[i].name, name)) return 1;
@@ -1444,6 +1455,7 @@ static void register_tki_struct_types(Ctx *c) {
         fclose(f);
         buf[rd] = '\0';
         tki_std_mods_add_imports(&mods, buf);
+        rd = tid_rewrite_buf(full, &buf);   /* 127.714 */
         register_tki_records(c, buf, rd, full);
         free(buf);
     }
@@ -1740,6 +1752,13 @@ static int is_stdlib_slot_wrapper(const char *name) {
     return is_tki_value_err_union_wrapper(name);
 }
 
+/* 127.714: a std export's declared return, its types by identity: the cache
+ * is one for every module compiled and keeps the interface's own spelling. */
+static void tki_ret_identity(const TkiCacheEntry *te, char *out, size_t sz) {
+    char full[80]; snprintf(full, sizeof full, "std.%s", te->file_module);
+    tid_spelling(full, te->toke_ret, out, sz);
+}
+
 /*
  * stdlib_err_payload_type — 135.5b / 127.182.  The error type a stdlib
  * wrapper's payload has, as its .tki declares it (`imgbuf!str` -> "str",
@@ -1778,7 +1797,9 @@ static const char *stdlib_err_payload_type(Ctx *c, const char *prv,
      * (tk_df_… / tk_dataframe_…), not by the cache's own wrapper name. */
     const TkiCacheEntry *te = tki_entry_for_symbol(prv);
     if (!te) return NULL;
-    const char *bang = strchr(te->toke_ret, '!');
+    char rid[TID_NAME_SZ];
+    tki_ret_identity(te, rid, sizeof rid);
+    const char *bang = strchr(rid, '!');
     if (!bang) return NULL;
     bang++;
     if (*bang == '$') bang++;
@@ -1849,8 +1870,11 @@ static int user_err_reraise_traps_named(Ctx *c, const char *ety,
     const char *t = c->cur_fn_err[0] == '$' ? c->cur_fn_err + 1 : c->cur_fn_err;
     if (!strcmp(f, "none") || !strcmp(t, "none")) return 0;
     if (!lookup_struct(c, f) || !lookup_struct(c, t)) return 0;
-    snprintf(from, sz, "%s", f);
-    snprintf(to, sz, "%s", t);
+    char *sf = tid_display(f), *st = tid_display(t);   /* 127.714 */
+    snprintf(from, sz, "%s", sf);
+    snprintf(to, sz, "%s", st);
+    if (sf != f) free(sf);
+    if (st != t) free(st);
     return 1;
 }
 static int user_err_reraise_traps(Ctx *c, const FnSig *ucs,
@@ -1919,7 +1943,7 @@ static char *json_array_end(char *open) {
  * Minimal JSON parsing: scans for "kind":"func" entries and extracts
  * name, params, and return fields.
  */
-static void load_tki_funcs(Ctx *c, const char *tki_path) {
+static void load_tki_funcs(Ctx *c, const char *tki_path, const char *module) {
     FILE *f = fopen(tki_path, "r");
     if (!f) { fprintf(stderr, "[tki] FAIL open: %s\n", tki_path); return; }
     fseek(f, 0, SEEK_END);
@@ -1931,6 +1955,7 @@ static void load_tki_funcs(Ctx *c, const char *tki_path) {
     size_t rd = fread(buf, 1, (size_t)sz, f);
     fclose(f);
     buf[rd] = '\0';
+    (void)tid_rewrite_buf(module, &buf);   /* 127.714 */
 
     /* Extract module name from .tki for symbol mangling (Story 81b.7).
      * "module": "mod.a" → prefix "mod_a_" */
@@ -2073,7 +2098,7 @@ static void load_tki_funcs(Ctx *c, const char *tki_path) {
  * load_tki_structs — Load struct type info from a .tki interface file
  * and register them in the Ctx StructInfo registry.
  */
-static void load_tki_structs(Ctx *c, const char *tki_path) {
+static void load_tki_structs(Ctx *c, const char *tki_path, const char *module) {
     FILE *f = fopen(tki_path, "r");
     if (!f) return;
     fseek(f, 0, SEEK_END);
@@ -2085,6 +2110,7 @@ static void load_tki_structs(Ctx *c, const char *tki_path) {
     size_t rd = fread(buf, 1, (size_t)sz, f);
     fclose(f);
     buf[rd] = '\0';
+    (void)tid_rewrite_buf(module, &buf);   /* 127.714 */
 
     /* 127.134a: records by structure, not by the next "kind" substring. */
     const char *tcur = NULL, *trec = NULL, *trend = NULL; char tkind[32];
@@ -2248,8 +2274,8 @@ static void prepass_load_tki(Ctx *c, const Node *ast) {
                 probe = fopen(tki_path, "r");
                 if (!probe) used = dot_path;
                 else fclose(probe);
-                load_tki_funcs(c, used);
-                load_tki_structs(c, used);
+                load_tki_funcs(c, used, c->imports[i].module);
+                load_tki_structs(c, used, c->imports[i].module);
             } else {
                 int sp_found = 0;
                 for (int si = 0; si < c->search_path_count && !sp_found; si++) {
@@ -2262,8 +2288,8 @@ static void prepass_load_tki(Ctx *c, const Node *ast) {
                     }
                     if (pf) {
                         fclose(pf);
-                        load_tki_funcs(c, sp_path);
-                        load_tki_structs(c, sp_path);
+                        load_tki_funcs(c, sp_path, c->imports[i].module);
+                        load_tki_structs(c, sp_path, c->imports[i].module);
                         sp_found = 1;
                     }
                 }
@@ -2558,7 +2584,9 @@ static void emit_match_trap(Ctx *c, const char *sum, int tagv)
     if (nm[0] == '$') nm++;
     char lit[NAME_BUF + 4];
     int al = 1;
-    snprintf(lit, sizeof lit, "\"%s\"", nm);
+    char *shown = tid_display(nm);   /* 127.714 */
+    snprintf(lit, sizeof lit, "\"%s\"", shown);
+    if (shown != nm) free(shown);
     int si = emit_str_global(c, lit, (int)strlen(lit), &al);
     int sp = next_tmp(c);
     fprintf(c->out, "  %%t%d = getelementptr inbounds [%d x i8], [%d x i8]* @.str.%s%d, i32 0, i32 0\n",
@@ -3219,7 +3247,8 @@ static int mt_arm_is_err_side(Ctx *c, const Node *arm, const char *err_ty) {
     if (mt_label_is(c, arm, "err", "Err")) return 1;
     if (!err_ty || !err_ty[0]) return 0;
     const char *en = err_ty[0] == '$' ? err_ty + 1 : err_ty;
-    if (mt_label_is(c, arm, en, NULL)) return 1;
+    char enb[TID_NAME_SZ]; tid_base(en, enb, sizeof enb);   /* 127.714 */
+    if (mt_label_is(c, arm, enb, NULL)) return 1;
     const StructInfo *es = lookup_struct(c, err_ty);
     if (!es && err_ty[0] == '$') es = lookup_struct(c, en);
     if (es && es->is_sum) {
@@ -4271,7 +4300,7 @@ static int index_is_map_get(Ctx *c, const Node *n)
     if (base->kind == NODE_IDENT) {
         char nb[128]; tok_cp(c->src, base, nb, sizeof nb);
         const char *vst = ptr_local_struct_type(c, get_llvm_name(c, nb));
-        if (vst && !strcmp(vst, "vechandle")) return 0;
+        if (vst && is_std_vechandle(vst)) return 0;
         for (int ii = 0; ii < c->import_count; ii++)
             if (!strcmp(c->imports[ii].alias, nb) && !alias_is_value(c, base))
                 return 0;
@@ -6437,7 +6466,7 @@ static int emit_expr(Ctx *c, const Node *n)
             int base_is_vec = 0;
             if (!is_mod_im && n->children[0]->children[0]->kind == NODE_IDENT) {
                 const char *_vst = ptr_local_struct_type(c, get_llvm_name(c, alias_im));
-                if (_vst && !strcmp(_vst, "vechandle")) base_is_vec = 1;
+                if (_vst && is_std_vechandle(_vst)) base_is_vec = 1;
             }
             if (base_is_vec) {
                 const char *vfn = NULL;
@@ -6951,7 +6980,8 @@ static int emit_expr(Ctx *c, const Node *n)
                     val = coerce_value(c, val, vty, "i64");
                 }
                 int box = next_tmp(c);
-                fprintf(c->out, "  %%t%d = call i8* @%s(i64 16) ; sum_ctor %s\n", box, box_alloc(ebox), vsi->name);
+                char vsn[TID_NAME_SZ]; tid_base(vsi->name, vsn, sizeof vsn);   /* 127.714 */
+                fprintf(c->out, "  %%t%d = call i8* @%s(i64 16) ; sum_ctor %s\n", box, box_alloc(ebox), vsn);
                 int sbase = next_tmp(c);
                 fprintf(c->out, "  %%t%d = bitcast i8* %%t%d to i64*\n", sbase, box);
                 char vn[NAME_BUF]; tok_cp(c->src, n->children[0], vn, sizeof vn);
@@ -7876,7 +7906,7 @@ static int emit_expr(Ctx *c, const Node *n)
         if (n->children[0]->kind == NODE_IDENT && n->child_count >= 2) {
             char _vb[128]; tok_cp(c->src, n->children[0], _vb, sizeof _vb);
             const char *_vst = ptr_local_struct_type(c, get_llvm_name(c, _vb));
-            if (_vst && !strcmp(_vst, "vechandle")) {
+            if (_vst && is_std_vechandle(_vst)) {
                 int vb = emit_expr(c, n->children[0]);
                 const char *vbty = expr_llvm_type(c, n->children[0]);
                 if (!strcmp(vbty, "i8*")) { int z = next_tmp(c);
@@ -9874,8 +9904,9 @@ static const TkiCacheEntry *tki_entry_for(Ctx *c, const char *alias,
 static const char *tki_declared_tag(Ctx *c, const char *alias, const char *method) {
     const TkiCacheEntry *e = tki_entry_for(c, alias, method);
     if (!e) return NULL;
-    char tbase[64];
-    tki_base_return_type(e->toke_ret, tbase, sizeof tbase);
+    char tbase[TID_NAME_SZ], tret[TID_NAME_SZ];
+    tki_ret_identity(e, tret, sizeof tret);   /* 127.714 */
+    tki_base_return_type(tret, tbase, sizeof tbase);
     if (!strcmp(tbase, "str") || !strcmp(tbase, "$str")) return "$str";
     if (!strcmp(tbase, "[str]") || !strcmp(tbase, "@str") ||
         !strcmp(tbase, "@$str") || !strcmp(tbase, "[$str]")) return "@str";
@@ -10287,8 +10318,12 @@ static const char *expr_struct_type_legacy(Ctx *c, const Node *n) {
             }
             /* Well-known stdlib struct returns */
             const char *resolved = av ? NULL : resolve_stdlib_call(c, alias, method);
-            if (resolved && !strcmp(resolved, "tk_time_toparts_w"))
-                return "timeparts";
+            if (resolved && !strcmp(resolved, "tk_time_toparts_w")) {
+                char tpn[TID_NAME_SZ];   /* 127.714: std.time's, not a local one */
+                tid_of("std.time", "timeparts", tpn, sizeof tpn);
+                const StructInfo *tps = lookup_struct(c, tpn);
+                if (tps) return tps->name;
+            }
             /* Issue 112.2: mark string-returning stdlib calls so that
              * `let x = s.trim(...)` records `x` as `$str` in ptr_local
              * tracking. Without this, var-to-var `=` falls back to
