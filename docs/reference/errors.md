@@ -750,7 +750,8 @@ The binding of an `$err:e` arm has the matched call's error type (story
 of another type. Yield a value of the ok type, or leave the function with
 `$err:e <e`. An arm that is a call is compared too (story 127.724):
 `let s=mt g() {$ok:v v;$err:e failed(e)}` with `failed` returning a `bool` and
-`v` a `str` is E4011; write `$err:e <failed(e)` to leave with it. The arms of a
+`v` a `str` is E4011, and so are `m.getor(k;1)` and `s.toint(x)!$e`; write
+`$err:e <failed(e)` to leave with it. The arms of a
 match standing as a statement are not compared.
 
 **Fix:** Ensure all arms (or both `if` branches) yield the same type, using explicit casts if needed.

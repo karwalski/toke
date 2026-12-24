@@ -83,7 +83,7 @@ source and `docs/reference/errors.md` by `python3 scripts/check_error_codes.py
 | E3014 | error | name_resolution | Type name declared by more than one import | C2700 |
 | E3020 | error | name_resolution | `!` applied to non-error-union value | -- |
 | E4010 | error | type_check | Non-exhaustive match | C2351, C2733 |
-| E4011 | error | type_check | Match arms have inconsistent types | C2734 |
+| E4011 | error | type_check | Match arms have inconsistent types | C2734, C2736 |
 | E4025 | error | type_check | Struct has no field with that name | D092, T001 |
 | E4026 | error | type_check | Wrong argument count in function call | C035, D710-D713, C2057 |
 | E4027 | error | type_check | Module has no exported member with that name | D093, C038, C219, T002 |
@@ -864,7 +864,10 @@ An `$err:e` binding has the matched call's error type (stories 127.585,
 127.702), so `let q=mt f() {$ok:v v;$err:e e}` with an `i64` ok value is
 E4011, in a nested match or an `if` branch as well. A match returned from a
 function of that error type is the exception: there `$err:e e` raises. An
-`$err` arm that is a call is compared as any arm is (story 127.724); a match
+`$err` arm that is a call is compared as any arm is (story 127.724), also one
+whose scalar type only the call states (`m.getor(k;1)`, `xs.contains(v)`,
+`s.toint(x)!$e`), in an `if` branch too. Branches yielding fallible values of two
+error types are inconsistent (story 127.725). A match
 standing as a statement discards its arms' values and is not compared.
 Conformance: C2703, C2734.
 

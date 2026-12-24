@@ -591,8 +591,9 @@ A value of an error union type is read only after it is unwrapped -- by an
   it (`let z=r`), a bare `r;` statement or an arm value do not consume it;
 - as an element of an array or map literal (`@(g())`, `@("k":g())`), as a
   variant constructor's payload (`$ok(g())`), as a name a closure captures,
-  as the result of a closure that declares no return type, and as the result
-  of the function given to `.map` (story 127.725): each keeps the value only.
+  as the result of a closure that declares no return type, as the result
+  of the function given to `.map`, and as the value of a module-level binding
+  (story 127.725): each keeps the value only.
 
 A fallible value keeps its error everywhere else it goes. The value of `<` in
 a function (or closure) declaring that union is the propagation `u!$E`: a
@@ -602,7 +603,10 @@ through a function value, for a task's result and a map lookup in a function
 declaring `T!$none`, for a `let` or `mut` binding of one and a copy of it, and
 for an `if` or `mt` each of whose branches yields one; and such an `if`, `mt`
 or binding is matched, or propagated with `!`, as the call itself is. Branches
-that mix a `T` and a `T!E` are `[errors.md E4011]`.
+that mix a `T` and a `T!E`, or two error types, are `[errors.md E4011]`. A `mut`
+begun with a plain value and assigned a fallible one holds that union: its error
+type is the first one's, a later assignment or a return with another error type
+is `[errors.md E4031]`, and a path that assigned nothing is a success.
 
 This holds for a user function declaring `T!Err`, for a map lookup, for every
 stdlib call whose interface declares `T!E`, and for the receiver spelling of
