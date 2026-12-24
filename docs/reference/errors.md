@@ -1366,6 +1366,11 @@ t=$serr{$bad:str;$worse:i64};
 f=viasum(s:str):i64!$serr{let v=toml.load(s)!$serr;<1};
 ```
 
+An error type of a module this file does not import is E4076 as well (story
+127.714): `let v=a.fail(n)!q.$bad;` where `a.fail` raises module `pr`'s
+`$bad` and `pr` is not imported. Its fields are not known here, so the
+payload cannot be carried. Conformance: C2700.
+
 ### E4077
 
 **Struct literal leaves out a declared field**

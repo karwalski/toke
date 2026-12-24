@@ -108,14 +108,18 @@ once, in any order; fields have no default value. Leaving a field out is
 
 **Type names across modules (127.714).** A type is identified by its module and
 its name, so two modules may each declare `$res` and the two are different
-types, whatever their fields. In a type position `$name` means this module's
+types: a value of one is never a value of the other, whatever their fields. In a type position `$name` means this module's
 own declaration of the name; failing that, the one an imported module
 declares. `alias.$name` means the type `name` of the module imported as
 `alias`, always. A bare `$name` that this module does not declare and two or
 more of its imports do is ambiguous, `[errors.md E3014]`; `alias.$name` where
 that module exports no such type is `[errors.md E3011]`. A value of one where
-the other is required is `[errors.md E4031]`, and re-raising an error of one
-as the other is `[errors.md E4076]`. The two std modules that state one shared
+the other is required is `[errors.md E4031]`, and this holds for a value whose
+type's module is not imported here, and for the elements of an array or map.
+The one conversion is `!`, which re-raises an error record of one type as
+another when their fields have the same types in the same order; any other
+re-raise is `[errors.md E4076]`, including one of a type whose module is not
+imported, because its fields are not known here. The two std modules that state one shared
 record (`$encodingerr`, `std.str` and `std.encoding`) state one type. A
 variant's name is not a type's: `t=$b{..}` beside a sum with a variant `$b` is
 its own type wherever a type is written (127.697).
@@ -661,7 +665,10 @@ STUB: Matching on error union variants (e.g., `mt result { $ok:v expr; $err:e ex
 is planned but not yet formalized. The binding `e` of an `$err:e` arm has the
 matched call's error type, whatever that is -- a sum, a record, a str or a
 scalar (127.585, 127.702) -- so an arm that yields it beside an ok value of
-another type is `[errors.md E4011]`. In a match that is itself returned from a
+another type is `[errors.md E4011]`; this holds for a call through a function
+value and for a `mut` binding as for a call by name. Two unions `T!E` with
+different error types are different types, so assigning or returning one where
+the other is declared is `[errors.md E4031]`. In a match that is itself returned from a
 function of that error type, `$err:e e` raises it, as `$err:e <e` does. The
 type checker validates exhaustiveness
 for `bool` scrutinees and, since 127.581, for sum scrutinees including the
