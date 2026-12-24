@@ -15,8 +15,10 @@ may no longer compile.
 ## Unreleased
 
 Vehicle: **toke 3.3.0** (owner answer R1, 2026-11-15, `docs/owner-decisions-2026-11-12.md`
-"Answers recorded 2026-11-15"). **ooke 3.0.1 ships first**: it is migrated to spellings
-toke 3.2.0 already accepts, so it builds on both.
+"Answers recorded 2026-11-15"). **toke 3.3.0 ships first and the matching ooke follows it**
+(owner, 2026-12-24, replacing "ooke 3.0.1 ships first"): since 127.596 changed `process.wait`,
+no single ooke source builds on both toke 3.2.0 and 3.3.0. The released ooke 3.0.0 does not
+build on 3.3.0; stay on toke 3.2.0 until the matching ooke is out if you use ooke.
 
 ### Breaking changes (with migration)
 
@@ -1015,6 +1017,18 @@ Tests: `C1860`–`C1866`, `D605`–`D608` (`6055e9ca`, `c79119a7`, `e5678505`, `
   `router.md`, `tls.md`. Test: C2423 (RLIMIT_NOFILE 64 in a child, table
   filled exactly; no timer in the verdict).
 
+- **`router.serve` and `tls.listen` stop spinning on Linux when descriptors
+  run out** (127.720; 127.597 had fixed this on macOS only). Linux's
+  `accept()` needs a free descriptor even when nobody is connecting, so both
+  servers used 100% CPU while the table was full, and answered the first
+  connection late or not at all. They now wait for a connection before they
+  accept, as `http.serve` does. `router.serve` also returns `$err` when its
+  listener fails for good; it used to retry for ever. C2423 now runs Linux's
+  order on every host.
+- **A connection that arrives as a descriptor frees is served, not answered
+  `503`** (127.720). When `accept()` had just failed for want of a descriptor,
+  `http.serve`, `router.serve` and `tls.listen` refused the next waiting
+  connection even if one had become free meanwhile. Test: C2423 f.
 - **A `std.csv` or `std.ocr` failure belongs to the call that failed, in
   every task** (127.598; the 127.594 rule for `std.file`). `csv.c` kept one
   process-wide last-error record (`g_csv_err` / `g_csv_kind` /

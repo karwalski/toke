@@ -68,7 +68,7 @@ sheet, `--probe` to re-derive the character set against the built compiler).
 | `patterns_blocked` | **1** | `jq '[.entries[] \| select(.verdict.status == "blocked")] \| length' patterns/catalogue.json` |
 | `patterns_hot_path` | **9** | `jq '[.entries[] \| select(.verdict.hot_path != null)] \| length' patterns/catalogue.json` — entries that carry a distinct hot-path form |
 | `epics` | **139** | `grep -oE '^#{2,3} Epic [0-9]+' docs/progress.md \| awk '{print $3}' \| sort -u \| wc -l` — *live, not gated: re-derive before citing* |
-| `stories` | **3,623** | `grep -oE '^\| [0-9]+\.[0-9]+[a-z0-9.]* \|' docs/progress.md \| sort -u \| wc -l` — *live, not gated: moves with every tracker commit, re-derive before citing* |
+| `stories` | **3,624** | `grep -oE '^\| [0-9]+\.[0-9]+[a-z0-9.]* \|' docs/progress.md \| sort -u \| wc -l` — *live, not gated: moves with every tracker commit, re-derive before citing* |
 
 <!-- PROJECT-FACTS END -->
 

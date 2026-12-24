@@ -25,6 +25,11 @@
 #             meets a peer that is gone.  The second accept() call waits for
 #             the connection thread to close that socket (bounded: 10 s), then
 #             reports and exits.
+#   poll    — tls_listen() waits for its listener before accept() (127.720),
+#             and no real client ever connects, so a poll() of the listener
+#             alone answers "readable".  The listener is the one TCP socket
+#             with no peer (macOS cannot read SO_ACCEPTCONN); every simulated
+#             connection is AF_UNIX.  Any other poll() is the real one.
 # SIGPIPE is at its default disposition in the probe.
 #   control — plain SSL_set_fd on a closed socketpair is killed (rc 141), so a
 #             probe that cannot observe SIGPIPE at all cannot pass.
@@ -70,8 +75,13 @@ trap 'rm -rf "${WORK}"' EXIT
 cd "${WORK}" || exit 1
 
 cat > probe.c <<'C'
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE 1   /* RTLD_NEXT on glibc */
+#endif
+#include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -111,6 +121,21 @@ static size_t client_hello(unsigned char *out, size_t cap)
     int n = BIO_read(wb, out, (int)cap);
     SSL_free(ssl); SSL_CTX_free(ctx);
     return n > 0 ? (size_t)n : 0;
+}
+/* tls_listen's wait for the listener: the simulated client is always there. */
+int poll(struct pollfd *p, nfds_t n, int ms)
+{
+    static int (*real)(struct pollfd *, nfds_t, int);
+    struct sockaddr_storage me, peer;
+    socklen_t ml = sizeof me, pl = sizeof peer;
+    if (n == 1 && getsockname(p[0].fd, (struct sockaddr *)&me, &ml) == 0 &&
+        (me.ss_family == AF_INET || me.ss_family == AF_INET6) &&
+        getpeername(p[0].fd, (struct sockaddr *)&peer, &pl) != 0) {
+        p[0].revents = POLLIN;
+        return 1;
+    }
+    if (!real) *(void **)&real = dlsym(RTLD_NEXT, "poll");
+    return real ? real(p, n, ms) : -1;
 }
 /* tls_listen's accept(): a client that sent its hello and left. */
 int accept(int lfd, struct sockaddr *a, socklen_t *l)

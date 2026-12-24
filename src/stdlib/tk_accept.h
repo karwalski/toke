@@ -21,7 +21,9 @@
  * EMFILE or ENFILE the loop closes the spare, accepts the waiting connection
  * into the slot that frees, refuses it (plain HTTP: a 503 with
  * `Connection: close`; TLS: a close, as no handshake can be afforded) and
- * takes the spare back.  Each pending connection is therefore one event and
+ * takes the spare back (when the spare can be taken back beside that
+ * connection, a descriptor has freed meanwhile, and it is served instead).
+ * Each pending connection is therefore one event and
  * one refusal, the listener stops being readable, and the loop sleeps in
  * poll()/accept() until the next connection: no spin, no timer.  The client
  * learns at once that the server is out of descriptors instead of waiting in
@@ -36,6 +38,15 @@
  *
  * S is http, router or tls; N the soft RLIMIT_NOFILE; K the connections
  * refused during the episode.
+ *
+ * WAIT FIRST, THEN ACCEPT (127.720).  The listener must be non-blocking and
+ * accept() called only once it is readable.  Linux's accept() takes a
+ * descriptor before it looks for a connection, so on a blocking listener a
+ * full table fails EMFILE at once with nobody connecting (the loop spins),
+ * and a call already blocked holds a descriptor taken before the table
+ * filled (that connection is served, not refused).  http.c polls the listener
+ * with its self-pipe; the loops with nothing else to wait on (router.c,
+ * tls.c) use tk_accept_wait() below.
  *
  * NO SPARE.  If the spare cannot be taken back (another thread of the
  * process took the slot first) or the failure is ENOBUFS/ENOMEM (kernel
@@ -122,6 +133,17 @@ static inline void tk_accept_report_start(TkAcceptGuard *g, int err)
     fflush(stderr);
 }
 
+/* A connection was accepted: end the episode, if one is in progress. */
+static inline void tk_accept_report_end(TkAcceptGuard *g)
+{
+    if (!g->exhausted) return;
+    fprintf(stderr, "DIAGNOSTIC: kind=accept_resumed server=%s refused=%llu\n",
+            g->server, g->refused);
+    fflush(stderr);
+    g->exhausted = 0;
+    g->refused   = 0;
+}
+
 /* Refuse the connection on fd: say why (best effort, never blocking, never
  * SIGPIPE), stop sending, take what the client already sent so the close is
  * a FIN rather than a reset that could discard the answer, and close. */
@@ -156,17 +178,12 @@ static inline void tk_accept_refuse(TkAcceptGuard *g, int fd)
 static inline int tk_accept(TkAcceptGuard *g, int srv, struct sockaddr *addr,
                             socklen_t *alen, int *wait_ms)
 {
+    const socklen_t cap = alen ? *alen : 0;
     *wait_ms = 0;
     if (g->spare < 0) g->spare = tk_accept_take_spare();
     int fd = accept(srv, addr, alen);
     if (fd >= 0) {
-        if (g->exhausted) {
-            fprintf(stderr, "DIAGNOSTIC: kind=accept_resumed server=%s refused=%llu\n",
-                    g->server, g->refused);
-            fflush(stderr);
-            g->exhausted = 0;
-            g->refused   = 0;
-        }
+        tk_accept_report_end(g);
         return fd;
     }
     int err = errno;
@@ -187,15 +204,85 @@ static inline int tk_accept(TkAcceptGuard *g, int srv, struct sockaddr *addr,
         struct pollfd pf;
         pf.fd = srv; pf.events = POLLIN; pf.revents = 0;
         if (poll(&pf, 1, 0) > 0 && (pf.revents & POLLIN)) {
-            int c = accept(srv, NULL, NULL);
-            if (c >= 0) { tk_accept_refuse(g, c); g->refused++; }
+            if (alen) *alen = cap;
+            int c = accept(srv, addr, alen);
+            if (c >= 0) {
+                /* Descriptors may have freed since the first accept() failed.
+                 * If the spare can be taken back beside this connection they
+                 * have, and the connection is served, not refused. */
+                g->spare = tk_accept_take_spare();
+                if (g->spare >= 0) { tk_accept_report_end(g); return c; }
+                tk_accept_refuse(g, c);
+                g->refused++;
+            }
         }
-        g->spare = tk_accept_take_spare();
+        if (g->spare < 0) g->spare = tk_accept_take_spare();
         if (g->spare >= 0) { errno = EAGAIN; return -1; }
     }
     *wait_ms = TK_ACCEPT_BACKOFF_MS;
     errno = EAGAIN;
     return -1;
+}
+
+/* Set or clear O_NONBLOCK; 0, or -1 with errno set. */
+static inline int tk_accept_set_nonblock(int fd, int on)
+{
+    int fl = fcntl(fd, F_GETFL, 0);
+    if (fl < 0) return -1;
+    return fcntl(fd, F_SETFL, on ? (fl | O_NONBLOCK) : (fl & ~O_NONBLOCK));
+}
+
+/* accept() failures that belong to one connection, or to a signal, and not to
+ * the listener: wait for the next connection.  Linux passes an error already
+ * pending on the new socket through accept(); accept(2) lists these and says
+ * to retry them. */
+static inline int tk_accept_transient(int e)
+{
+    if (e == EINTR || e == EAGAIN || e == EWOULDBLOCK || e == ECONNABORTED) return 1;
+#ifdef EPROTO
+    if (e == EPROTO) return 1;
+#endif
+#ifdef __linux__
+    if (e == ENETDOWN || e == ENOPROTOOPT || e == EHOSTDOWN || e == ENONET ||
+        e == EHOSTUNREACH || e == EOPNOTSUPP || e == ENETUNREACH || e == EPERM) return 1;
+#endif
+    return 0;
+}
+
+/*
+ * tk_accept_wait -- the next connection on srv, for a loop that waits on
+ * nothing else (127.720; "WAIT FIRST, THEN ACCEPT" above).
+ *
+ * srv must have been made non-blocking with tk_accept_set_nonblock().
+ * Returns a blocking descriptor (BSD and Darwin copy O_NONBLOCK from the
+ * listener), or -1 with errno set when accept() fails for a reason that
+ * waiting does not cure.  Exhaustion, a signal and a connection that went away
+ * before it was accepted are handled here.
+ */
+static inline int tk_accept_wait(TkAcceptGuard *g, int srv,
+                                 struct sockaddr *addr, socklen_t *alen)
+{
+    const socklen_t cap = alen ? *alen : 0;
+    for (;;) {
+        struct pollfd pf;
+        pf.fd = srv; pf.events = POLLIN; pf.revents = 0;
+        if (poll(&pf, 1, -1) < 0) {
+            if (errno == EINTR || errno == EAGAIN) continue;
+            return -1;
+        }
+        int wait_ms = 0;
+        if (alen) *alen = cap;
+        int fd = tk_accept(g, srv, addr, alen, &wait_ms);
+        if (fd >= 0) {
+            (void)tk_accept_set_nonblock(fd, 0);
+            return fd;
+        }
+        int e = errno;
+        if (wait_ms) { (void)poll(NULL, 0, wait_ms); continue; }  /* "NO SPARE" */
+        if (tk_accept_transient(e)) continue;
+        errno = e;
+        return -1;
+    }
 }
 
 #endif /* TK_ACCEPT_H */

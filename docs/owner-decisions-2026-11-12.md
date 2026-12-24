@@ -60,6 +60,7 @@ for them are recorded in the item rows of `docs/progress.md` as recommendations 
 **Answers outside the item list (same approval):**
 
 - **R1 release vehicle:** the acceptance batch (1.1, 1.2, 1.3, 1.9, 4.3, 127.360, 1.15, 2.4 as each is answered) ships in **toke 3.3.0**, cut from the main commit that carries it. **ooke 3.0.1 ships first**, with `run.tk`/`build.tk` migrated to spellings valid on 3.2.0; Homebrew ooke moves with or before tkc.
+  *(Order replaced by the owner 2026-12-24: **toke 3.3.0 is released first, then the matching ooke.** 127.596 changed `process.wait` to `i32!$waiterr`, so no single ooke source builds on both toke 3.2.0 and 3.3.0. Homebrew: the `tkc` and `ooke` formulae move together, once the matching ooke is out. The rest of R1 stands.)*
 - **R2 corpus repair route for 1.1:** agent repair only, with a catalogue pattern for single-character reads through `str.charcode` (no union). No mechanical filler rewrite.
 - **R3 131.15 pin:** not v3.2.0. Land the batch on main, measure once, cut a `corpus_pin` from that commit (131.103 convention), re-prep 131.15 once.
 - **D7 kill rules F1–F6:** the owner is the decider; each verdict is computed by its story's script and published whatever it shows. Dates: F6 2027-01-31; F2 2027-02-28; F1 static half 2027-02-28, generation half 4.7 trigger + 8 weeks; F5 = 131.19 done + 6 weeks (backstop 2027-04-30); Lane A G0 2027-04-30; F4 = G0 + 6 weeks, with Lane A pre-named and a ratio CI. Conditional on the corpus-batch items being answered by 2026-11-30.
