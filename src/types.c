@@ -4204,7 +4204,7 @@ static void arms_agree_nominal(Ctx *cx, const Node *m) {
         if (body->kind == NODE_RETURN_STMT || !body->rtype) continue;
         const Type *t = judged(cx, body, body->rtype);
         if (!t || t->kind == TY_UNKNOWN || t->kind == TY_VOID || null_filler(cx, body)
-            || (body->kind == NODE_CALL_EXPR && !ptr_kind(t)) || arm_raises(cx, m, body, t))
+            || arm_raises(cx, m, body, t))
             continue;
         int known = t == body->rtype;
         if (!first) { first = t; first_known = known; continue; }
@@ -11335,6 +11335,7 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
             scr=mk_type(A,TY_UNKNOWN);
         int discarded=(cx->mt_discard==node);
         const Node *arm_body=NULL;   /* 127.195: the arm that set arm_type */
+        Type *std_int=NULL;          /* 127.724: a std integer before any typed arm */
         int has_result_arm=0;   /* 127.202 */
         /* Collect match arm variant names for sum type exhaustiveness check */
         const char *arm_tags[64]; int arm_tag_count=0;
@@ -11388,19 +11389,23 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
             /* An early-return arm leaves the function; it yields no value
              * (codegen skips it for the same reason, 114.47).  An arm whose
              * type is unresolved is tolerated, as before. */
-            if (body->kind==NODE_RETURN_STMT||!at||at->kind==TY_UNKNOWN) continue;
-            /* An `$err` arm whose body is a call is a call made for its
-             * effect on the failure path — `$err:e failret(e.msg)`, a test
-             * helper that records the failure and returns false (toke-ooke
-             * test_template.tk).  Its value is a filler, as `0` is below;
-             * it is not compared.  This misses a real conversion call of the
-             * wrong scalar type in an `$err` arm.  127.702: a call that
-             * yields a record, str, array or map is no filler -- beside an
-             * i64 arm, `$err:e wrap(e)` came back as an address. */
-            if (body->kind==NODE_CALL_EXPR&&arm->children[0]&&!ptr_kind(at)) {
-                char etag[8]; TOKSTR(etag,cx->src,arm->children[0]);
-                if (!strcmp(etag,"err")||!strcmp(etag,"Err")) continue;
+            if (body->kind==NODE_RETURN_STMT||!at) continue;
+            /* 127.724: a std integer (`s.len(e)`) is untyped to infer(), but it
+             * is still no str and no f64.  Any integer beside it is fine. */
+            if (at->kind==TY_UNKNOWN&&!discarded) {
+                Type *st=std_scalar_ret_any(cx,body);
+                if (st&&is_integer(st)) {
+                    if (!arm_type) { std_int=st; continue; }
+                    if (!is_integer(arm_type)) at=st;
+                }
             }
+            if (at->kind==TY_UNKNOWN) continue;
+            if (!arm_type&&std_int&&!is_integer(at)&&!null_filler(cx,body)
+                &&!arm_raises(cx,node,body,at)) arm_type=std_int;
+            /* 127.724: a call in an `$err` arm (`$err:e failret(e.msg)`) was
+             * taken for one made for its effect and not compared; beside a str
+             * arm its integer was used as a pointer (exit 139).  A match that
+             * stands as a statement still discards both. */
             /* 127.340: a match RETURNED from a `T!E` function may yield the
              * function's error value from an arm -- `<mt s.toint(x) {$ok:v
              * v+100;$err:e $e{$bad:1}}` returns that path as an error
