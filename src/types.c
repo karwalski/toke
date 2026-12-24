@@ -734,6 +734,8 @@ typedef struct { TypeEnv *env; const char *src;
                   * compare it (nominal_spell). */
                  int nominal;
                  int nominal_scan;   /* nominal_stored is searching */
+                 struct NomStore { const Node *b; const Type *t; } *nom_store;
+                 int nom_store_n, nom_store_cap;   /* nominal_stored's answers */
                  int nominal_steps;  /* nominal_of: what is left of one search */
                } Ctx;
 
@@ -3245,11 +3247,52 @@ static const Type *nominal_arm(Ctx *cx, const Node *arm, int depth) {
     int ok = !strcmp(lb, "ok") || !strcmp(lb, "Ok");
     if (ok && u) return u->elem;
     const Type *v = nominal_of(cx, scr, scr->rtype, depth + 1);
-    /* an element of an array, a map's value: a lookup is `V!$err` */
-    return ok ? v : nominal_member(cx, v, lb);
+    /* an element of an array, a map's value: a lookup is `V!$err`.  Any other
+     * record or sum is matched by its own fields, `$ok` among them. */
+    for (int i = 0; ok && i < 8 && scr && scr->kind == NODE_IDENT; i++) {
+        const Node *b = fnval_binding(cx, scr);
+        scr = b && b->kind == NODE_BIND_STMT && b->child_count == 2 ? b->children[1] : NULL;
+    }
+    return ok && scr && scr->kind == NODE_INDEX_EXPR ? v : nominal_member(cx, v, lb);
 }
 /* The type of the values an untyped `mut` binding `b` is assigned: the first
- * `x=E;` or `x=x.push(E);` in the function that says. */
+ * `x=E;` or `x=x.push(E);` in the function that says.  Searched once for a
+ * binding (nominal_store); an assignment inferred later adds its answer. */
+/* `x=1` and `x=x+1` store no record: known without finding x's binding, which
+ * a function of many such steps would do for each of them. */
+static int scalar_step(Ctx *cx, const Node *asg) {
+    const Node *x = asg->children[0], *v = asg->children[1];
+    for (int i = 0; i < 64 && v; i++) {
+        if (v->kind == NODE_INT_LIT || v->kind == NODE_FLOAT_LIT || v->kind == NODE_STR_LIT
+            || v->kind == NODE_BOOL_LIT || v->kind == NODE_UNARY_EXPR) return 1;
+        if (v->kind != NODE_BINARY_EXPR) return 0;
+        if (v->op != TK_PLUS || v->child_count < 2 || !v->children[0]) return 1;
+        const Node *l = v->children[0];
+        int self = l->kind == NODE_IDENT && l->tok_len == x->tok_len
+                && !memcmp(cx->src + l->tok_start, cx->src + x->tok_start, (size_t)x->tok_len);
+        v = v->children[self ? 1 : 0];
+    }
+    return 0;
+}
+static struct NomStore *nom_store_of(Ctx *cx, const Node *b) {
+    for (int i = cx->nom_store_n; i-- > 0; )
+        if (cx->nom_store[i].b == b) return &cx->nom_store[i];
+    return NULL;
+}
+static void nom_store_add(Ctx *cx, const Node *b, const Type *t) {
+    struct NomStore *e = nom_store_of(cx, b);
+    if (e) { if (!e->t) e->t = t; return; }
+    if (cx->nom_store_n == cx->nom_store_cap) {
+        int nc = cx->nom_store_cap ? cx->nom_store_cap * 2 : 32;
+        struct NomStore *v = (struct NomStore *)arena_alloc(cx->env->arena, (size_t)nc * sizeof *v);
+        if (!v) return;
+        if (cx->nom_store_n) memcpy(v, cx->nom_store, (size_t)cx->nom_store_n * sizeof *v);
+        cx->nom_store = v;
+        cx->nom_store_cap = nc;
+    }
+    cx->nom_store[cx->nom_store_n].b = b;
+    cx->nom_store[cx->nom_store_n++].t = t;
+}
 static const Type *nominal_stored(Ctx *cx, const Node *n, const Node *b, int depth) {
     if (!n) return NULL;
     if (n->kind == NODE_ASSIGN_STMT && n->child_count == 2 && n->children[1]
@@ -3257,7 +3300,7 @@ static const Type *nominal_stored(Ctx *cx, const Node *n, const Node *b, int dep
         && n->children[0]->tok_len == b->children[0]->tok_len
         && !memcmp(cx->src + n->children[0]->tok_start, cx->src + b->children[0]->tok_start,
                    (size_t)n->children[0]->tok_len)
-        && fnval_binding(cx, n->children[0]) == b) {
+        && !scalar_step(cx, n) && fnval_binding(cx, n->children[0]) == b) {
         const Type *t = nominal_of(cx, n->children[1], n->children[1]->rtype, depth + 1);
         if (t && names_a_type(t, 0)) return t;
     }
@@ -3348,9 +3391,12 @@ static const Type *nominal_of(Ctx *cx, const Node *e, const Type *t, int depth) 
         const Type *it = in ? nominal_of(cx, in, in->rtype, depth + 1) : NULL;
         if (it && names_a_type(it, 0)) return it;
         if (b->kind != NODE_MUT_BIND_STMT || !cx->fn_node || cx->nominal_scan) return it;
+        const struct NomStore *se = nom_store_of(cx, b);
+        if (se) return se->t ? se->t : it;
         cx->nominal_scan = 1;
         const Type *st = nominal_stored(cx, cx->fn_node, b, depth);
         cx->nominal_scan = 0;
+        nom_store_add(cx, b, st);
         return st ? st : it;
     }
     case NODE_PROPAGATE_EXPR: {
@@ -11223,6 +11269,11 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
         if (node->child_count>1) {
             jl=judged(cx,node->children[0],lhs);
             jr=judged(cx,node->children[1],rhs);
+            if (lhs->kind==TY_UNKNOWN&&node->children[0]->kind==NODE_IDENT
+                &&names_a_type(jr,0)) {
+                const Node *ab=fnval_binding(cx,node->children[0]);
+                if (ab&&ab->kind==NODE_MUT_BIND_STMT) nom_store_add(cx,ab,jr);
+            }
             /* 127.702: a fallible value in place of one with another error
              * type: the `$err` arm would read it as the first's. */
             const Type *ul=union_held(cx,node->children[0],lhs,0);
@@ -13326,7 +13377,8 @@ int type_check(const Node *ast, const char *src,
     cx.armb_count=0; cx.mt_discard=NULL; cx.resolving_n=0;   /* 138.13 */
     cx.if_discard=NULL; cx.valued_block=NULL;               /* 127.252 (2) */
     cx.interp_host=NULL;                                    /* 127.476 */
-    cx.nominal=0; cx.nominal_scan=0; cx.nominal_steps=0;                                           /* 127.714 */
+    cx.nominal=0; cx.nominal_scan=0; cx.nominal_steps=0;
+    cx.nom_store=NULL; cx.nom_store_n=cx.nom_store_cap=0;                                           /* 127.714 */
     cx.root=ast;
     cx.has_sc=sc_has_forms(ast,0);                          /* 127.570 */
     for (int i=0;i<ast->child_count;i++) withdrawn_import(&cx,ast->children[i]);

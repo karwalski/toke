@@ -97,12 +97,13 @@ let a=q.arr()+q.arr();<a.get(0).n
 let a=q.arr().slice(0;1);<a.get(0).n
 let l=mut.@();l=l.push(q.mk(7));<l.get(0).n
 let v=mut.0;v=q.mk(7);<v.n
+let v=mut.0;let t=mut.0;lp(let i=0;i<2;i=i+1){if(i>0){t=v.n};v=q.mk(i)};<t
 let s=if(1<2){q.mks(1)}el{q.mks(2)};<mt s{$ci:c 1;$sq:x x}
 E
 echo 'f=main():i64{<0};'
 } > fr.tk
-WANT="$(for l in 2 3 4 5 6 7 8 9 10 11 12 13 14; do echo "${l}:E4034:a value of an established struct type:pr.\$res"; done
-echo '15:E4034:a value of an established type:pr.$sh')"
+WANT="$(for l in 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do echo "${l}:E4034:a value of an established struct type:pr.\$res"; done
+echo '16:E4034:a value of an established type:pr.$sh')"
 expect "a field of an unimported type is E4034" "$(build -O0 pr.tk mid.tk fr.tk | sed 's/:\$res$/:pr.$res/;s/:\$sh$/:pr.$sh/')" "${WANT}"
 
 # 2. the function a combinator calls, over another module's array; and
