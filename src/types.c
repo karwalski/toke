@@ -1759,6 +1759,19 @@ static Type *imported_struct_from(Ctx *cx, const ImportedType *it, int depth) {
     return st;
 }
 
+/* 127.697: this module's declaration of type `nm`, or NULL.  A variant of a
+ * sum is in the same scope under its own name (names.c), ahead of a type that
+ * shares it: `t=$b{..}; t=$tr{$a:i64;$b:i64}` hid $b, and nothing of type $b
+ * was judged.  Where a type stands, only a type answers. */
+static const Decl *type_decl_named(Ctx *cx, const char *nm) {
+    const Scope *ms = cx->env->names ? cx->env->names->module_scope : NULL;
+    size_t len = strlen(nm);
+    for (const Scope *s = ms; s; s = s->parent)
+        for (const Decl *d = s->head; d; d = d->next)
+            if (d->kind == DECL_TYPE && d->def_node && d->def_node->kind == NODE_TYPE_DECL
+                && (size_t)d->name_len == len && !memcmp(d->name, nm, len)) return d;
+    return NULL;
+}
 static Type *func_type_sig(Ctx *cx, const Node *n);   /* 124.0c item 2 */
 static Type *imported_sum_param_type(Ctx *cx, const char *ps);   /* 127.382 */
 static Type *resolve_return_spec(Ctx *cx, const Node *rspec);   /* 127.570 */
@@ -1826,8 +1839,8 @@ static Type *resolve_type(Ctx *cx, const Node *n) {
         if (st) { st->name = ty_intern(cx->env->arena, "none"); st->field_count = 0; }
         return st ? st : mk_type(cx->env->arena, TY_UNKNOWN);
     }
-    Decl *d = tc_lookup(cx->env->names->module_scope, nb, (int)strlen(nb));
-    if (d && d->def_node && d->def_node->kind == NODE_TYPE_DECL) {
+    const Decl *d = type_decl_named(cx, nb);
+    if (d) {
         const Node *decl = d->def_node;
         Type *st = mk_type(cx->env->arena, TY_STRUCT);
         if (!st) return mk_type(cx->env->arena, TY_UNKNOWN);
@@ -2534,8 +2547,8 @@ static int sum_decl_has_variant(const char *src, const Node *td, const char *v) 
  * a match over it keeps the sum exhaustiveness check. */
 static int local_record_decl(Ctx *cx, const char *nm) {
     if (!nm || !*nm || !cx->env->names || !cx->src) return 0;
-    Decl *d = tc_lookup(cx->env->names->module_scope, nm, (int)strlen(nm));
-    if (!d || !d->def_node || d->def_node->kind != NODE_TYPE_DECL) return 0;
+    const Decl *d = type_decl_named(cx, nm);
+    if (!d) return 0;
     const Node *td = d->def_node;
     const Node *nn = td->child_count > 0 ? td->children[0] : NULL;
     if (!nn || nn->tok_start <= 0 || cx->src[nn->tok_start - 1] != '$') return 0;
@@ -7938,8 +7951,8 @@ int map_lit_typed_empty(const Node *n) {
 static int reraise_err_shape(Ctx *cx, const char *nm) {
     if (!nm || !*nm || !cx->env->names) return 0;
     if (!strcmp(nm, "none") || !strcmp(nm, "str")) return 0;
-    Decl *d = tc_lookup(cx->env->names->module_scope, nm, (int)strlen(nm));
-    if (d && d->def_node && d->def_node->kind == NODE_TYPE_DECL) {
+    const Decl *d = type_decl_named(cx, nm);
+    if (d) {
         const Node *td = d->def_node;
         int any = 0;
         for (int i = 1; i < td->child_count; i++) {
@@ -9923,10 +9936,8 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
          * `fix`: which module function the program meant is not decidable. */
         if (base->name && cx->env->names) {
             const ImportedType *oit = imported_type_lookup(cx->env->names, base->name);
-            Decl *ld = tc_lookup(cx->env->names->module_scope, base->name,
-                                 (int)strlen(base->name));
             if (oit && oit->is_std && oit->is_opaque
-                && !(ld && ld->def_node && ld->def_node->kind == NODE_TYPE_DECL)) {
+                && !type_decl_named(cx, base->name)) {
                 if (tc_first_report(cx,node) && tc_can_emit(cx)) {
                     char msg[512], got[192];
                     snprintf(msg,sizeof(msg),
@@ -10593,9 +10604,9 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
                 int named_type=0;
                 for (int q=0;tl[q]&&!named_type;q++) if (!strcmp(tb,tl[q])) named_type=1;
                 if (!named_type&&cx->env->names) {
-                    Decl *d=tc_lookup(cx->env->names->module_scope,tb,(int)strlen(tb));
-                    if (d&&d->kind==DECL_TYPE) named_type=1;
-                    if (imported_type_lookup(cx->env->names,tb)) named_type=1;
+                    if (type_decl_named(cx,tb)) named_type=1;
+                    for (int q=0;q<cx->env->names->itype_count&&!named_type;q++)
+                        if (tid_label_is(tb,cx->env->names->itypes[q].name)) named_type=1;
                 }
                 if (!named_type) vl=arm->children[0];
             }
