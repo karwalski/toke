@@ -1255,12 +1255,10 @@ TEST_CI_UNMEASURED = test-stdlib-mdns test-standalone
 #   base/sub/sub/, which did not exist, unchecked, so file_listall rightly
 #   found one file where the test expected three. 127.260 fixed the TEST
 #   (paths, and the writes are now asserted); promoted.
-#   test-compress-schema was listed here as "22/23; CSV compression ratio
-#   over threshold". The CSV parser re-read each line end as empty fields,
-#   padding the header and every row to 32 columns (a heap overflow past
-#   main.c's ilen*4+128 buffer on short rows), and the 85 % bound was one
-#   the size-neutral TK:CSV form cannot meet. 127.675 fixed the parser and
-#   checks no-expansion instead; promoted.
+#   test-compress-schema was listed here for a CSV compression ratio it could
+#   not meet. 127.675 fixed the CSV parser behind it and promoted the test;
+#   131.168 removed CSV, and the test now checks the form of JSON records and
+#   its exact size, growth included.
 #   test-stdlib-http was listed here as "exits 1 with no diagnostic inside
 #   http_get()". The diagnostic was CAP001 (net not granted; the harness
 #   never called tk_cap_init), and behind it sat two stale assertions of
