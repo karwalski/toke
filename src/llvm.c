@@ -5325,6 +5325,20 @@ static int later_uce_assign(Ctx *c, const Node *root, const char *raw,
     return 0;
 }
 
+/* 127.713: is `raw` the target of an assignment anywhere under `root`? */
+static int name_assigned(Ctx *c, const Node *root, const char *raw)
+{
+    if (!root) return 0;
+    if (node_assigns(root) && root->child_count >= 2 && root->children[0]
+        && root->children[0]->kind == NODE_IDENT) {
+        char an[NAME_BUF]; tok_cp(c->src, root->children[0], an, sizeof an);
+        if (!strcmp(an, raw)) return 1;
+    }
+    for (int i = 0; i < root->child_count; i++)
+        if (name_assigned(c, root->children[i], raw)) return 1;
+    return 0;
+}
+
 static void fallible_local_premint(Ctx *c, const char *lname)
 {
     if (!lname || fallible_local_index(c, lname) >= 0) return;
@@ -13009,10 +13023,19 @@ static void emit_stmt_ir(Ctx *c, const Node *n)
         int has_ann = (n->child_count >= 3 && n->children[2]);
         const Node *init_node = has_ann ? n->children[2] : (n->child_count >= 2 ? n->children[1] : NULL);
         if (init_node) {
+            /* 127.713: a `mut` binding that is assigned holds a closure or a
+             * function address by turns, so its first value's kind says
+             * nothing about a call of it: that takes the generic path, which
+             * tests the value.  A closure called as a bare address (or the
+             * reverse) was a SIGBUS. */
+            const int fv_fixed = n->kind != NODE_MUT_BIND_STMT
+                || !name_assigned(c, c->la_fn ? c->la_fn : c->la_prog, tb);
             /* 124.0a: remember closure-bound locals so a later `f(args)` lowers
              * as an indirect call. Record the toke name before make_unique_name. */
-            if (init_node->kind == NODE_CLOSURE) clos_grow(c);
-            if (init_node->kind == NODE_CLOSURE && c->clos_lcount < c->clos_lcap) {
+            const int fv_clos = fv_fixed && init_node->kind == NODE_CLOSURE;
+            const int fv_ref = fv_fixed && init_node->kind == NODE_FUNC_REF;
+            if (fv_clos) clos_grow(c);
+            if (fv_clos && c->clos_lcount < c->clos_lcap) {
                 snprintf(c->clos_lname[c->clos_lcount], NAME_BUF, "%s", tb);
                 c->clos_lnode[c->clos_lcount] = init_node;
                 c->clos_lser[c->clos_lcount] = c->fn_serial;
@@ -13021,7 +13044,7 @@ static void emit_stmt_ir(Ctx *c, const Node *n)
             /* 124.0c: `let g=&add` — remember the reference so `g(1;2)`
              * becomes an indirect call.  Latest binding wins (a re-bind of
              * the same name to another reference shadows the first). */
-            if (init_node->kind == NODE_FUNC_REF &&
+            if (fv_ref &&
                 c->fref_lcount == c->fref_lcap) {
                 int ncap = c->fref_lcap ? c->fref_lcap * 2 : 64;
                 char (*nn)[NAME_BUF] = (char (*)[NAME_BUF])arena_alloc(
@@ -13036,7 +13059,7 @@ static void emit_stmt_ir(Ctx *c, const Node *n)
                     c->fref_lname = nn; c->fref_lnode = nd; c->fref_lcap = ncap;
                 }
             }
-            if (init_node->kind == NODE_FUNC_REF && c->fref_lcount < c->fref_lcap) {
+            if (fv_ref && c->fref_lcount < c->fref_lcap) {
                 snprintf(c->fref_lname[c->fref_lcount], NAME_BUF, "%s", tb);
                 c->fref_lnode[c->fref_lcount] = init_node;
                 c->fref_lcount++;
@@ -13046,14 +13069,14 @@ static void emit_stmt_ir(Ctx *c, const Node *n)
              * g(1)` must not call the new value with the literal's
              * signature, nor a closure as a bare function address.  A NULL
              * entry ends the lookup; the call then takes the generic path. */
-            if (init_node->kind != NODE_CLOSURE && clos_local_lookup(c, tb) &&
+            if (!fv_clos && clos_local_lookup(c, tb) &&
                 c->clos_lcount < c->clos_lcap) {
                 snprintf(c->clos_lname[c->clos_lcount], NAME_BUF, "%s", tb);
                 c->clos_lnode[c->clos_lcount] = NULL;
                 c->clos_lser[c->clos_lcount] = c->fn_serial;
                 c->clos_lcount++;
             }
-            if (init_node->kind != NODE_FUNC_REF && fref_local_lookup(c, tb) &&
+            if (!fv_ref && fref_local_lookup(c, tb) &&
                 c->fref_lcount < c->fref_lcap) {
                 snprintf(c->fref_lname[c->fref_lcount], NAME_BUF, "%s", tb);
                 c->fref_lnode[c->fref_lcount] = NULL;
