@@ -828,6 +828,7 @@ static void shift_tok_offsets(Node *n, int delta, const Node *anchor) {
     if (!n) return;
     n->tok_start += delta;
     n->start     += delta;
+    if (n->qual_len > 0) n->qual_start += delta;   /* 127.714: `alias.$name` */
     if (anchor) {
         n->line = anchor->line;
         n->col  = anchor->col + (n->tok_start - anchor->tok_start);

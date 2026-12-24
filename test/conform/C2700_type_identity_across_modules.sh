@@ -226,6 +226,40 @@ E
 expect "one declaration, std pair" "$(build -O0 pr.tk one.tk)" '4 9
 rc=0'
 
+# 7. a qualified type inside an interpolation: its alias is the source's, not
+# text at the wrapper's offsets
+cat > ip.tk <<'E'
+m=ip;
+i=p:pr;
+i=q:qr;
+i=io:std.io;
+f=main():i64{
+  io.println("\(fn(l:@(p.$res)):i64{<l.get(0).code}(p.list())) \(fn(r:p.$res):i64{<r.code}(p.mk())) \(fn(r:q.$res):i64{<r.code}(q.mk()))");
+  <0};
+E
+expect "in an interpolation, two imports, -O0" "$(build -O0 pr.tk qr.tk ip.tk)" '6 4 5
+rc=0'
+expect "in an interpolation, two imports, -O2" "$(build -O2 pr.tk qr.tk ip.tk)" '6 4 5
+rc=0'
+cat > ipo.tk <<'E'
+m=ipo;
+i=p:pr;
+i=io:std.io;
+t=$res{a:i64;b:i64;code:i64};
+f=main():i64{io.println("x \(fn(l:@(p.$res)):i64{<l.get(0).code}(p.list()))");<0};
+E
+expect "in an interpolation, beside an own type" "$(build -O0 pr.tk ipo.tk)" 'x 6
+rc=0'
+cat > ipx.tk <<'E'
+m=ipx;
+i=p:pr;
+i=io:std.io;
+t=$res{a:i64;b:i64;code:i64};
+f=mk():$res{<$res{a:1;b:2;code:3}};
+f=main():i64{io.println("\(fn(r:p.$res):i64{<r.code}(mk()))");<0};
+E
+expect "the own type for the other, in an interpolation" "$(build -O0 pr.tk ipx.tk)" '6:E4031:p.res:res'
+
 echo
 echo "C2700_type_identity_across_modules: ${PASS} passed, ${FAIL} failed"
 [ "${FAIL}" -eq 0 ]
