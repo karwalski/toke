@@ -59,6 +59,7 @@ build on 3.3.0; stay on toke 3.2.0 until the matching ooke is out if you use ook
 | 33 | **`m.set(k;v)` is judged against the map's `@(K:V)`: a wrong key or value type is E4031** (127.670). `a.set(0;"x")` on an `@i64` was E4031 and the same store on a map checked clean: `@("a":1)` then `.set("b";"x")` stored a string's address where readers load an integer, and `.set(2;3)` handed an integer key to the string-key reader (RT006). The rules are the array store's: an integer literal narrows, `u64` widens to `i64`, no int-to-float promotion, and an empty `@()` is an array, never a map. One E4031 per call, the key first, no `fix`; a map of unknown type is left alone. Measured as row 32: 0 programs newly refused (one corpus audit file, already refused, reports the key instead of the argument). | 127.670 | Store a value of the map's value type, or build the map with the type meant. |
 | 34 | **Every std.ocr recognition takes its settings as an argument; `ocr.setlanguages` and `ocr.setfast` are gone** (127.646, design.md: no hidden state, no global mutable state). The setters wrote process-wide statics that every recognition read, so one `sc` task could change the language or the level another task was recognising with, and two at once were a data race (a supported language was refused while another thread refilled the list). `ocr.runs`, `runsfile`, `runsraw`, `text` and `textfile` take a last argument `$ocropts{langs:$str;fast:bool}`; `langs:""` is the engine's default, as before. A tag the engine does not have is that call's `$ocrerr.$nolanguage`, naming the tag; `setlanguages` answered `false` and dropped the reason. A call without the argument is **E4026**, a setter **E4027**, no `fix`. In C, `ocr_recognize_*` take a `const TkOcrOpts *` (NULL: the defaults) and `ocr_languages` writes to the caller's buffer. | 127.646 | `ocr.text(b)` -> `ocr.text(b;$ocropts{langs:"";fast:false})`; put what was passed to `ocr.setlanguages` in `langs` and to `ocr.setfast` in `fast` of each call. No use in ooke, the website, toke-ocr or toke-mcp; loke is not checked out here. Tests: C2673, C033. |
 | 35 | **A value bound with `!`, or from a call of a closure or function value, has its type** (127.632, design.md: no silent wrong answers). `let q=r!$e` left `q` untyped, so what was done with it was not judged: `q+z` with `z` still an `i64!$e` checked clean and added 0 when `z` had failed. It is **E4031**, as `r!$e+z` already was; so is any other misuse of the value, and a field its record does not have is **E4025**. A narrow integer or record from another module's function, and an element of a std byte array, are typed the same way. No `fix`. | 127.632 | Unwrap the other operand too: `let q=r!$e;let y=z!$e;<q+y`, or `mt z{$ok:v v;$err:e ..}`. No use in the 4,345 `.tk` files of toke, ooke, the website, toke-mcp and toke-test-programs. Test: C2655. |
+| 36 | **`tkc --compress` takes JSON records only and loses nothing; `--compress-stream` is gone** (131.168, 127.710, 127.711; owner decision 2026-12-24). It took any text: prose was abbreviated beyond restoring and took more tokens than before, records lost keys past the 32nd, values past 255 bytes, value types, escapes and keys that differed from record to record, and `--decompress` gave `TK:JSON:` and `TK:CSV:` text back as it was; exit 0 each time. Now the input is one JSON array of flat objects with the same keys in the same order, of any size under 2 GiB. **Everything else is refused**, prose, CSV, a lone object and an empty array included: **E9039**, exit 1, nothing on stdout. The form is new: `TK:JSON:<records>`, a line of keys, a line of values per record, each the input's own JSON text, so number spelling, escapes, types and key order come back, byte for byte for JSON without whitespace. `--decompress` refuses anything else, `TK:CSV:`, `TK:RAW:`, `TK:P` and the old `TK:JSON:2 a,b` included: **E9040**. Both flags at once, a file argument (ignored before) or `--diag-sarif` is **E9041**, exit 3; failed reading or writing is **E9042**, exit 2 (a failed write exited 0). `--compress-stream` packed prose only; it is an unknown flag, exit 3. A single record is always 7 bytes longer than compact JSON; it is still written. | 131.168 | Send JSON records, and read the exit code: input that is not records is no longer passed through, so use the original text then. Put a lone object in an array. Text compressed by an earlier version cannot be restored by this one; compress the original again. toke-mcp is changed to match; ooke and the website do not use the flags. Tests: C2770-C2772, C585, C673, C2693. |
 
 Measured before the flip with this checker against main `685aa852` (rows 127.319, 127.323
 and 127.462, batch Z211): 92 of 695 toke-tree sources and 15 of 509 documentation programs;
@@ -985,20 +986,6 @@ Tests: `C1860`–`C1866`, `D605`–`D608` (`6055e9ca`, `c79119a7`, `e5678505`, `
   every operand that is not a number (or an integer). Still E4031, still no
   `fix`. Tests: C2654, D824, D825.
 
-### Fixed — `tkc --compress` keeps every CSV value (127.691)
-
-- It split on commas inside quotes and stopped at the header's column count,
-  so `"Smith, J",Oslo` under `name,city` lost Oslo, columns past 32 vanished
-  and a row longer than its header was cut, exit 0. Fields are now read by the
-  RFC 4180 rules `std.csv` uses, with any number of columns; `""` is one `"`
-  and spaces are part of a value. **Output change:** CSV the `TK:CSV` form
-  cannot hold (a row longer than the header, a value with a tab or line break,
-  a column name with a comma, malformed quoting) comes back unchanged, without
-  the magic, and `--decompress` returns it byte for byte. When such input
-  itself begins with `TK:`, and so could be read as a compressed form, it comes
-  back after the prefix `TK:RAW:`, which `--decompress` now removes.
-  Test: C2693.
-
 ### Fixed — `tkc --expand` prints the program (131.164)
 
 - Its notes were `/* index */`, which toke does not read as a comment, so the
@@ -1502,7 +1489,7 @@ Tests: `C1860`–`C1866`, `D605`–`D608` (`6055e9ca`, `c79119a7`, `e5678505`, `
   the program needs, and `--fix` did so. Pass `-I` to have it decide. Test:
   C2687.
 
-### Fixed — `tkc -g` and `tkc --compress` (127.667, 127.675)
+### Fixed — `tkc -g` (127.667)
 
 - **A `tkc -g` binary now carries debug info** (127.667). Each function had a
   DWARF subprogram but no instruction had a source location, so clang printed
@@ -1511,11 +1498,6 @@ Tests: `C1860`–`C1866`, `D605`–`D608` (`6055e9ca`, `c79119a7`, `e5678505`, `
   carries the line and column of its statement. Local variables are not
   described yet, and a closure body has no line table of its own. Builds
   without `-g` are unchanged. Test: C2638.
-- **`--compress` on CSV input writes the real column count and no longer
-  overruns its buffer** (127.675). The parser re-read each line end as empty
-  fields up to the 32-column cap, so every header said `TK:CSV:32`, every row
-  was padded with tabs, and an input of many short rows was written past the
-  end of the output buffer. Test: `test/compress/compress_schema.sh`.
 
 ### Changed — code generation: interpolation frees its number conversions (127.299)
 

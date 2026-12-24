@@ -56,10 +56,10 @@ sheet, `--probe` to re-derive the character set against the built compiler).
 | `grammar_productions` | **56** | `grep -cE '^[A-Za-z][A-Za-z0-9_]*[[:space:]]*=' docs/spec/grammar.ebnf` |
 | `stdlib_modules` | **67** | `ls stdlib/*.tki \| wc -l` |
 | `conformance_cases_yaml` | **476** | `find test -name '*.yaml' \| wc -l` (grammar 108, diagnostics 284, lexical 37) |
-| `conformance_cases_shell` | **753** | `ls test/conform/*.sh \| wc -l` |
-| `conformance_cases_total` | **1,229** | the two rows above; `make conform` runs both |
-| `diagnostic_codes_documented` | **101** | `grep -cE '^### [EW][0-9]{4}' docs/reference/errors.md` |
-| `diagnostic_codes_in_src` | **101** | `python3 scripts/check_error_codes.py --list` — codes `src/` defines or emits; the gate fails on any divergence from the documented set |
+| `conformance_cases_shell` | **756** | `ls test/conform/*.sh \| wc -l` |
+| `conformance_cases_total` | **1,232** | the two rows above; `make conform` runs both |
+| `diagnostic_codes_documented` | **105** | `grep -cE '^### [EW][0-9]{4}' docs/reference/errors.md` |
+| `diagnostic_codes_in_src` | **105** | `python3 scripts/check_error_codes.py --list` — codes `src/` defines or emits; the gate fails on any divergence from the documented set |
 | `corpus_records_v04_frozen` | **23,382** | `jq .total ../toke-corpus/regen/freeze/freeze_129_summary.json` — freeze `129-freeze-2026-08-19`, reopened by Epic 131 |
 | `corpus_records_v02_2026_04` | **46,754** | `jq .total_entries ../toke-corpus/corpus/manifest.json` — the **v0.2-era** corpus of 2026-04-01, historical |
 | `patterns_catalogue_entries` | **47** | `jq '.entries \| length' patterns/catalogue.json` — the pattern catalogue the canonical paragraph names ("a 47-pattern catalogue"; story 131.145) |
@@ -531,3 +531,40 @@ rewrites, 15 `--migrate`); 2,619 of them have a `--min` layout and 225 an `--fmt
 
 Caveat: these measure what a dialect does once written. Whether a model writes it correctly
 is not measured (story 131.156); no claim about model edit accuracy may cite this section.
+
+## 2026-12-24 — tkc --compress on JSON records (story 131.168)
+
+Deterministic: no model was run. Token counts of three generated record sets, each as compact
+JSON (`JSON.stringify(records)`), as pretty-printed JSON (indent 2) and in the form
+`tkc --compress` writes (branch `feature/compress-json-records`), made with gpt-tokenizer
+4.1.2 as toke-mcp installs it. N is the number of records in one input; each row is one
+input, and the baseline is the same records as JSON. Record `i`, from 0:
+
+- one key: `{a:i+1}`
+- long keys, numbers: `{customer_id:i+1, order_total_amount:((i*7919)%100000)/100,
+  items_in_basket:(i*7)%12, days_since_last_order:(i*13)%90}`
+- long values: `` {id:i+1, t:`Order ${i+1} was delivered late to ${C[i%5]}, and ${P[i%5]} asked
+  for a refund of the shipping cost.`} `` on one line, with `C` = Oslo, Rome, Lima, Perth,
+  Kyoto and `P` = Alice Moore, Bob Tan, Carla Diaz, Dev Patel, Erin Walsh
+
+| Records | N | Tokenizer | Pretty JSON, tokens | Compact JSON, tokens | Compressed, tokens |
+|---|---|---|---|---|---|
+| one key | 1 | cl100k_base | 13 | 6 | **10** (more) |
+| one key | 2 | cl100k_base | 24 | 10 | **12** (more) |
+| one key | 5 | cl100k_base | 57 | 22 | 18 |
+| one key | 20 | cl100k_base | 222 | 82 | 48 |
+| one key | 200 | cl100k_base | 2,202 | 802 | 408 |
+| long keys, numbers | 1 | cl100k_base | 43 | 27 | **32** (more) |
+| long keys, numbers | 2 | cl100k_base | 86 | 54 | 42 |
+| long keys, numbers | 5 | cl100k_base | 215 | 135 | 72 |
+| long keys, numbers | 20 | cl100k_base | 860 | 540 | 222 |
+| long keys, numbers | 200 | cl100k_base | 8,598 | 5,398 | 2,020 |
+| long values | 1 | cl100k_base | 39 | 30 | **33** (more) |
+| long values | 2 | cl100k_base | 76 | 58 | 56 |
+| long values | 5 | cl100k_base | 187 | 142 | 125 |
+| long values | 20 | cl100k_base | 742 | 562 | 470 |
+| long values | 200 | cl100k_base | 7,402 | 5,602 | 4,610 |
+
+Caveat: generated data. What a real record set saves depends on its keys and values;
+toke-mcp's `toke_analyse` measures any one input. Whether a model reads the compressed form as
+well as it reads JSON is not measured, and no claim about that may cite this section.

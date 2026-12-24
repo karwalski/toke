@@ -30,9 +30,11 @@ Flags:
   --companion-out <p> Write companion file to <p> instead of stdout
   --verify-companion <f> Verify companion file hash against source
   --companion-diff <f>   Compare source against companion, report divergences
-  --compress          Compress text from stdin to reduced-token form (stdout)
-  --decompress        Decompress text from stdin back to original form (stdout)
-  --compress-stream   Stream-compress stdin line-by-line, emitting chunks
+  --compress          Write JSON records from stdin (an array of flat objects
+                      with the same keys) with the keys given once (stdout);
+                      lossless. Refuses any other input (E9039)
+  --decompress        Restore the JSON that --compress read (stdout); refuses
+                      anything --compress did not write (E9040)
   --lint              Run lint rules and report diagnostics
   --fix               With --lint, auto-fix mechanical violations in-place
   --dry-run           With --lint --fix, print the diff instead of writing

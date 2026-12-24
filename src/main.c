@@ -70,7 +70,7 @@ static int run_clang_emit_asm(const char *cc, int opt_level, const char *ir_path
 #include "sourcemap.h" /* SourceMap, sourcemap_*() */
 #include "companion.h" /* emit_companion() */
 #include "pyview.h"    /* 96.7: tkc_python_view() */
-#include "compress.h"  /* compress_text(), decompress_text(), compress_stream_*() */
+#include "compress.h"  /* compress_records(), decompress_records() */
 #include "tkc_limits.h"
 #include "config.h"
 #include "stdlib/capabilities.h"  /* 124.4b: TK_CAP_* bits for --allow-* baking */
@@ -337,9 +337,11 @@ static const char *const HELP_SECTIONS[] = {
     "  --companion-out <p> Write companion file to <p> instead of stdout\n"
     "  --verify-companion <f> Verify companion file hash against source\n"
     "  --companion-diff <f>   Compare source against companion, report divergences\n"
-    "  --compress          Compress text from stdin to reduced-token form (stdout)\n"
-    "  --decompress        Decompress text from stdin back to original form (stdout)\n"
-    "  --compress-stream   Stream-compress stdin line-by-line, emitting chunks\n"
+    "  --compress          Write JSON records from stdin (an array of flat objects\n"
+    "                      with the same keys) with the keys given once (stdout);\n"
+    "                      lossless. Refuses any other input (E9039)\n"
+    "  --decompress        Restore the JSON that --compress read (stdout); refuses\n"
+    "                      anything --compress did not write (E9040)\n"
     "  --lint              Run lint rules and report diagnostics\n"
     "  --fix               With --lint, auto-fix mechanical violations in-place\n"
     "  --dry-run           With --lint --fix, print the diff instead of writing\n"
@@ -1239,6 +1241,61 @@ static int fmt_token_decline(const char *sbuf, long slen, const char *formatted,
                        "the same tokens in a new layout");
 }
 
+/*
+ * run_compress — `tkc --compress` / `--decompress`, standard input to standard
+ * output (131.168).  A refused input gets one record (E9039 / E9040) at the
+ * byte that is wrong, nothing on stdout and exit 1.  The input text is not
+ * registered with diag_set_source: it is data, often one very long line, and
+ * need not be UTF-8, which a JSON record must be.
+ */
+static int run_compress(int decompress)
+{
+    const char *mode = decompress ? "--decompress" : "--compress";
+    char msg[320];
+    size_t len = 0;
+    int big = 0;
+    /* 127.263: not a blocking read of stdin, which can hang on a FIFO */
+    char *in = tk_read_stream(stdin, COMPRESS_MAX_BYTES, &len, &big);
+    if (!in) {
+        if (big) {
+            snprintf(msg, sizeof msg, "compiler limit exceeded: %s reads at most %zu bytes",
+                     mode, COMPRESS_MAX_BYTES);
+            diag_emit(DIAG_ERROR, E9010, 0, 0, 0, msg, (void *)0);
+            return ECOMPILE;
+        }
+        snprintf(msg, sizeof msg, "%s could not read standard input", mode);
+        diag_emit(DIAG_ERROR, E9042, 0, 0, 0, msg, (void *)0);
+        return EINTERNAL;
+    }
+
+    CompressRefusal refusal = { 0, "" };
+    CompressStatus st = decompress ? decompress_records(in, len, stdout, &refusal)
+                                   : compress_records(in, len, stdout, &refusal);
+    int rc = 0;
+    if (st == COMPRESS_REFUSED) {
+        int line = 1, col = 1;
+        for (size_t i = 0; i < refusal.at; i++) {
+            if (in[i] == '\n') { line++; col = 1; } else col++;
+        }
+        snprintf(msg, sizeof msg, "%s accepts only %s: %s", mode,
+                 decompress ? "the text --compress writes"
+                            : "JSON records, an array of flat objects with the same keys in the same order",
+                 refusal.why);
+        diag_emit(DIAG_ERROR, decompress ? E9040 : E9039, (int)refusal.at, line, col, msg, (void *)0);
+        rc = ECOMPILE;
+    } else if (st == COMPRESS_NOMEM) {
+        snprintf(msg, sizeof msg, "%s ran out of memory", mode);
+        diag_emit(DIAG_ERROR, E9042, 0, 0, 0, msg, (void *)0);
+        rc = EINTERNAL;
+    } else if (fflush(stdout) != 0 || ferror(stdout)) {
+        snprintf(msg, sizeof msg, "%s could not write its result to standard output", mode);
+        diag_emit(DIAG_ERROR, E9042, 0, 0, 0, msg, (void *)0);
+        rc = EINTERNAL;
+    }
+    free(in);
+    return rc;
+}
+
 /* ── 123.12c: type-check after name-resolution errors ─────────────────
  *
  * Before 123.12c a file with any name-resolution error stopped there, so a
@@ -2057,7 +2114,7 @@ int main(int argc, char **argv)
     int from_tkir = 0;   /* 76.1.6c */
     int read_tkir = 0;   /* 127.345 */
     int emit_deps = 0;
-    int do_compress = 0, do_decompress = 0, do_compress_stream = 0;
+    int do_compress = 0, do_decompress = 0;
     int companion = 0;
     const char *companion_out = NULL;
     const char *verify_companion_path = NULL;
@@ -2124,7 +2181,6 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--migrate"))         migrate = 1;
         else if (!strcmp(argv[i], "--compress"))        do_compress = 1;
         else if (!strcmp(argv[i], "--decompress"))      do_decompress = 1;
-        else if (!strcmp(argv[i], "--compress-stream")) do_compress_stream = 1;
         else if (!strcmp(argv[i], "--companion"))    companion = 1;
         else if (!strcmp(argv[i], "--companion-out")) {
             companion = 1;
@@ -2242,71 +2298,15 @@ int main(int argc, char **argv)
                    limits.cap_scopes[k].text);
         return 0;
     }
-    /* --compress / --decompress / --compress-stream: standalone stdin modes */
-    if ((do_compress + do_decompress + do_compress_stream) > 1) {
-        fputs("tkc: --compress, --decompress, and --compress-stream are mutually exclusive\n", stderr);
-        return EUSAGE;
-    }
-    if (do_compress || do_decompress || do_compress_stream) {
-        /* Read all of stdin into a malloc'd buffer.  127.263: through
-         * tk_read_stream, not an fgetc(stdin) loop -- stdin is usually a pipe
-         * or FIFO here, and on Darwin under load a blocking read of one can
-         * miss the writer's close and sleep for good (127.254).  The bound
-         * keeps ilen * 4 (the batch output size below) from overflowing. */
-        size_t ilen = 0;
-        int ibig = 0;
-        char *ibuf = tk_read_stream(stdin, SIZE_MAX / 8, &ilen, &ibig);
-        if (!ibuf) {
-            fputs(ibig ? "tkc: standard input is too large\n"
-                       : "tkc: could not read standard input\n", stderr);
-            return EINTERNAL;
-        }
-
-        if (do_compress_stream) {
-            /* Stream-compress: feed line-by-line to streaming API */
-            CompressStreamCtx sctx;
-            compress_stream_init(&sctx, stdout);
-            size_t si = 0;
-            while (si < ilen) {
-                size_t line_start = si;
-                while (si < ilen && ibuf[si] != '\n') si++;
-                if (si < ilen) si++; /* include newline */
-                compress_stream_feed(&sctx, ibuf + line_start,
-                                     (int)(si - line_start));
-            }
-            compress_stream_flush(&sctx);
-            free(ibuf);
-            return 0;
-        }
-
-        /* Batch compress or decompress */
-        size_t out_size = ilen * 4 + 128;
-        char *obuf = malloc(out_size);
-        if (!obuf) { free(ibuf); fputs("tkc: out of memory\n", stderr); return EINTERNAL; }
-
-        int written;
-        if (do_compress) {
-            /* Auto-detect input type for schema-aware compression */
-            CompressInputType ctype = detect_input_type(ibuf ? ibuf : "", ilen);
-            if (ctype == COMPRESS_JSON)
-                written = compress_json(ibuf ? ibuf : "", ilen, obuf);
-            else if (ctype == COMPRESS_CSV)
-                written = compress_csv(ibuf ? ibuf : "", ilen, obuf);
-            else
-                written = compress_text(ibuf ? ibuf : "", ilen, obuf);
-        } else {
-            written = decompress_text(ibuf ? ibuf : "", ilen, obuf, out_size);
-        }
-
-        free(ibuf);
-        if (written < 0) {
-            free(obuf);
-            fputs("tkc: compression error\n", stderr);
-            return EINTERNAL;
-        }
-        fwrite(obuf, 1, (size_t)written, stdout);
-        free(obuf);
-        return 0;
+    /* --compress / --decompress: standalone stdin modes */
+    if (do_compress || do_decompress) {
+        diag_set_format(dtext ? DIAG_FMT_TEXT : DIAG_FMT_JSON);
+        const char *bad = do_compress && do_decompress ? "--compress and --decompress are mutually exclusive"
+            : source_file_count > 0 ? "--compress and --decompress read standard input and take no file"
+            : dsarif ? "--diag-sarif writes to standard output, where --compress and --decompress put their result"
+            : NULL;
+        if (bad) { diag_emit(DIAG_ERROR, E9041, 0, 0, 0, bad, (void *)0); return EUSAGE; }
+        return run_compress(do_decompress);
     }
 
     /* --verify-companion: standalone mode, no source file needed */
