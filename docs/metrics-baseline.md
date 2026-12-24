@@ -565,6 +565,51 @@ input, and the baseline is the same records as JSON. Record `i`, from 0:
 | long values | 20 | cl100k_base | 742 | 562 | 470 |
 | long values | 200 | cl100k_base | 7,402 | 5,602 | 4,610 |
 
+Records chosen because they do worse, found by a sweep of 33 kinds of value under 16 keys.
+Their forms are shorter in bytes than the compact JSON from the second or third record on,
+and still take more tokens for longer, the last for as many records as were counted:
+
+- negative numbers: `{delta:-(i+1)}`
+- paths: `` {path:`/usr/lib/f${i}`} ``
+- two short strings: `{name:P[i%4], city:C[i%4]}` with `P` = Ann, Bob, Cho, Dev and
+  `C` = Oslo, Rome, Lima, Perth
+- empty key: `{"":-(i+1)}`
+
+| Records | N | Bytes, compact JSON -> compressed | Tokenizer | Pretty JSON, tokens | Compact JSON, tokens | Compressed, tokens |
+|---|---|---|---|---|---|---|
+| negative numbers | 1 | 14 -> 21 | cl100k_base | 13 | 6 | **12** (more) |
+| negative numbers | 2 | 27 -> 24 | cl100k_base | 24 | 10 | **15** (more) |
+| negative numbers | 3 | 40 -> 27 | cl100k_base | 35 | 14 | **18** (more) |
+| negative numbers | 5 | 66 -> 33 | cl100k_base | 57 | 22 | **24** (more) |
+| negative numbers | 6 | 79 -> 36 | cl100k_base | 68 | 26 | **27** (more) |
+| negative numbers | 7 | 92 -> 39 | cl100k_base | 79 | 30 | 30 (the same) |
+| negative numbers | 20 | 272 -> 90 | cl100k_base | 222 | 82 | 69 |
+| negative numbers | 200 | 2,893 -> 912 | cl100k_base | 2,202 | 802 | 609 |
+| paths | 1 | 24 -> 31 | cl100k_base | 16 | 10 | **14** (more) |
+| paths | 2 | 47 -> 45 | cl100k_base | 30 | 17 | **20** (more) |
+| paths | 3 | 70 -> 59 | cl100k_base | 44 | 24 | **26** (more) |
+| paths | 5 | 116 -> 87 | cl100k_base | 72 | 38 | 38 (the same) |
+| paths | 6 | 139 -> 101 | cl100k_base | 86 | 45 | 44 |
+| paths | 7 | 162 -> 115 | cl100k_base | 100 | 52 | 50 |
+| paths | 20 | 471 -> 308 | cl100k_base | 282 | 143 | 128 |
+| paths | 200 | 4,891 -> 3,109 | cl100k_base | 2,802 | 1,403 | 1,208 |
+| two short strings | 1 | 30 -> 37 | cl100k_base | 21 | 12 | **16** (more) |
+| two short strings | 2 | 59 -> 50 | cl100k_base | 40 | 21 | **22** (more) |
+| two short strings | 3 | 88 -> 63 | cl100k_base | 59 | 30 | 28 |
+| two short strings | 5 | 147 -> 90 | cl100k_base | 97 | 48 | 40 |
+| two short strings | 6 | 176 -> 103 | cl100k_base | 116 | 57 | 46 |
+| two short strings | 7 | 205 -> 116 | cl100k_base | 135 | 66 | 52 |
+| two short strings | 20 | 586 -> 290 | cl100k_base | 382 | 183 | 130 |
+| two short strings | 200 | 5,851 -> 2,676 | cl100k_base | 3,802 | 1,803 | 1,210 |
+| empty key | 1 | 9 -> 16 | cl100k_base | 12 | 5 | **10** (more) |
+| empty key | 2 | 17 -> 19 | cl100k_base | 22 | 8 | **13** (more) |
+| empty key | 3 | 25 -> 22 | cl100k_base | 32 | 11 | **16** (more) |
+| empty key | 5 | 41 -> 28 | cl100k_base | 52 | 17 | **22** (more) |
+| empty key | 6 | 49 -> 31 | cl100k_base | 62 | 20 | **25** (more) |
+| empty key | 7 | 57 -> 34 | cl100k_base | 72 | 23 | **28** (more) |
+| empty key | 20 | 172 -> 85 | cl100k_base | 202 | 62 | **67** (more) |
+| empty key | 200 | 1,893 -> 907 | cl100k_base | 2,002 | 602 | **607** (more) |
+
 Caveat: generated data. What a real record set saves depends on its keys and values;
 toke-mcp's `toke_analyse` measures any one input. Whether a model reads the compressed form as
 well as it reads JSON is not measured, and no claim about that may cite this section.

@@ -31,6 +31,9 @@ saves() {
 saves "three records of three keys" "$RECORDS" $(( 2*13 + 9 + 6 - 3 - 8 - 1 ))
 saves "one record is 7 bytes longer" '[{"product_name":"Widget A","price":"29.99"}]' -7
 saves "two records of a one-letter key are 1 byte longer" '[{"a":1},{"a":2}]' -1
+saves "two records of an empty key are 2 bytes longer" '[{"":1},{"":2}]' -2
+saves "two records of a one-character key of two bytes are not longer" '[{"é":1},{"é":2}]' 0
+saves "two records of a one-character key of three bytes are shorter" '[{"日":1},{"日":2}]' 1
 
 refused() {
     local out rc=0
