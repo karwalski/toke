@@ -23,6 +23,7 @@
 #define TKC_TKI_SCAN_H
 
 #include <string.h>
+#include "stdlib/tk_c99_string.h" /* 127.439: C99 strchr & co. on glibc */
 
 /* The closing quote of the JSON string whose opening quote is at p, or NULL.
  * Escape-aware: 127.134a found that scripts/gen_tki.py writes a top-level

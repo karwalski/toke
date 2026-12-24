@@ -15,6 +15,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "tk_c99_string.h" /* 127.439: C99 strchr & co. on glibc */
 
 /* 138.61: every store and collection this glue hands out is registered in
  * the runtime's handle registry, by address (a $vecstorehandle's .path and a
