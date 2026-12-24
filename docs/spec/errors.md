@@ -853,6 +853,14 @@ literal arm that fits its siblings' narrower integer type adopts it (story
 127.632): `mt e{$a:n n;$b:m 0}` with `n:i32` is an `i32`; `3000000000` in that
 arm is E4011. Conformance: C2652.
 
+An `$err:e` binding has the matched call's error type (stories 127.585,
+127.702), so `let q=mt f() {$ok:v v;$err:e e}` with an `i64` ok value is
+E4011, in a nested match or an `if` branch as well. A match returned from a
+function of that error type is the exception: there `$err:e e` raises. An
+`$err` arm that is a call yielding a scalar is taken for a filler and not
+compared; one yielding a record, str, array or map is compared. Conformance:
+C2703.
+
 The same rule covers the two tails of an expression-`if` (spec v0.4 §C: "the
 two tails must have the same type"; story 138.22). There the message reads
 `if branches have inconsistent types: '<T1>' vs '<T2>'`, at the second

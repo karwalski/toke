@@ -3767,6 +3767,67 @@ static Type *sum_variant_payload_type(Ctx *cx, const Type *scr, const Node *arm)
 }
 
 static Type *cov_err_sum(Ctx *cx, const Node *scr, int depth);   /* 127.585 */
+/* 127.702: the error type of a fallible scrutinee when it is a record, a str
+ * or a scalar -- cov_err_sum's counterpart, which answers a sum.  Untyped,
+ * the `$err:e` binding passed every check: `$err:e e` beside an i64 arm of a
+ * let-bound, nested or differently-typed match gave the caller the error's
+ * address as an ok value.  NULL when the scrutinee's error type is not known
+ * here, or is `$none`, which has no value. */
+static Type *err_type_by_name(Ctx *cx, const char *nm) {
+    if (!nm || !cx->env->names) return NULL;
+    if (nm[0] == '$') nm++;
+    if (!*nm || !strcmp(nm, "none")) return NULL;
+    Type *t = tki_scalar_type(cx->env->arena, nm);
+    if (t) return t->kind == TY_VOID || t->kind == TY_UNKNOWN ? NULL : t;
+    if (reraise_err_shape(cx, nm) != 1) return NULL;
+    const Decl *d = type_decl_named(cx, nm);
+    if (d && d->def_node->child_count > 0) return resolve_type(cx, d->def_node->children[0]);
+    t = imported_struct_from(cx, interface_type_lookup(cx->env->names, nm), 0);
+    return t && t->field_count > 0 ? t : NULL;
+}
+static Type *err_value_type(Ctx *cx, const Node *scr, int depth) {
+    if (!scr || depth > 4) return NULL;
+    if (scr->kind == NODE_IDENT) {
+        const Node *b = fnval_binding(cx, scr);
+        if (!b || b->kind != NODE_BIND_STMT || b->child_count != 2) return NULL;
+        return err_value_type(cx, b->children[1], depth + 1);
+    }
+    const Type *rt = scr->rtype;
+    if (rt && rt->kind == TY_ERROR_TYPE && rt->name) return err_type_by_name(cx, rt->name);
+    if (scr->kind != NODE_CALL_EXPR || scr->child_count < 1 || !scr->children[0])
+        return NULL;
+    const Node *callee = scr->children[0];
+    if (callee->kind != NODE_FIELD_EXPR || callee->child_count < 2
+        || !callee->children[0] || callee->children[0]->kind != NODE_IDENT
+        || !callee->children[1] || alias_shadowed(cx, callee->children[0]))
+        return NULL;
+    char ab[128]; TOKSTR(ab, cx->src, callee->children[0]);
+    char mb[128]; TOKSTR(mb, cx->src, callee->children[1]);
+    char pb[256];
+    if (!import_module_path(cx, ab, pb, sizeof pb)) return NULL;
+    const ImportedFunc *f = imported_func_lookup(cx->env->names, ab, mb);
+    if (!f) return NULL;
+    if (f->errty) return err_type_by_name(cx, f->errty);
+    const char *bang = (f->ret && !f->abi_ret) ? strchr(f->ret, '!') : NULL;
+    return bang ? err_type_by_name(cx, bang + 1) : NULL;
+}
+/* 127.702: does `n` name the `$err` binding of an `mt` arm in force there?
+ * `$err:e e` and `$err:e <e` raise that value when its type is the enclosing
+ * function's error type; a value of a str or scalar type written any other
+ * way is an ok value, or a mismatch (`<$err(..)` raises it). */
+static int names_err_binding(Ctx *cx, const Node *n) {
+    if (!n || n->kind != NODE_IDENT) return 0;
+    const Node *b = fnval_binding(cx, n);
+    if (!b || b->kind != NODE_MATCH_ARM || b->child_count < 1 || !b->children[0]) return 0;
+    char tag[16]; TOKSTR(tag, cx->src, b->children[0]);
+    return !strcmp(tag, "err") || !strcmp(tag, "Err");
+}
+static int raises_err_binding(Ctx *cx, const Node *n, const Type *t) {
+    const Type *r = cx->fn_ret;
+    return r && r->kind == TY_ERROR_TYPE && r->name && t && !t->name
+        && t->kind != TY_UNKNOWN && !strcmp(r->name, type_name(t))
+        && names_err_binding(cx, n);
+}
 static Type *arm_bind_type(Ctx *cx, const Node *m, const Node *arm) {
     Type *u = mk_type(cx->env->arena, TY_UNKNOWN);
     if (!arm->children[0] || m->child_count < 1) return u;
@@ -3774,11 +3835,14 @@ static Type *arm_bind_type(Ctx *cx, const Node *m, const Node *arm) {
     /* 127.585: the `$err:e` binding of a call whose error type is a SUM
      * (std, user-module or local) is that sum, so a value of it is judged
      * wherever it flows -- a `mut.` copy, an argument, a return -- not only
-     * where cov_scr_sum follows it.  A record error, or an error type not
-     * known here, stays unknown, as before. */
+     * where cov_scr_sum follows it.  127.702: and of a record, a str or a
+     * scalar error type, that type.  An error type not known here stays
+     * unknown. */
     if (!strcmp(tag, "err") || !strcmp(tag, "Err")) {
         Type *es = cov_err_sum(cx, m->children[0], 0);
-        return (es && es->field_count > 0 && es->field_names) ? es : u;
+        if (es && es->field_count > 0 && es->field_names) return es;
+        es = err_value_type(cx, m->children[0], 0);           /* 127.702 */
+        return es ? es : u;
     }
     if (strcmp(tag, "ok") != 0 && strcmp(tag, "Ok") != 0) return u;
     Type *t = mt_ok_payload_type(cx, m->children[0], 0);
@@ -10362,6 +10426,7 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
                     ||lit_narrows(cx->src,node->children[0],cx->fn_ret->elem))) ok=1;
                 if (val->kind==TY_STRUCT&&cx->fn_ret->name&&val->name
                     &&strcmp(cx->fn_ret->name,val->name)==0) ok=1;
+                if (raises_err_binding(cx,node->children[0],val)) ok=1;   /* 127.702 */
             }
             if (!ok) {
                 /* AGENTS.md §6: the `fix` is populated only when it is
@@ -10515,8 +10580,10 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
              * helper that records the failure and returns false (toke-ooke
              * test_template.tk).  Its value is a filler, as `0` is below;
              * it is not compared.  This misses a real conversion call of the
-             * wrong type in an `$err` arm. */
-            if (body->kind==NODE_CALL_EXPR&&arm->children[0]) {
+             * wrong scalar type in an `$err` arm.  127.702: a call that
+             * yields a record, str, array or map is no filler -- beside an
+             * i64 arm, `$err:e wrap(e)` came back as an address. */
+            if (body->kind==NODE_CALL_EXPR&&arm->children[0]&&!ptr_kind(at)) {
                 char etag[8]; TOKSTR(etag,cx->src,arm->children[0]);
                 if (!strcmp(etag,"err")||!strcmp(etag,"Err")) continue;
             }
@@ -10531,6 +10598,13 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
                 const Node *par=parent_of(cx->fn_node,node);
                 if (par&&par->kind==NODE_RETURN_STMT) continue;
             }
+            /* 127.702: and so does the bound error itself when the error type
+             * is a str or a scalar (`i64!$str`, `$err:e e`; 127.700). */
+            if (!discarded&&cx->fn_node&&raises_err_binding(cx,body,at)
+                &&!types_equal(at,cx->fn_ret->elem)) {
+                const Node *par=parent_of(cx->fn_node,node);
+                if (par&&par->kind==NODE_RETURN_STMT) continue;
+            }
             if (!arm_type) { arm_type=at; arm_body=body; continue; }
             /* The null filler: a literal `0` or `false` arm beside an arm of
              * a pointer type (str, array, map, struct) is the idiom
@@ -10539,7 +10613,11 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
              * guarded by an earlier ok/err check).  Tolerated, and the
              * pointer type becomes the one later arms are compared with. */
             if (ptr_kind(arm_type)&&null_filler(cx,body)) continue;
-            if (ptr_kind(at)&&null_filler(cx,arm_body)) { arm_type=at; arm_body=body; continue; }
+            /* 127.702: but not a filler in the `$ok` arm beside the error's
+             * own value: the match is typed from its `$ok` arm, so the
+             * pointer came back as an integer. */
+            if (ptr_kind(at)&&null_filler(cx,arm_body)
+                &&!names_err_binding(cx,body)) { arm_type=at; arm_body=body; continue; }
             /* E4011 only where the match's value is used.  A match standing
              * as a statement discards its value, and its arms are free to be
              * a void call in one arm and a value in another. */

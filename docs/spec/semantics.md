@@ -658,7 +658,12 @@ error union type. Its semantics are:
 ### 5.3 Match on Error Types
 
 STUB: Matching on error union variants (e.g., `mt result { $ok:v expr; $err:e expr }`)
-is planned but not yet formalized. The type checker validates exhaustiveness
+is planned but not yet formalized. The binding `e` of an `$err:e` arm has the
+matched call's error type, whatever that is -- a sum, a record, a str or a
+scalar (127.585, 127.702) -- so an arm that yields it beside an ok value of
+another type is `[errors.md E4011]`. In a match that is itself returned from a
+function of that error type, `$err:e e` raises it, as `$err:e <e` does. The
+type checker validates exhaustiveness
 for `bool` scrutinees and, since 127.581, for sum scrutinees including the
 error sum bound by an `$err` arm (§8.2).
 

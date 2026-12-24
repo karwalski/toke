@@ -684,6 +684,11 @@ holds for the two branches of an expression-`if` whose value is used
 (`let v=if(c){ n }el{ "s" }`): the message then reads
 `if branches have inconsistent types: '<T1>' vs '<T2>'`.
 
+The binding of an `$err:e` arm has the matched call's error type (story
+127.702), so `let q=mt f() {$ok:v v;$err:e e}` is E4011 when the ok value is
+of another type. Yield a value of the ok type, or leave the function with
+`$err:e <e`.
+
 **Fix:** Ensure all arms (or both `if` branches) yield the same type, using explicit casts if needed.
 
 ---
