@@ -296,6 +296,7 @@ static CompressStatus walk_records(Scan *sc, Keys *keys, size_t *records, FILE *
 CompressStatus compress_records(const char *in, size_t len, FILE *out,
                                 CompressRefusal *refusal)
 {
+    if (len > COMPRESS_JSON_MAX) return COMPRESS_TOO_BIG;
     Scan sc = { in, len, 0, refusal };
     Keys keys = { NULL, 0, 0 };
     size_t records = 0;
@@ -366,6 +367,7 @@ static int walk_lines(Scan *sc, const Keys *keys, size_t records, uint64_t *valu
 CompressStatus decompress_records(const char *in, size_t len, FILE *out,
                                   CompressRefusal *refusal)
 {
+    if (len > COMPRESS_FORM_MAX) return COMPRESS_TOO_BIG;
     Scan sc = { in, len, 0, refusal };
     Keys keys = { NULL, 0, 0 };
     size_t records = 0;
@@ -389,8 +391,8 @@ CompressStatus decompress_records(const char *in, size_t len, FILE *out,
     if (st != COMPRESS_OK) goto done;
 
     /* Every record repeats every key, so a small hostile form could stand for
-     * terabytes.  Each factor is at most COMPRESS_MAX_BYTES: no overflow. */
-    if (1 + records * (key_bytes + 2 * (uint64_t)keys.n + 2) + value_bytes > COMPRESS_MAX_BYTES) {
+     * terabytes.  Each factor is at most COMPRESS_FORM_MAX: no overflow. */
+    if (1 + records * (key_bytes + 2 * (uint64_t)keys.n + 2) + value_bytes > COMPRESS_JSON_MAX) {
         refuse(&sc, MAGIC_LEN, "the JSON would be larger than any input --compress accepts");
         st = COMPRESS_REFUSED;
         goto done;

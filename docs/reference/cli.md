@@ -49,7 +49,9 @@ TK:JSON:2
 **Accepted:** one JSON array of one or more objects, in UTF-8, where every object has the
 first one's keys, in the same order and spelled the same way, and every value is a string,
 a number, `true`, `false` or `null`. There is no limit on the number or length of keys,
-values or records; the input as a whole must be under 2 GiB.
+values or records, only one on the input as a whole: 2,147,483,640 bytes, just under 2 GiB,
+so that the form, at most 7 bytes longer, is never more than `--decompress` reads. A larger
+input is refused with [E9010](/docs/reference/errors/#e9010).
 
 **Refused:** everything else. That includes prose, CSV, JSON lines, a lone object, an empty
 array, an object with no keys, a nested array or object, records whose keys differ or come
@@ -70,7 +72,7 @@ form older versions wrote (`TK:JSON:2 a,b`, `TK:CSV:`, `TK:RAW:`, `TK:P`), is re
 [E9040](/docs/reference/errors/#e9040). There is no checksum: a changed value that is still
 valid JSON is not noticed. A short text can stand for a long one, because every record
 repeats every key; the JSON is written as it is made, not held in memory, and a text that
-stands for 2 GiB or more is refused.
+stands for more JSON than `--compress` accepts is refused.
 
 **Size:** the keys are what is saved, so the more records there are and the longer the keys,
 the more it helps. Compared with compact JSON a single record always gets longer, by 7

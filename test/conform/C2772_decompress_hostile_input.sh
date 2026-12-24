@@ -7,11 +7,19 @@
 #    input in a heap block of exactly its size.  Inputs: every prefix of two
 #    forms and of the JSON they stand for, 60,000 seeded mutations of these
 #    (bytes changed, removed, inserted, swapped), and numbers of records that
-#    do not fit in 64 bits.  For each: a refusal writes nothing and points
-#    inside the input; an acceptance is exact, that is, compress(decompress(x))
-#    is x, and decompress(compress(y)) is what compress reads as y again.
+#    do not fit in 64 bits.  Also 30,000 mutations of a single record, whose
+#    form is the one that grows most.  For each: a refusal writes nothing and
+#    points inside the input; an acceptance is exact, that is,
+#    compress(decompress(x)) is x, and decompress(compress(y)) is what compress
+#    reads as y again.
+#    And the limits: the most a form was longer than its JSON is what the limits
+#    of the two directions differ by, so what --compress accepts at its limit
+#    --decompress can still read (until the review of 131.168 both limits were
+#    2^31-1, and a record of that many bytes could not be restored); each
+#    direction takes input of its limit and refuses one byte more unread.
 # 2. A form of 200 KB that stands for over 2 GiB of JSON (every record repeats
-#    every key) is refused before anything is written.
+#    every key) is refused before anything is written; one that stands for the
+#    largest JSON --compress accepts is restored, and for one byte more refused.
 # 3. A form that stands for 200 MB is restored without holding it: the peak
 #    resident size stays under 64 MB.
 # 4. 600,000 keys in one record, all different or with the last one a
@@ -47,6 +55,7 @@ cat > "${WORK}/drv.c" <<'C'
 typedef CompressStatus Fn(const char *, size_t, FILE *, CompressRefusal *);
 typedef struct { char *p; size_t n; CompressStatus st; } Out;
 static unsigned long accepted, refused;
+static size_t growth;                    /* the most a form was longer than its JSON */
 
 static void die(const char *what, const char *in, size_t n) {
     printf("%s, for: ", what);
@@ -72,6 +81,7 @@ static int feed(Fn *fn, Fn *inverse, const char *in, size_t n) {
     int ok = a.st == COMPRESS_OK;
     if (ok) {
         accepted++;
+        if (fn == compress_records && a.n > n && a.n - n > growth) growth = a.n - n;
         Out b = run(inverse, a.p, a.n);
         if (b.st != COMPRESS_OK) die("the result is refused by the other direction", in, n);
         if (fn == decompress_records) {
@@ -94,9 +104,10 @@ static unsigned rnd(unsigned n) {
 int main(void) {
     static const char *const json[] = {
         "[{\"a\":1,\"b\":\"x,\\n\"},{\"a\":-2.5e+10,\"b\":null},{\"a\":true,\"b\":\"\\u00e9\\ud83d\\ude00\xc3\xa9\xf0\x9f\x98\x80\"}]",
-        " [ {\"k,\\\"\" : \"\" , \"\":0} , {\"k,\\\"\":false,\"\":\"$PERSON_1\"} ]\n" };
+        " [ {\"k,\\\"\" : \"\" , \"\":0} , {\"k,\\\"\":false,\"\":\"$PERSON_1\"} ]\n",
+        "[{\"id\":-1,\"s\":\"\"}]" };
     static const char bits[] = "\"\\,:{}[]\n\t 019-+.eEutfnTKJSON\x80\xc3\xf0\xff";
-    for (int i = 0; i < 2; i++) {
+    for (int i = 0; i < 3; i++) {
         Out form = run(compress_records, json[i], strlen(json[i]));
         if (form.st != COMPRESS_OK) die("a seed is refused", json[i], strlen(json[i]));
         for (int way = 0; way < 2; way++) {
@@ -132,6 +143,21 @@ int main(void) {
         int n = snprintf(buf, sizeof buf, "TK:JSON:%s\n\"a\"\n1\n", counts[i]);
         if (feed(decompress_records, compress_records, buf, (size_t)n)) die("a record count wrapped", buf, (size_t)n);
     }
+    if (growth != COMPRESS_FORM_MAX - COMPRESS_JSON_MAX) {
+        printf("a form was %zu bytes longer than its JSON, the limits differ by %zu\n",
+               growth, COMPRESS_FORM_MAX - COMPRESS_JSON_MAX);
+        return 1;
+    }
+    /* This text is refused at its start: neither length is ever read. */
+    static const char no[] = "not either form of it";
+    CompressRefusal r;
+    if (compress_records(no, COMPRESS_JSON_MAX, stdout, &r) != COMPRESS_REFUSED ||
+        compress_records(no, COMPRESS_JSON_MAX + 1, stdout, &r) != COMPRESS_TOO_BIG ||
+        decompress_records(no, COMPRESS_FORM_MAX, stdout, &r) != COMPRESS_REFUSED ||
+        decompress_records(no, COMPRESS_FORM_MAX + 1, stdout, &r) != COMPRESS_TOO_BIG) {
+        printf("a direction does not take exactly the input up to its limit\n");
+        return 1;
+    }
     printf("ok, %s\n", accepted > 1000 && refused > 1000 ? "both outcomes over 1,000 times" : "but one outcome was rare");
     return 0;
 }
@@ -144,7 +170,7 @@ if [ "${rc}" -ne 0 ]; then
 else
     out="$(ASAN_OPTIONS=detect_leaks=0 tk_run "${WORK}/drv" 2>&1)" || rc=$?
     if [ "${rc}" -eq 0 ] && [ "${out}" = "ok, both outcomes over 1,000 times" ]; then
-        pass "1 prefixes, 60,000 mutations and huge counts under ASan and UBSan"
+        pass "1 prefixes, 90,000 mutations, huge counts and the limits under ASan and UBSan"
     else
         fail "1 driver: rc $(tk_rc "${rc}"): $(printf '%s' "${out}" | head -c 1500)"
     fi
@@ -185,6 +211,15 @@ check("3 200 MB restored in under 64 MB", (p.returncode, size) == (0, want) and 
 got = tkc("--decompress", form(100_000, 50_000))
 check("2 200 KB that stand for over 2 GiB are refused", got == (1, 0, "E9040"), got)
 
+LIMIT = 2_147_483_640                       # COMPRESS_JSON_MAX
+head, base = form(107_367, 20_000), 1 + 20_000 * (107_369 + 5)
+got = []
+for extra in (LIMIT - base, LIMIT - base + 1):   # the last value is this much longer than 1 digit
+    with open(os.devnull, "wb") as null:
+        got.append(tkc("--decompress", head[:-1] + b"1" * extra + b"\n", null))
+check("2b JSON of exactly the largest input is restored, one byte more refused",
+      got == [(0, 0, b""), (1, 0, "E9040")], got)
+
 keys = [b'"%06d"' % i for i in range(600_000)]
 got = []
 for ks in (keys, keys[:-1] + keys[:1]):
@@ -197,7 +232,7 @@ want = [(0, 0, b""), (0, 0, b""), (1, 0, "E9039"), (1, 0, "E9040")]
 check("4 600,000 keys, different or with one duplicate, are judged in time", got == want, got)
 sys.exit(1 if fails else 0)
 PY
-if [ $? -eq 0 ]; then PASS=$((PASS + 3)); else FAIL=$((FAIL + 1)); fi
+if [ $? -eq 0 ]; then PASS=$((PASS + 4)); else FAIL=$((FAIL + 1)); fi
 
 echo "------------------------------------------------------------"
 echo "C2772: ${PASS} passed, ${FAIL} failed"

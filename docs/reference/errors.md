@@ -2011,7 +2011,8 @@ number of records, a line of keys, and a line of values per record, each line en
 line break. Anything else, such as a text cut short, a line with too many or too few values,
 or a form of an earlier version (`TK:JSON:2 a,b`, `TK:CSV:`, `TK:RAW:`, `TK:P`), gets this
 record at the first byte that is wrong, nothing on standard output, and exit code 1. So does
-a text that stands for 2 GiB of JSON or more. No `fix`: compress the original again.
+a text that stands for more JSON than `--compress` accepts, 2,147,483,640 bytes. No `fix`:
+compress the original again.
 
 ### E9041
 

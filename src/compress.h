@@ -11,7 +11,8 @@
  *   - every value is a string, a number, true, false or null.
  * Nothing else is accepted: not a lone object, an empty array, an empty
  * object, a nested array or object, a scalar, JSON lines, CSV or prose.  There
- * is no limit on the number or length of keys, values or records.
+ * is no limit on the number or length of keys, values or records, only one on
+ * the input as a whole: COMPRESS_JSON_MAX bytes.
  *
  * FORM.  Every line ends in one '\n', the last one included:
  *
@@ -31,9 +32,11 @@
  * SIZE.  For m records of n keys, whose key texts take K bytes and whose
  * record count has d digits, the form is (m-1)K + mn + 2m - n - 8 - d bytes
  * shorter than compact JSON.  One record is therefore always 7 bytes longer;
- * two are longer only when they have a single key of at most one character;
- * three or more are always shorter.  Input that grows is still written: what is
- * accepted depends on its shape, not on its size.
+ * two are longer only when they have a single key of at most one byte; three
+ * or more are always shorter.  Tokens do not follow bytes: a form that is
+ * shorter can take more of them, whatever the number of records.  Input that
+ * grows is still written: what is accepted depends on its shape, not on its
+ * size.
  */
 
 #ifndef TK_COMPRESS_H
@@ -43,15 +46,18 @@
 #include <stddef.h>
 #include <stdio.h>
 
-/* Largest input either function takes, and largest JSON decompress_records
- * restores.  A diagnostic's byte offset is an int; and as the restored JSON is
- * never longer than the text that was compressed, a form that would restore to
- * more than this was not written by compress_records. */
-#define COMPRESS_MAX_BYTES ((size_t)INT_MAX)
+/* Largest form decompress_records takes: a diagnostic's byte offset is an int. */
+#define COMPRESS_FORM_MAX ((size_t)INT_MAX)
+/* Largest JSON compress_records takes: a form is at most 7 bytes longer (SIZE),
+ * so whatever is compressed can be restored.  Also the largest JSON
+ * decompress_records restores: compressing never makes the JSON longer, so a
+ * form that stands for more was not written by compress_records. */
+#define COMPRESS_JSON_MAX (COMPRESS_FORM_MAX - 7)
 
 typedef enum {
     COMPRESS_OK = 0,
     COMPRESS_REFUSED,   /* the input is not what the function accepts */
+    COMPRESS_TOO_BIG,   /* it is over the function's limit above      */
     COMPRESS_NOMEM      /* out of memory                              */
 } CompressStatus;
 
@@ -62,10 +68,10 @@ typedef struct {
 } CompressRefusal;
 
 /*
- * Write `in` (len <= COMPRESS_MAX_BYTES) to `out` in the other form.  The whole
- * input is checked before the first byte is written, so unless the result is
- * COMPRESS_OK nothing was written; on COMPRESS_REFUSED *refusal is set.  A
- * failed write is for the caller to find (ferror, fflush).
+ * Write `in` to `out` in the other form.  The whole input is checked before
+ * the first byte is written, so unless the result is COMPRESS_OK nothing was
+ * written; on COMPRESS_REFUSED *refusal is set.  A failed write is for the
+ * caller to find (ferror, fflush).
  *
  * Time is linear in input plus output, apart from a sort of one record's keys;
  * memory is one entry per key, whatever the number of records.

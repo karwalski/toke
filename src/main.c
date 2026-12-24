@@ -1255,24 +1255,24 @@ static int run_compress(int decompress)
     size_t len = 0;
     int big = 0;
     /* 127.263: not a blocking read of stdin, which can hang on a FIFO */
-    char *in = tk_read_stream(stdin, COMPRESS_MAX_BYTES, &len, &big);
-    if (!in) {
-        if (big) {
-            snprintf(msg, sizeof msg, "compiler limit exceeded: %s reads at most %zu bytes",
-                     mode, COMPRESS_MAX_BYTES);
-            diag_emit(DIAG_ERROR, E9010, 0, 0, 0, msg, (void *)0);
-            return ECOMPILE;
-        }
+    char *in = tk_read_stream(stdin, COMPRESS_FORM_MAX, &len, &big);
+    if (!in && !big) {
         snprintf(msg, sizeof msg, "%s could not read standard input", mode);
         diag_emit(DIAG_ERROR, E9042, 0, 0, 0, msg, (void *)0);
         return EINTERNAL;
     }
 
     CompressRefusal refusal = { 0, "" };
-    CompressStatus st = decompress ? decompress_records(in, len, stdout, &refusal)
+    CompressStatus st = big ? COMPRESS_TOO_BIG
+                      : decompress ? decompress_records(in, len, stdout, &refusal)
                                    : compress_records(in, len, stdout, &refusal);
     int rc = 0;
-    if (st == COMPRESS_REFUSED) {
+    if (st == COMPRESS_TOO_BIG) {
+        snprintf(msg, sizeof msg, "compiler limit exceeded: %s reads at most %zu bytes",
+                 mode, decompress ? COMPRESS_FORM_MAX : COMPRESS_JSON_MAX);
+        diag_emit(DIAG_ERROR, E9010, 0, 0, 0, msg, (void *)0);
+        rc = ECOMPILE;
+    } else if (st == COMPRESS_REFUSED) {
         int line = 1, col = 1;
         for (size_t i = 0; i < refusal.at; i++) {
             if (in[i] == '\n') { line++; col = 1; } else col++;
