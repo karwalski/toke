@@ -1298,21 +1298,22 @@ static int run_compress(int decompress)
 
 /*
  * compress_cli — the whole command line of `tkc --compress` / `--decompress`,
- * or -1 when it has neither flag (or asks for --help or --version).  These
- * modes read standard input and write standard output, so the only argument
- * that means anything beside the mode is --diag-json or --diag-text; any other
- * is E9041, not ignored: with `--out f` a caller would look for a file that
- * was never written.  tkc.toml sets limits for compiling and is not read.
+ * or -1 when it has neither flag.  These modes read standard input and write
+ * standard output, so the only argument that means anything beside the mode is
+ * --diag-json or --diag-text; any other is E9041, not ignored: with `--out f` a
+ * caller would look for a file that was never written.  --help and --version
+ * answer only when nothing else is wrong: in `--compress x.toke --out --help`
+ * --help is a file name.  tkc.toml sets limits for compiling and is not read.
  */
 static int compress_cli(int argc, char **argv)
 {
-    const char *mode = NULL, *format = NULL;
+    const char *mode = NULL, *format = NULL, *info = NULL;
     int stray = 0;
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i];
-        if (!strcmp(a, "--help") || !strcmp(a, "--version")) return -1;
         const char **slot = !strcmp(a, "--compress") || !strcmp(a, "--decompress") ? &mode
-                          : !strcmp(a, "--diag-json") || !strcmp(a, "--diag-text") ? &format : NULL;
+                          : !strcmp(a, "--diag-json") || !strcmp(a, "--diag-text") ? &format
+                          : !strcmp(a, "--help") || !strcmp(a, "--version") ? &info : NULL;
         if (slot && (!*slot || !strcmp(*slot, a))) *slot = a;
         else if (!stray) stray = i;
     }
@@ -1325,6 +1326,11 @@ static int compress_cli(int argc, char **argv)
                  "and takes no other argument than --diag-json or --diag-text", stray, mode);
         diag_emit(DIAG_ERROR, E9041, 0, 0, 0, msg, (void *)0);
         return EUSAGE;
+    }
+    if (info) {
+        if (!strcmp(info, "--help")) print_help();
+        else print_version(0);
+        return 0;
     }
     return run_compress(!strcmp(mode, "--decompress"));
 }
@@ -2213,8 +2219,6 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--from-tkir"))       from_tkir = 1;
         else if (!strcmp(argv[i], "--read-tkir"))       read_tkir = 1;
         else if (!strcmp(argv[i], "--migrate"))         migrate = 1;
-        else if (!strcmp(argv[i], "--compress") || !strcmp(argv[i], "--decompress")) continue;
-            /* only beside --help or --version: compress_cli has had the rest */
         else if (!strcmp(argv[i], "--companion"))    companion = 1;
         else if (!strcmp(argv[i], "--companion-out")) {
             companion = 1;

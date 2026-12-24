@@ -34,7 +34,8 @@ see [Build Dependencies](/docs/compiler/build-deps/), "Linking a program yoursel
 `tkc --compress` reads JSON records on standard input and writes them with the keys given
 once, for a prompt or any other place where text is paid for by length. `tkc --decompress`
 restores the JSON. The only argument either takes is `--diag-json` or `--diag-text`; any
-other is refused with [E9041](/docs/reference/errors/#e9041).
+other is refused with [E9041](/docs/reference/errors/#e9041). (`--help` or `--version` alone
+beside a mode answers as usual.)
 
 ```sh
 printf '%s' '[{"id":1,"name":"$PERSON_1"},{"id":2,"name":"Lee, J"}]' | tkc --compress

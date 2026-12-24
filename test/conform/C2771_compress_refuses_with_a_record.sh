@@ -18,7 +18,11 @@
 # --diag-text; and that --compress-stream, which packed only prose, is gone
 # (exit 3, no output).
 #
-# Negative control: TKC=<a tkc built at 613fa47e>: every check fails.
+# --help and --version answer beside a mode, but do not excuse another argument:
+# `--compress x.toke --out --help` compiled x.toke to a file named --help.
+#
+# Negative control: TKC=<a tkc built at 613fa47e>: every check fails but
+# "--help and --version still answer beside them", which guards what worked.
 #
 # Story: 131.168, 127.710, 127.711
 set -uo pipefail
@@ -143,6 +147,15 @@ with tempfile.TemporaryDirectory() as empty:
     got = [run([C], input=json_in, cwd=empty), run([D], input=b'TK:JSON:1\n"a"\n1\n', cwd=empty)]
     check("a broken tkc.toml, which they do not use, does not stop them",
           [None if got == [(0, b'TK:JSON:1\n"a"\n1\n', b""), (0, json_in, b"")] else str(got)])
+with tempfile.TemporaryDirectory() as src:
+    with open(os.path.join(src, "x.toke"), "w") as f:
+        f.write("m=r;f=main():i64{<0};")
+    got = [is_record(run(a, input=json_in, cwd=src), 3, "E9041") for f in (C, D) for a in
+           ([f, "x.toke", "--out", "--help"], ["x.toke", "--out", "--version", f], [f, "-I", "--help", "x.toke"],
+            [f, "--target", "--help", "x.toke"], [f, "--bogus", "--help"], ["--help", f, "--bogus"],
+            [f, "--config=nope", "--help"], [f, "--version", "--json"], [f, "--help", "--version"], [C, D, "--help"])]
+    check("E9041: --help or --version does not excuse another argument, and nothing is compiled",
+          got + [None if os.listdir(src) == ["x.toke"] else str(os.listdir(src))])
 check("--help and --version still answer beside them",
       [None if g[0] == 0 and g[1].startswith(w) and not g[2] else str(g)[:300]
        for g, w in ((run([C, "--help"]), run(["--help"])[1]), (run([D, "--version"]), run(["--version"])[1]))])

@@ -2027,7 +2027,8 @@ These modes read standard input and write standard output, so the only argument 
 is `--diag-json` or `--diag-text`. Any other is refused, not ignored: both modes at once, a
 file, `--out` (no file would be written), `--diag-sarif` (it writes where the result goes),
 `--fmt`, `--config=`, an unknown flag. The message gives the number of the first argument
-that does not belong, counted from 1. Nothing is read or written, and the exit code is 3.
+that does not belong, counted from 1. `--help` or `--version` beside a mode answers as usual
+when no other argument is wrong. Nothing is read or written, and the exit code is 3.
 No `fix`.
 
 ### E9042
