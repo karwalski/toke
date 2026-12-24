@@ -11,8 +11,9 @@
 # discards both values and may mix them; `$err:e <failed(e)` leaves the
 # function instead of supplying a value.
 #
-# Negative control: TKC=<integrate/wave-iii-1224 1617a97a's toke> -- 9 red:
-# all but the "stays" rows.
+# Negative control: TKC=<integrate/wave-iii-1224 1617a97a's toke> -- 22 red:
+# all but the "stays" rows.  The getor, contains and `!` rows were missed at
+# first (review): infer() has no type for them, and an unknown arm was skipped.
 #
 # Story: 127.724
 
@@ -82,6 +83,26 @@ it stays: a statement|ok|f=a(n:i64):$str{mt ss(n){$ok:v io.println(v);$err:e cnt
 it stays: a statement in parentheses|ok|f=a(n:i64):$str{(mt ss(n){$ok:v 0;$err:e fr(e)});<"d"};
 it stays: a call of the arm's type|ok|f=a(n:i64):$str{<mt ss(n){$ok:v v;$err:e sf()}};
 it stays: a returned call|ok|f=a(n:i64):bool{let v=mt ss(n){$ok:v v;$err:e <fr(e)};<v.len>0};
+a map's getor|E4011:str:i64|f=a(m:@($str:i64)):$str{<mt ss(1){$ok:v v;$err:e m.getor("k";1)}};
+a map's getor beside a record|E4011:rec:i64|f=a(m:@($str:i64)):i64{let v=mt rr(1){$ok:v v;$err:e m.getor("k";1)};<v.x};
+a getor written first|E4011:i64:str|f=a(m:@($str:i64)):$str{<mt ss(1){$err:e m.getor("k";1);$ok:v v}};
+a getor of records|E4011:str:rec|f=a(m:@($str:$rec)):$str{<mt ss(1){$ok:v v;$err:e m.getor("k";$rec{x:1;y:2})}};
+an array's contains|E4011:str:bool|f=a(n:i64):$str{<mt ss(n){$ok:v v;$err:e @(1;2).contains(1)}};
+an array's indexof|E4011:str:i64|f=a(n:i64):$str{<mt ss(n){$ok:v v;$err:e @(1;2).indexof(1)}};
+a str's starts|E4011:str:bool|f=a(n:i64):$str{<mt ss(n){$ok:v v;$err:e e.starts("a")}};
+a std call with !|E4011:str:i64|f=a(n:i64):$str!$parseerr{let v=mt ss(n){$ok:v v;$err:e s.toint("7")!$parseerr};<v};
+a user call with !|E4011:str:i64|f=a(n:i64):$str!$rec{let v=mt ss(n){$ok:v v;$err:e bad(0)!$rec};<v};
+arithmetic on a getor|E4011:str:i64|f=a(m:@($str:i64)):$str{<mt ss(1){$ok:v v;$err:e m.getor("k";1)+1}};
+a let of a getor|E4011:str:i64|f=a(m:@($str:i64)):$str{let k=m.getor("k";1);<mt ss(1){$ok:v v;$err:e k}};
+a counter|E4011:str:i64|f=a(n:i64):$str{let k=mut.1;k=k+n;<mt ss(n){$ok:v v;$err:e k}};
+an if of getors|E4011:str:i64|f=a(m:@($str:i64)):$str{<mt ss(1){$ok:v v;$err:e if(1>0){m.getor("k";1)}el{m.getor("j";2)}}};
+an if branch|E4011:str:i64|f=a(m:@($str:i64)):$str{<if(m.len>3){"a"}el{m.getor("k";1)}};
+it stays: a getor of the arm's type|ok|f=a(m:@($str:$str)):$str{<mt ss(1){$ok:v v;$err:e m.getor("k";"d")}};
+it stays: a getor beside an i64|ok|f=a(m:@($str:i64)):i64{<mt bs(1){$ok:v v;$err:e m.getor("k";1)}};
+it stays: a length beside an i64|ok|f=a(n:i64):i64{<mt bs(n){$ok:v v;$err:e s.len(e)}};
+it stays: contains beside a bool|ok|f=a(n:i64):bool{<mt bb(n){$ok:v v;$err:e @(1;2).contains(1)}};
+it stays: f64 arithmetic on an untyped operand|ok|f=a(m:@($str:$f64)):f64{let t=mut.0.0;t=t+m.getor("k";1.0);<if(m.len>0){t/(m.len as f64)}el{0.0}};
+it stays: a statement with a getor|ok|f=a(m:@($str:i64)):$str{mt ss(1){$ok:v io.println(v);$err:e m.getor("k";1)};<"d"};
 L
 
 echo

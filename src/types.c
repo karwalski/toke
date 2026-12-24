@@ -3559,7 +3559,21 @@ static Type *repr_value_type(Type *v) {
  * adopts it.  The receiver is inferred so a chained receiver
  * (`mm.getor(a;d).getor(b;0.0)`, `n.get("o").getor("i";0.0)`) carries its
  * own type too. */
+static Type *map_getor_value(Ctx *cx, const Node *call);
 static Type *map_getor_type(Ctx *cx, const Node *call) {
+    Type *v = map_getor_value(cx, call);
+    /* 127.379: a map of FUNCTION values (`@("i":inc;"d":dbl)`) yields the
+     * signature too, so `let f=t.getor("d";inc); f(4)` is a function-value
+     * call (fnval_bind_sig), as `t.get` through `mt` and a same-module
+     * function value are.  Left unknown, the call lowered as its argument
+     * and printed 4 for 8. */
+    if (func_has_sig(v)) return v;
+    /* 127.571: and a map of task handles, whose element is read as `h()`. */
+    if (v && v->kind == TY_TASK) return v;
+    return repr_value_type(v);
+}
+/* The map's value type itself, whatever it is. */
+static Type *map_getor_value(Ctx *cx, const Node *call) {
     const Node *cal = call->children[0];
     if (!cal || cal->kind != NODE_FIELD_EXPR || cal->child_count < 2
         || !cal->children[0] || !cal->children[1]) return NULL;
@@ -3576,15 +3590,7 @@ static Type *map_getor_type(Ctx *cx, const Node *call) {
     Type *rt = slot_union_base(infer(cx, rv));
     if (!rt || rt->kind != TY_MAP || rt->field_count < 1 || !rt->field_types)
         return NULL;
-    /* 127.379: a map of FUNCTION values (`@("i":inc;"d":dbl)`) yields the
-     * signature too, so `let f=t.getor("d";inc); f(4)` is a function-value
-     * call (fnval_bind_sig), as `t.get` through `mt` and a same-module
-     * function value are.  Left unknown, the call lowered as its argument
-     * and printed 4 for 8. */
-    if (func_has_sig(rt->field_types[0])) return rt->field_types[0];
-    /* 127.571: and a map of task handles, whose element is read as `h()`. */
-    if (rt->field_types[0] && rt->field_types[0]->kind == TY_TASK) return rt->field_types[0];
-    return repr_value_type(rt->field_types[0]);
+    return rt->field_types[0];
 }
 
 /*
@@ -3941,6 +3947,7 @@ static int mt_lit_arms_narrow(const char *src, const Node *m, int end,
  * guarded elsewhere, and an `if` has no such side.  No `fix`: which branch
  * is wrong is not decidable (errors.md E4011).
  */
+static Type *untyped_value(Ctx *cx, const Node *n, int depth);        /* 127.724 */
 static const Node *if_branch_tail_expr(const Node *br) {
     if (!br || br->kind != NODE_STMT_LIST) return NULL;
     const Node *tail = NULL;
@@ -3956,6 +3963,10 @@ static void if_tails_agree(Ctx *cx, const Node *ifn, const Type *a, const Type *
     if (!eb && bb->kind != NODE_IF_STMT) return;
     a = judged(cx, ea ? ea : ba, a);                                  /* 127.714 */
     b = judged(cx, eb ? eb : bb, b);
+    int ua = !a || a->kind == TY_UNKNOWN, ub = !b || b->kind == TY_UNKNOWN;
+    if (ua) a = untyped_value(cx, ea ? ea : ba, 0);                   /* 127.724 */
+    if (ub) b = untyped_value(cx, eb ? eb : bb, 0);
+    if ((ua || ub) && is_integer(a) && is_integer(b)) return;
     if (!a || !b || a->kind == TY_UNKNOWN || b->kind == TY_UNKNOWN
         || a->kind == TY_VOID || b->kind == TY_VOID) return;
     if (types_equal(a, b)) return;
@@ -4782,6 +4793,112 @@ static int mt_sum_elem_lookup(Ctx *cx, const Node *subj, const Type *scr,
         if (vn && (!strcmp(vn, "ok") || !strcmp(vn, "err"))) return 0;
     }
     return scr_is_array_get(cx, subj, 0);
+}
+
+/*
+ * untyped_value (127.724, review) -- the type of the value `n` yields where
+ * infer() leaves it unknown but the call or operand states it, or NULL.  Used
+ * only to compare the branches of an `mt` or `if`: `$err:e m.getor("k";1)`,
+ * `xs.contains(1)`, `s.toint("7")!$e` and a name bound to one were skipped as
+ * unresolved, and beside a str arm their integer was used as a pointer.
+ */
+static Type *std_scalar_ret_any(Ctx *cx, const Node *call);
+static Type *sc_recv_type(Ctx *cx, const Node *call);
+static const Type *recv_method_recv(Ctx *cx, const Node *call, char member[128]);
+/* `e.starts(p)` with `e` a str, array or map an arm in force binds. */
+static int arm_value_recv(Ctx *cx, const Node *call, char member[128]) {
+    const Node *cal = call->child_count > 0 ? call->children[0] : NULL;
+    if (!cal || cal->kind != NODE_FIELD_EXPR || cal->child_count < 2 || !cal->children[0]
+        || cal->children[0]->kind != NODE_IDENT || !cal->children[1]) return 0;
+    char nb[128]; TOKSTR(nb, cx->src, cal->children[0]);
+    const Type *t = arm_bind_lookup(cx, nb, (int)strlen(nb), cal->children[0]);
+    if (!t || (t->kind != TY_STR && t->kind != TY_ARRAY && t->kind != TY_MAP)) return 0;
+    char mb[128]; TOKSTR(mb, cx->src, cal->children[1]);
+    memcpy(member, mb, sizeof mb);
+    return 1;
+}
+static Type *untyped_value(Ctx *cx, const Node *n, int depth) {
+    if (!n || depth > 8) return NULL;
+    Arena *A = cx->env->arena;
+    if (n->rtype && n->rtype->kind != TY_UNKNOWN)
+        return tk_type_has_unknown(n->rtype) ? NULL : n->rtype;
+    switch (n->kind) {
+    case NODE_INT_LIT: return mk_type(A, TY_I64);
+    case NODE_CALL_EXPR: {
+        Type *t = std_scalar_ret_any(cx, n);
+        if (t) return t;
+        t = call_decl_ret_type(cx, n);
+        if (t) return t->kind == TY_ERROR_TYPE || tk_type_has_unknown(t) ? NULL : t;
+        t = map_getor_value(cx, n);
+        if (!t) t = sc_recv_type(cx, n);
+        /* the methods that answer a scalar whatever they are asked of, also of
+         * a name an arm binds, which recv_method_recv does not follow */
+        char m[128];
+        if (!t && (recv_method_recv(cx, n, m) || arm_value_recv(cx, n, m))) {
+            static const char *const bs[] = { "contains", "starts", "ends", "eq", NULL };
+            static const char *const is[] = { "len", "indexof", "find", "charat", NULL };
+            for (int i = 0; bs[i]; i++) if (!strcmp(m, bs[i])) t = mk_type(A, TY_BOOL);
+            for (int i = 0; is[i]; i++) if (!strcmp(m, is[i])) t = mk_type(A, TY_I64);
+        }
+        return t && t->kind != TY_UNKNOWN && !tk_type_has_unknown(t) ? t : NULL;
+    }
+    case NODE_PROPAGATE_EXPR: {
+        const Type *u = n->child_count > 0 ? held_union(cx, n->children[0]) : NULL;
+        Type *t = u ? u->elem : NULL;
+        return t && t->kind != TY_UNKNOWN && !tk_type_has_unknown(t) ? t : NULL;
+    }
+    case NODE_IDENT: {
+        const Node *b = fnval_binding(cx, n);
+        if (!b || b->child_count != 2 || !b->children[1]) return NULL;
+        if (b->kind == NODE_BIND_STMT) return untyped_value(cx, b->children[1], depth + 1);
+        /* a `mut` or a loop counter begun with an integer holds a number, or
+         * a union of one */
+        if ((b->kind != NODE_MUT_BIND_STMT && b->kind != NODE_LOOP_INIT)
+            || b->children[1]->kind != NODE_INT_LIT) return NULL;
+        HeldSeen seen; seen.n = 0; seen.when = HELD_EVER;
+        return held_union_rec(cx, n, &seen) ? NULL : mk_type(A, TY_I64);
+    }
+    case NODE_UNARY_EXPR:
+        return n->child_count > 0 ? untyped_value(cx, n->children[0], depth + 1) : NULL;
+    case NODE_BINARY_EXPR:
+        if (n->op != TK_PLUS && n->op != TK_MINUS && n->op != TK_STAR && n->op != TK_SLASH)
+            return NULL;
+        if (n->child_count == 2) {                /* both known, or it may be an f64 */
+            Type *l = untyped_value(cx, n->children[0], depth + 1);
+            Type *r = untyped_value(cx, n->children[1], depth + 1);
+            if (is_numeric(l) && is_numeric(r)) return is_integer(l) ? r : l;
+        }
+        return NULL;
+    case NODE_IF_STMT:
+        for (int i = 1; i < n->child_count && i < 3; i++) {
+            const Node *b = n->children[i];
+            Type *t = untyped_value(cx, b && b->kind == NODE_IF_STMT ? b
+                                        : if_branch_tail_expr(b), depth + 1);
+            if (t) return t;
+        }
+        return NULL;
+    case NODE_MATCH_STMT:
+        for (int i = 1; i < n->child_count; i++) {
+            const Node *a = n->children[i];
+            const Node *b = a && a->kind == NODE_MATCH_ARM && a->child_count > 2 ? a->children[2] : NULL;
+            if (!b || b->kind == NODE_RETURN_STMT || null_filler(cx, b)) continue;
+            /* with the arm's name in force, as when its body was inferred */
+            int pushed = a->children[1] && a->children[1]->kind == NODE_IDENT
+                       && cx->armb_count < TKC_MAX_ARM_BINDS;
+            if (pushed) {
+                int k = cx->armb_count++;
+                cx->armb[k].name = cx->src + a->children[1]->tok_start;
+                cx->armb[k].len = a->children[1]->tok_len;
+                cx->armb[k].ty = arm_bind_type(cx, n, a);
+                cx->armb[k].body = b;
+            }
+            Type *t = untyped_value(cx, b, depth + 1);
+            if (pushed) cx->armb_count--;
+            if (t) return t;
+        }
+        return NULL;
+    default: return NULL;
+    }
 }
 
 static const char *mt_nonunion_scalar(Ctx *cx, const Node *scr, int depth) {
@@ -11558,7 +11675,7 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
             scr=mk_type(A,TY_UNKNOWN);
         int discarded=(cx->mt_discard==node);
         const Node *arm_body=NULL;   /* 127.195: the arm that set arm_type */
-        Type *std_int=NULL;          /* 127.724: a std integer before any typed arm */
+        Type *untyped=NULL;          /* 127.724: an untyped_value before any typed arm */
         int has_result_arm=0;   /* 127.202 */
         /* Collect match arm variant names for sum type exhaustiveness check */
         const char *arm_tags[64]; int arm_tag_count=0;
@@ -11608,23 +11725,24 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
              * whole outer match was discarded. */
             if (discarded&&body->kind==NODE_IF_STMT) cx->if_discard=body;
             Type *at=infer(cx,body);
+            Type *st=!discarded&&at&&at->kind==TY_UNKNOWN&&body->kind!=NODE_RETURN_STMT
+                    ?untyped_value(cx,body,0):NULL;     /* 127.724: while its name is in force */
             if (pushed) cx->armb_count--;
             /* An early-return arm leaves the function; it yields no value
              * (codegen skips it for the same reason, 114.47).  An arm whose
              * type is unresolved is tolerated, as before. */
             if (body->kind==NODE_RETURN_STMT||!at) continue;
-            /* 127.724: a std integer (`s.len(e)`) is untyped to infer(), but it
-             * is still no str and no f64.  Any integer beside it is fine. */
-            if (at->kind==TY_UNKNOWN&&!discarded) {
-                Type *st=std_scalar_ret_any(cx,body);
-                if (st&&is_integer(st)) {
-                    if (!arm_type) { std_int=st; continue; }
-                    if (!is_integer(arm_type)) at=st;
-                }
+            /* 127.724: a value untyped to infer() (`s.len(e)`, a `.getor`) is
+             * still no str and no f64 when its call says so.  It is compared,
+             * and never types the match.  Any integer beside another is fine. */
+            if (st&&st->kind!=TY_VOID&&!null_filler(cx,body)) {
+                Type *w=arm_type?arm_type:untyped;
+                if (!w) { untyped=st; continue; }
+                if (!(is_integer(w)&&is_integer(st))) { arm_type=w; at=st; }
             }
             if (at->kind==TY_UNKNOWN) continue;
-            if (!arm_type&&std_int&&!is_integer(at)&&!null_filler(cx,body)
-                &&!arm_raises(cx,node,body,at)) arm_type=std_int;
+            if (!arm_type&&untyped&&!(is_integer(untyped)&&is_integer(at))
+                &&!null_filler(cx,body)&&!arm_raises(cx,node,body,at)) arm_type=untyped;
             /* 127.724: a call in an `$err` arm (`$err:e failret(e.msg)`) was
              * taken for one made for its effect and not compared; beside a str
              * arm its integer was used as a pointer (exit 139).  A match that
@@ -11673,6 +11791,7 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
                 diag_emit(DIAG_ERROR,E4011,body->start,body->line,body->col,msg,
                           "expected",type_name(arm_type),"got",type_name(at),
                           (const char*)NULL);
+                if (arm_type==untyped) arm_type=at;       /* the match is what infer() knows */
             }
         }
         if (!discarded) {
