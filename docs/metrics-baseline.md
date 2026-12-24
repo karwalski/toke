@@ -237,7 +237,7 @@ baseline, and N.
 
 | Claim | Why it cannot be requalified | Replacement |
 |---|---|---|
-| "42% reduction vs Python" (and "56% vs Java") | Applies a **toke-trained** tokenizer to the toke side and cl100k to the Python/Java side — it measures tokenizer training bias, not the language | The §2.3 density ratios above (1.30×/1.34×), stated as toke costing *more* |
+| "42% reduction vs Python" (and "56% vs Java") | Applies a **toke-trained** tokenizer to the toke side and cl100k to the Python/Java side — it measures tokenizer training bias, not the language | The §2.3 density ratios above (1.34× on the 60 Gate-1 tasks; 1.28× cl100k_base and 1.30× o200k on the four v0.4 sample pairs), stated as toke costing *more* |
 | "*N* toke BPE tokens vs *M* for Python on cl100k" (fibonacci 14 vs 27, 24 vs 41, …) | Same two-tokenizer error in per-example form | `docs/about/samples-v04.md`, which reports every lane side by side |
 | "52% average token reduction vs cl100k" with no metric type / tokenizer / N | Reads as "52% fewer than Python", which is false by a factor of ~2 | The long or short form above, verbatim |
 
