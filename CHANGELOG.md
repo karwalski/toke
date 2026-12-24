@@ -955,7 +955,19 @@ Tests: `C1860`–`C1866`, `D605`–`D608` (`6055e9ca`, `c79119a7`, `e5678505`, `
   RT002, and an `i8` of -128 divided by -1 gave -128 instead of RT004. A
   binding of a match or `if` with one integer literal arm also had no type, so
   its arithmetic was not judged at the other arm's width. A literal or such a
-  value on the *left* of a `u8` (`100+y`) failed to build (E9003). Test: C2655.
+  value on the *left* of a `u8` (`100+y`) failed to build (E9003). The same
+  64-bit result came from a value or record field taken out with `!`, a
+  closure's or another module's result, a map's `.getor`, an element of a std
+  byte array (`str.bytes(s).get(0)+100`), a bound record field and a negation
+  (`-128 as i8` printed 128). Those are now at their width as well. Arithmetic
+  on an `$err:e` binding is not yet (127.721). Test: C2655.
+- **An unsigned narrow value is no longer read as negative** (127.632). A `u8`
+  of 200 bound from `!` or a closure call printed -56, `v/3` was -18, and a
+  `u8` passed, returned or stored where an `i64` is wanted became -56. Tests:
+  C2655 cases 10 to 13.
+- **A record taken with `!` from another module's call is type-checked** as
+  the `$ok` binding of a match on the same call is (127.632): a field the
+  record does not have is E4025 at `--check`. Test: C2655.
 - **An integer literal that does not fit a narrow operand makes the operation
   `i64`** (127.632). It took the narrow type, so with `y:u8` 200 `y<300` was
   false and `y+300` was 244; they are true and 500, `b.get(i)*65536` is the

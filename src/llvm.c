@@ -207,7 +207,7 @@ typedef struct { char toke_name[NAME_BUF]; char llvm_name[NAME_BUF]; } NameAlias
  *            failure (C375 check 6), so the box passes through like a slot
  *            wrapper's. */
 typedef struct { int cur_err, reraise, trap, zok; char from[NAME_BUF], to[NAME_BUF]; } PropClass;
-typedef struct { FILE *out; const char *src; Arena *arena; int tmp, str_idx, lbl; int term; int break_lbl; FnSig *fns; int fn_count; int fn_cap; PtrLocal *ptrs; int ptr_count; int ptr_cap; StructInfo *structs; int struct_count; int struct_cap; const char *cur_fn_ret; ImportAlias *imports; int import_count; int import_cap; LocalType *locals; int local_count; int local_cap; GlobalVar *globals; int global_count; int global_cap; NameAlias *aliases; int alias_count; int alias_cap; int name_scope; char *str_globals; int str_globals_len; int str_globals_cap; /* 138.14: grown on demand — a fixed 64 KB buffer cut the IR inside a constant and toke exited 0 */ int str_globals_oom; char cur_fn_name[NAME_BUF]; char cur_fn_err[NAME_BUF]; /* 114.41: current fn's T!$E error type name, or "" */ int cur_fn_err_is_ok; /* 127.700: the current fn is `T!T` with T a scalar or str (fn_err_is_ok) */ int err_box_pending; /* 127.109: the next struct/sum box emitted is THIS fn's error box -> allocate it from the per-thread error buffer, not malloc */ char fwd_decls[TKC_FWD_DECL_SIZE]; int fwd_decls_len; int max_iters; int loop_guard_idx; /* Debug metadata (Story 76.1.5) */ int debug; int dbg_next; int dbg_file; int dbg_cu; int cur_fn_dbg; int dbg_line, dbg_col; /* 127.667: the location the last marker set */ char dbg_source_file[256]; char dbg_source_dir[512]; /* Closure support (Story 76.1.9c) */ NameEnv *names; int closure_idx; char lifted_buf[TKC_LIFTED_BUF_SIZE]; int lifted_len; /* FFI diagnostic (Story 76.1.2d) */ const char *source_file; /* Structured concurrency (Story 76.1.1b) */ int sc_scope; /* Symbol mangling: module path prefix for function names */ char module_prefix[256]; /* -I search paths for .tki lookup (Story 81b.8) */ const char **search_paths; int search_path_count; /* 114.18/ADR-0006: per-function set of linearly-owned array locals eligible for in-place mutation */ char linear_arr[64][NAME_BUF]; int linear_arr_count; /* 127.108: the module's AST root and the function under analysis, so la_bad_use can consult a user callee's body */ const Node *la_prog; const Node *la_fn; /* 126.8: mut array locals proven to hold strings (mut.@() + string append/assign) → tag @str */ char str_arr[64][NAME_BUF]; int str_arr_count; /* 127.10: let-bound locals proven (by RHS shape) to hold a str; feeds rhs_proves_str_array */ char str_loc[64][NAME_BUF]; int str_loc_count; /* 124.0a: closure lowering — deferred lifted-fn defs + closure-bound-local signatures */ const Node *pend_clos[512]; int pend_clos_count; char (*clos_lname)[NAME_BUF]; const Node **clos_lnode; int *clos_lser; int clos_lcount; int clos_lcap; /* 127.224 item 8: grown on demand — a fixed 64 dropped the 65th closure-bound local in a module, whose call then lowered as its argument (silent wrong value) */ /* 135.16: let-bound fallible values.  The gates that decide whether an ok/err match discriminates on the error channel (114.53/54/55), on the void status word (127.95), or on the value sentinel only ever inspected the `mt` scrutinee WHEN IT WAS A CALL, so `let r=f(); mt r` silently fell back to the sentinel and reported an ok value of 0 as a failure.  A fallible initialiser now records its convention here AND snapshots @tk_current_error into `fall_slot` at the binding, because the global is live state: any later fallible call would overwrite it before the `mt` ran. */ char fall_name[TKC_MAX_FALLIBLE_LOCALS][NAME_BUF]; char fall_slot[TKC_MAX_FALLIBLE_LOCALS][NAME_BUF]; char fall_errty[TKC_MAX_FALLIBLE_LOCALS][NAME_BUF]; unsigned char fall_uce[TKC_MAX_FALLIBLE_LOCALS]; unsigned char fall_zok[TKC_MAX_FALLIBLE_LOCALS]; /* 135.16a: 1 = the slot was minted at a non-fallible `let` because a later assignment is fallible; only an error-channel (uce) assignment may activate it */ unsigned char fall_pre[TKC_MAX_FALLIBLE_LOCALS]; /* 127.665: the binding's `!` classification (classify_propagate on the RHS, at the binding), so `let r=f(); r!$e` decides as `f()!$e` does */ PropClass fall_prop[TKC_MAX_FALLIBLE_LOCALS]; int fall_count; /* 124.0c: locals bound to a function reference (`let g=&add`), per function, so `g(args)` lowers as an indirect call through the stored pointer rather than a call of a global named @g */ char (*fref_lname)[NAME_BUF]; const Node **fref_lnode; int fref_lcount; int fref_lcap; /* closure-bound locals are keyed by the f= they were bound in: clos_lser[i] is that function's serial, fn_serial the current one, in_lifted set while a lifted closure body is emitted */ int fn_serial; int in_lifted; /* 124.0c item 3: closure-bound lets of the current f= whose env is released at its exits (see compute_closure_releases) */ const Node *crel_init[TKC_CREL_MAX]; int crel_count; /* 124.0c item 3: the LLVM name each slot's binding got, so an assignment finds its slot */ char crel_lname[TKC_CREL_MAX][NAME_BUF]; /* 124.0c item 3: locals of the current function that hold a function value (LLVM names), and the one name read in a borrowing position (emit_borrowed) */ char (*fnv_name)[NAME_BUF]; int fnv_count; int fnv_cap; const Node *fnv_borrow; /* 127.245: `<mt ..` in a T!$E fn whose arms yield the error value: that match, and the type its result slot got */ const Node *mt_ret_match; const char *mt_ret_ty; int ret_is_err; /* 127.722: the next `<x` emitted is a failure, x its payload (mt_err_return) */ /* 127.252 (1): demand past the max_locals caps (pointer locals, local types, name aliases) in the current function, reported ONCE at its end by locals_cap_flush -- previously one unlocated E9010 per overflowing local. lov_name dedupes overflowing local-type names so a re-set name is not counted twice; past TKC_LOV_NAMES distinct names the count stops growing, so the reported need stays a lower bound. */ int ptr_over, local_over, alias_over; char lov_name[TKC_LOV_NAMES][NAME_BUF]; int lov_count; /* 127.310: the module's own source, which a constant's literal lives in (c->src is swapped while a string interpolation is lowered) */ const char *mod_src; /* 127.548: the C-ABI adapters (__tk_fvc_<key>) the array combinators (and, 127.549, std.task) were handed in this module, emitted once each at the module tail */ char (*fvc_key)[32]; int fvc_count; int fvc_cap; /* 127.236: the return slot (runtime-abi.md §5.1).  rs_on: the function being emitted is the body of a @<name>.rs entry point, whose %__rs.arg is the caller's slot (or null); rs_si: its return type; rs_lit: the `<$T{..}` literal about to be built into the slot; rs_nodes/rs_fwd: the call sites of this function proven to own a slot (rs_fwd 1 = forward %__rs.arg); rs_used: emit @__tk_rs_box at the module tail */ int rs_on; const StructInfo *rs_si; const Node *rs_lit; const Node **rs_nodes; unsigned char *rs_fwd; int rs_n; int rs_cap; int rs_used; } Ctx;
+typedef struct { FILE *out; const char *src; Arena *arena; int tmp, str_idx, lbl; int term; int break_lbl; FnSig *fns; int fn_count; int fn_cap; PtrLocal *ptrs; int ptr_count; int ptr_cap; StructInfo *structs; int struct_count; int struct_cap; const char *cur_fn_ret; ImportAlias *imports; int import_count; int import_cap; LocalType *locals; int local_count; int local_cap; GlobalVar *globals; int global_count; int global_cap; NameAlias *aliases; int alias_count; int alias_cap; int name_scope; char *str_globals; int str_globals_len; int str_globals_cap; /* 138.14: grown on demand — a fixed 64 KB buffer cut the IR inside a constant and toke exited 0 */ int str_globals_oom; char cur_fn_name[NAME_BUF]; char cur_fn_err[NAME_BUF]; /* 114.41: current fn's T!$E error type name, or "" */ int cur_fn_err_is_ok; /* 127.700: the current fn is `T!T` with T a scalar or str (fn_err_is_ok) */ int err_box_pending; /* 127.109: the next struct/sum box emitted is THIS fn's error box -> allocate it from the per-thread error buffer, not malloc */ char fwd_decls[TKC_FWD_DECL_SIZE]; int fwd_decls_len; int max_iters; int loop_guard_idx; /* Debug metadata (Story 76.1.5) */ int debug; int dbg_next; int dbg_file; int dbg_cu; int cur_fn_dbg; int dbg_line, dbg_col; /* 127.667: the location the last marker set */ char dbg_source_file[256]; char dbg_source_dir[512]; /* Closure support (Story 76.1.9c) */ NameEnv *names; int closure_idx; char lifted_buf[TKC_LIFTED_BUF_SIZE]; int lifted_len; /* FFI diagnostic (Story 76.1.2d) */ const char *source_file; /* Structured concurrency (Story 76.1.1b) */ int sc_scope; /* Symbol mangling: module path prefix for function names */ char module_prefix[256]; /* -I search paths for .tki lookup (Story 81b.8) */ const char **search_paths; int search_path_count; /* 114.18/ADR-0006: per-function set of linearly-owned array locals eligible for in-place mutation */ char linear_arr[64][NAME_BUF]; int linear_arr_count; /* 127.108: the module's AST root and the function under analysis, so la_bad_use can consult a user callee's body */ const Node *la_prog; const Node *la_fn; /* 126.8: mut array locals proven to hold strings (mut.@() + string append/assign) → tag @str */ char str_arr[64][NAME_BUF]; int str_arr_count; /* 127.10: let-bound locals proven (by RHS shape) to hold a str; feeds rhs_proves_str_array */ char str_loc[64][NAME_BUF]; int str_loc_count; /* 124.0a: closure lowering — deferred lifted-fn defs + closure-bound-local signatures */ const Node *pend_clos[512]; int pend_clos_count; char (*clos_lname)[NAME_BUF]; const Node **clos_lnode; int *clos_lser; int clos_lcount; int clos_lcap; /* 127.224 item 8: grown on demand — a fixed 64 dropped the 65th closure-bound local in a module, whose call then lowered as its argument (silent wrong value) */ /* 135.16: let-bound fallible values.  The gates that decide whether an ok/err match discriminates on the error channel (114.53/54/55), on the void status word (127.95), or on the value sentinel only ever inspected the `mt` scrutinee WHEN IT WAS A CALL, so `let r=f(); mt r` silently fell back to the sentinel and reported an ok value of 0 as a failure.  A fallible initialiser now records its convention here AND snapshots @tk_current_error into `fall_slot` at the binding, because the global is live state: any later fallible call would overwrite it before the `mt` ran. */ char fall_name[TKC_MAX_FALLIBLE_LOCALS][NAME_BUF]; char fall_slot[TKC_MAX_FALLIBLE_LOCALS][NAME_BUF]; char fall_errty[TKC_MAX_FALLIBLE_LOCALS][NAME_BUF]; unsigned char fall_uce[TKC_MAX_FALLIBLE_LOCALS]; unsigned char fall_zok[TKC_MAX_FALLIBLE_LOCALS]; /* 135.16a: 1 = the slot was minted at a non-fallible `let` because a later assignment is fallible; only an error-channel (uce) assignment may activate it */ unsigned char fall_pre[TKC_MAX_FALLIBLE_LOCALS]; /* 127.665: the binding's `!` classification (classify_propagate on the RHS, at the binding), so `let r=f(); r!$e` decides as `f()!$e` does */ PropClass fall_prop[TKC_MAX_FALLIBLE_LOCALS]; int fall_count; /* 124.0c: locals bound to a function reference (`let g=&add`), per function, so `g(args)` lowers as an indirect call through the stored pointer rather than a call of a global named @g */ char (*fref_lname)[NAME_BUF]; const Node **fref_lnode; int fref_lcount; int fref_lcap; /* closure-bound locals are keyed by the f= they were bound in: clos_lser[i] is that function's serial, fn_serial the current one, in_lifted set while a lifted closure body is emitted */ int fn_serial; int in_lifted; /* 124.0c item 3: closure-bound lets of the current f= whose env is released at its exits (see compute_closure_releases) */ const Node *crel_init[TKC_CREL_MAX]; int crel_count; /* 124.0c item 3: the LLVM name each slot's binding got, so an assignment finds its slot */ char crel_lname[TKC_CREL_MAX][NAME_BUF]; /* 124.0c item 3: locals of the current function that hold a function value (LLVM names), and the one name read in a borrowing position (emit_borrowed) */ char (*fnv_name)[NAME_BUF]; int fnv_count; int fnv_cap; const Node *fnv_borrow; /* 127.245: `<mt ..` in a T!$E fn whose arms yield the error value: that match, and the type its result slot got */ const Node *mt_ret_match; const char *mt_ret_ty; int ret_is_err; /* 127.722: the next `<x` emitted is a failure, x its payload (mt_err_return) */ /* 127.252 (1): demand past the max_locals caps (pointer locals, local types, name aliases) in the current function, reported ONCE at its end by locals_cap_flush -- previously one unlocated E9010 per overflowing local. lov_name dedupes overflowing local-type names so a re-set name is not counted twice; past TKC_LOV_NAMES distinct names the count stops growing, so the reported need stays a lower bound. */ int ptr_over, local_over, alias_over; char lov_name[TKC_LOV_NAMES][NAME_BUF]; int lov_count; /* 127.310: the module's own source, which a constant's literal lives in (c->src is swapped while a string interpolation is lowered) */ const char *mod_src; /* 127.548: the C-ABI adapters (__tk_fvc_<key>) the array combinators (and, 127.549, std.task) were handed in this module, emitted once each at the module tail */ char (*fvc_key)[32]; int fvc_count; int fvc_cap; /* 127.236: the return slot (runtime-abi.md §5.1).  rs_on: the function being emitted is the body of a @<name>.rs entry point, whose %__rs.arg is the caller's slot (or null); rs_si: its return type; rs_lit: the `<$T{..}` literal about to be built into the slot; rs_nodes/rs_fwd: the call sites of this function proven to own a slot (rs_fwd 1 = forward %__rs.arg); rs_used: emit @__tk_rs_box at the module tail */ int rs_on; const StructInfo *rs_si; const Node *rs_lit; const Node **rs_nodes; unsigned char *rs_fwd; int rs_n; int rs_cap; int rs_used; /* 127.632: uns_tmp[t] is 1 when temporary t holds an unsigned narrow value (emit_expr); grown on the arena */ unsigned char *uns_tmp; int uns_cap; } Ctx;
 
 /*
  * box_alloc (127.109) — which allocator the box about to be emitted comes
@@ -241,7 +241,7 @@ static const char *box_alloc(int is_err_box) { return is_err_box ? "tk_err_box" 
 /* next_tmp: allocate the next SSA temporary (%tN).
  * next_lbl: allocate the next label suffix for control-flow blocks.
  * next_str: allocate the next string global index (@.str.N). */
-static int next_tmp(Ctx *c){return c->tmp++;} static int next_lbl(Ctx *c){return c->lbl++;} static int next_str(Ctx *c){return c->str_idx++;}
+static int next_tmp(Ctx *c){int t=c->tmp++; if(t<c->uns_cap)c->uns_tmp[t]=0; return t;} static int next_lbl(Ctx *c){return c->lbl++;} static int next_str(Ctx *c){return c->str_idx++;}
 
 /* next_dbg: allocate the next debug metadata node ID (!N). Story 76.1.5. */
 static int next_dbg(Ctx *c){return c->dbg_next++;}
@@ -2935,6 +2935,15 @@ static const char *narrow_int_ir(const Type *t) {
     }
 }
 
+/* widen_held (127.632) -- a narrow result `v` of IR type `held` back to the i64
+ * its operands were held in, by the signedness of its type `t`. */
+static int widen_held(Ctx *c, int v, const char *held, const Type *t) {
+    int z = next_tmp(c);
+    fprintf(c->out, "  %%t%d = %s %s %%t%d to i64\n", z,
+            type_is_unsigned(t) ? "zext" : "sext", held, v);
+    return z;
+}
+
 /* binop_at_i64 (127.632) -- with a narrow operand on at least one side (IR
  * types lty, rty), is this integer operation computed at 64 bits?  When the
  * checker says its result is an i64, and for a comparison of unequal widths. */
@@ -5096,7 +5105,28 @@ static void fallible_local_premint(Ctx *c, const char *lname)
             c->fall_slot[i]);
 }
 
+/* emit_expr -- lower an expression.  A u8 and an i8 are both `i8` in the IR,
+ * and coerce_value sees only that, so a value the checker typed unsigned is
+ * remembered by its temporary: `<y` of a u8 of 200 from an i64 function, and
+ * every other place a u8 stands where an i64 is wanted, read it as -56. */
+static int emit_expr_node(Ctx *c, const Node *n);
 static int emit_expr(Ctx *c, const Node *n)
+{
+    int t = emit_expr_node(c, n);
+    if (t < 0 || !type_is_unsigned(n->rtype)) return t;
+    if (t >= c->uns_cap) {
+        int cap = c->uns_cap ? c->uns_cap : 1024;
+        while (cap <= t) cap *= 2;
+        unsigned char *g = (unsigned char *)arena_alloc(c->arena, (size_t)cap);
+        if (!g) return t;
+        memset(g, 0, (size_t)cap);
+        if (c->uns_cap) memcpy(g, c->uns_tmp, (size_t)c->uns_cap);
+        c->uns_tmp = g; c->uns_cap = cap;
+    }
+    c->uns_tmp[t] = 1;
+    return t;
+}
+static int emit_expr_node(Ctx *c, const Node *n)
 {
     char tb[256]; int t, t2, t3;
     switch (n->kind) {
@@ -6150,10 +6180,7 @@ static int emit_expr(Ctx *c, const Node *n)
         }
         if (held) {                                              /* 127.632 */
             if (cut_after) t = coerce_value(c, t, "i64", held);
-            int z = next_tmp(c);
-            fprintf(c->out, "  %%t%d = %s %s %%t%d to i64\n", z,
-                    type_is_unsigned(n->rtype) ? "zext" : "sext", held, t);
-            t = z;
+            t = widen_held(c, t, held, n->rtype);
         }
         return t;
     }
@@ -6164,20 +6191,20 @@ static int emit_expr(Ctx *c, const Node *n)
             const char *uty = expr_llvm_type(c, n->children[0]);
             if (!strcmp(uty, "double") || !strcmp(uty, "float"))
                 fprintf(c->out, "  %%t%d = fneg %s %%t%d\n", t, uty, v);
-            else
+            else {
                 fprintf(c->out, "  %%t%d = sub %s 0, %%t%d\n", t, uty, v);
+                /* 127.632: `-(128 as i8)` is -128, at the operand's width. */
+                const char *held = !strcmp(uty, "i64") ? narrow_int_ir(n->rtype) : NULL;
+                if (held) t = widen_held(c, coerce_value(c, t, "i64", held), held, n->rtype);
+            }
         }
         else if (n->op == TK_TILDE) {
             /* 114.8: bitwise NOT — flip all bits (xor with all-ones). */
             const char *utyn = expr_llvm_type(c, n->children[0]);
             const char *held = !strcmp(utyn, "i64") ? narrow_int_ir(n->rtype) : NULL;
             fprintf(c->out, "  %%t%d = xor %s %%t%d, -1\n", t, utyn, v);
-            if (held) {   /* 127.632: at the operand's width, as in a binary */
-                int nv = coerce_value(c, t, "i64", held);
-                t = next_tmp(c);
-                fprintf(c->out, "  %%t%d = %s %s %%t%d to i64\n", t,
-                        type_is_unsigned(n->rtype) ? "zext" : "sext", held, nv);
-            }
+            if (held)     /* 127.632: at the operand's width, as in a binary */
+                t = widen_held(c, coerce_value(c, t, "i64", held), held, n->rtype);
         }
         else if (n->op == TK_BANG) {
             /* If operand is i64 (integer), convert to i1 first via icmp ne 0 */
@@ -8571,8 +8598,7 @@ static int emit_expr(Ctx *c, const Node *n)
                     fprintf(c->out, "  %%t%d = bitcast double %%t%d to i64\n", z, vv);
                     vv = z;
                 } else if (!strcmp(vety, "i8") || !strcmp(vety, "i16") || !strcmp(vety, "i32")) {
-                    int z = next_tmp(c);
-                    fprintf(c->out, "  %%t%d = sext %s %%t%d to i64\n", z, vety, vv);
+                    int z = coerce_value(c, vv, vety, "i64");
                     vv = z;
                 }
                 fprintf(c->out, "  call void @tk_map_put(i8* %%t%d, i64 %%t%d, i64 %%t%d)\n", t, kv, vv);
@@ -8646,8 +8672,7 @@ static int emit_expr(Ctx *c, const Node *n)
         else if (!strcmp(sty, "double") || !strcmp(sty, "float"))
             fprintf(c->out, "  %%t%d = fcmp une %s %%t%d, 0.0\n", prop_cond, sty, sv);
         else if (!strcmp(sty, "i8") || !strcmp(sty, "i16") || !strcmp(sty, "i32")) {
-            int zx = next_tmp(c);
-            fprintf(c->out, "  %%t%d = sext %s %%t%d to i64\n", zx, sty, sv);
+            int zx = coerce_value(c, sv, sty, "i64");
             sv = zx;
             fprintf(c->out, "  %%t%d = icmp ne i64 %%t%d, 0\n", prop_cond, sv);
         } else
@@ -9432,8 +9457,7 @@ static int emit_expr(Ctx *c, const Node *n)
         else if (!strcmp(scr_ty, "double") || !strcmp(scr_ty, "float"))
             fprintf(c->out, "  %%t%d = fcmp une %s %%t%d, 0.0\n", cond, scr_ty, sv);
         else if (!strcmp(scr_ty, "i8") || !strcmp(scr_ty, "i16") || !strcmp(scr_ty, "i32")) {
-            int zx = next_tmp(c);
-            fprintf(c->out, "  %%t%d = sext %s %%t%d to i64\n", zx, scr_ty, sv);
+            int zx = coerce_value(c, sv, scr_ty, "i64");
             sv = zx;
             fprintf(c->out, "  %%t%d = icmp ne i64 %%t%d, 0\n", cond, sv);
         } else
@@ -11363,7 +11387,8 @@ static int coerce_value(Ctx *c, int v, const char *src_ty, const char *dst_ty)
     /* narrow int ↔ i64 (Story 57.13.8) */
     } else if ((!strcmp(src_ty, "i8") || !strcmp(src_ty, "i16") || !strcmp(src_ty, "i32"))
                && !strcmp(dst_ty, "i64")) {
-        fprintf(c->out, "  %%t%d = sext %s %%t%d to i64\n", z, src_ty, v);
+        int uns = v >= 0 && v < c->uns_cap && c->uns_tmp[v];   /* 127.632 */
+        fprintf(c->out, "  %%t%d = %s %s %%t%d to i64\n", z, uns ? "zext" : "sext", src_ty, v);
     } else if (!strcmp(src_ty, "i64")
                && (!strcmp(dst_ty, "i8") || !strcmp(dst_ty, "i16") || !strcmp(dst_ty, "i32"))) {
         fprintf(c->out, "  %%t%d = trunc i64 %%t%d to %s\n", z, v, dst_ty);
@@ -13327,8 +13352,7 @@ static void emit_stmt_ir(Ctx *c, const Node *n)
                 } else if ((!strcmp(ety, "i8") || !strcmp(ety, "i16") || !strcmp(ety, "i32"))
                            && !strcmp(rt, "i64")) {
                     /* Narrow int → i64 return (Story 57.13.11) */
-                    int z = next_tmp(c);
-                    fprintf(c->out, "  %%t%d = sext %s %%t%d to i64\n", z, ety, v);
+                    int z = coerce_value(c, v, ety, "i64");
                     fprintf(c->out, "  ret i64 %%t%d\n", z);
                 } else if (!strcmp(ety, "i64")
                            && (!strcmp(rt, "i8") || !strcmp(rt, "i16") || !strcmp(rt, "i32"))) {

@@ -2781,6 +2781,7 @@ static void check_tail_expr(Ctx *cx, const Node *tail, Type *tail_ty) {
 static const char *import_module_path(Ctx *cx, const char *alias,
                                       char *buf, size_t bufsz);
 static Type *std_scalar_ret(Ctx *cx, const Node *call);   /* 138.3 */
+static Type *user_narrow_type(Ctx *cx, const Node *call, const char *sp);   /* 127.632 */
 static Type *repr_payload_type(Ctx *cx, const char *sp);   /* 127.297 */
 static Type *slot_union_base(Type *t);                     /* 127.320 */
 static Type *std_slot_union(Ctx *cx, const Node *call);   /* 127.319 */
@@ -2826,6 +2827,8 @@ static Type *call_decl_ret_type(Ctx *cx, const Node *call) {
                  * (tki_declared_tag, 127.80), so the checker now agrees. */
                 {
                     Type *sst = std_scalar_ret(cx, call);
+                    if (sst) return sst;
+                    sst = user_narrow_type(cx, call, ret);   /* 127.632 */
                     if (sst) return sst;
                 }
                 /* 127.224 item 7: a MAP returned from another user module.
@@ -3268,14 +3271,15 @@ static Type *repr_payload_type(Ctx *cx, const char *sp) {
  * emitter read the value as the i64 it assumes: `getor` on a map of arrays
  * printed the element string's address, an f64 its raw bits, a bool 1/0,
  * and a map-valued result lost its value type for the next lookup.
- * Integers, `f32` scalars and struct values stay unknown, as in
- * repr_payload_type (the i64 default renders an integer; structs and f32
- * scalars have their own rules).
+ * A narrow integer is adopted for its width: `m.getor(k;d)+100` on a map of
+ * u8 wraps (127.632).  64-bit integers, `f32` scalars and struct values stay
+ * unknown, as in repr_payload_type (the i64 default renders an integer;
+ * structs and f32 scalars have their own rules).
  */
 static Type *repr_value_type(Type *v) {
     if (!v) return NULL;
     if (v->kind == TY_STR || v->kind == TY_BOOL || v->kind == TY_F64
-        || v->kind == TY_MAP) return v;
+        || v->kind == TY_MAP || is_narrow_int(v)) return v;   /* 127.632: its width */
     if (v->kind != TY_ARRAY) return NULL;
     const Type *e = v->elem;
     for (int d = 0; e && d < 6 && e->kind == TY_ARRAY; d++) e = e->elem;
@@ -3314,6 +3318,24 @@ static Type *map_getor_type(Ctx *cx, const Node *call) {
     return repr_value_type(rt->field_types[0]);
 }
 
+/*
+ * user_narrow_type (127.632, review) -- the narrow integer type an interface
+ * spells as the result `sp` of `call`, a function of another USER module, or
+ * NULL.  Left unknown, `mk.b()+100` with `f=b():u8` was computed at 64 bits
+ * (300 for 44) where the same call within one module wraps.  A std interface's
+ * narrow scalar stays untyped: its value is an i64 slot (138.3).
+ */
+static int user_module_call(Ctx *cx, const Node *call);
+static Type *user_narrow_type(Ctx *cx, const Node *call, const char *sp) {
+    if (!sp || !user_module_call(cx, call)) return NULL;
+    char b[64]; size_t n = strcspn(sp, "!");
+    if (n == 0 || n >= sizeof b) return NULL;
+    memcpy(b, sp, n); b[n] = '\0';
+    Type *t = tki_scalar_type(cx->env->arena, b);
+    return is_narrow_int(t) ? t : NULL;
+}
+
+static Type *narrow_elem_type(Ctx *cx, const Node *base, int unwrapped, int depth);
 static Type *mt_ok_payload_type(Ctx *cx, const Node *scr, int depth) {
     if (!scr || depth > 2) return NULL;
     if (scr->kind == NODE_IDENT) {
@@ -3346,6 +3368,7 @@ static Type *mt_ok_payload_type(Ctx *cx, const Node *scr, int depth) {
             Type *bt = slot_union_base(infer(cx, scr->children[0]));
             if (bt && bt->kind == TY_ARRAY && bt->elem
                 && types_equal(bt->elem, ut)) return ut;
+            if (is_narrow_int(ut) && narrow_elem_type(cx, scr->children[0], 0, 0)) return ut;
         }
         return NULL;
     }
@@ -3369,6 +3392,7 @@ static Type *mt_ok_payload_type(Ctx *cx, const Node *scr, int depth) {
              * opaque, 138.33 fielded, below) is adopted. */
             const char *bang = (f->ret && !f->abi_ret) ? strchr(f->ret, '!') : NULL;
             if (!bang || bang == f->ret || (size_t)(bang - f->ret) >= 128) return NULL;
+            { Type *nt = user_narrow_type(cx, scr, f->ret); if (nt) return nt; }
             char okb[128];
             memcpy(okb, f->ret, (size_t)(bang - f->ret));
             okb[bang - f->ret] = '\0';
@@ -3402,6 +3426,7 @@ static Type *mt_ok_payload_type(Ctx *cx, const Node *scr, int depth) {
         }
         Type *st = imported_struct_type(cx, f->okret, 0);
         if (st) return st;
+        { Type *nt = user_narrow_type(cx, scr, f->okret); if (nt) return nt; }
         {
             Type *ast = std_record_array_type(cx, f->okret, 0);
             if (ast) return ast;
@@ -3415,6 +3440,9 @@ static Type *mt_ok_payload_type(Ctx *cx, const Node *scr, int depth) {
     }
     if (callee->kind != NODE_IDENT) return NULL;
     Type *rt = call_decl_ret_type(cx, scr);
+    /* A call of a closure or another function value: the type the call site
+     * has.  Untyped, `mt c(1){$ok:v v}` read a u8 of 200 as -56 (127.632). */
+    if (!rt) rt = scr->rtype;
     if (!rt || rt->kind != TY_ERROR_TYPE || !rt->elem) return NULL;
     if (rt->elem->kind == TY_UNKNOWN || rt->elem->kind == TY_VOID) return NULL;
     return rt->elem;
@@ -3951,8 +3979,77 @@ static int alias_shadowed(Ctx *cx, const Node *id) {
 
 /* 127.384: `call` is `alias.fn(..)` with `alias` an unshadowed import of a
  * USER module (not std.*). */
+/*
+ * narrow_elem_type (127.632, review) -- the element type of the untyped array
+ * `base`, when an interface declares that array and its elements are narrow
+ * integers: `str.bytes(s)`, `file.readbytes(p)!$fileerr`, a user module's
+ * `@(i16)`, or a `let` or `$ok` binding of one.  NULL otherwise.  The array
+ * itself stays untyped, as std_array_ret leaves it; a read of an element has
+ * this type, so `b.get(0)+100` wraps as it does on a `@(byte)` parameter.
+ * `unwrapped`: a `!` or a match has taken the value out of a `T!E`; without
+ * one a fallible call is no array (127.602).
+ */
 static const char *import_module_path(Ctx *cx, const char *alias,
                                       char *buf, size_t bufsz);
+static Type *std_array_ret(Ctx *cx, const Node *n, int depth);
+static Type *narrow_elem_type(Ctx *cx, const Node *n, int unwrapped, int depth) {
+    if (!n || depth > 4 || !cx->env || !cx->env->names) return NULL;
+    if (n->kind == NODE_IDENT) {
+        const Node *b = fnval_binding(cx, n);
+        if (!b) return NULL;
+        if (b->kind == NODE_BIND_STMT && b->child_count == 2)
+            return narrow_elem_type(cx, b->children[1], unwrapped, depth + 1);
+        if (b->kind == NODE_MUT_BIND_STMT) {      /* every store agrees: 127.315 */
+            Type *t = std_array_ret(cx, n, 0);
+            return t && is_narrow_int(t->elem) ? t->elem : NULL;
+        }
+        if (b->kind != NODE_MATCH_ARM || b->child_count < 1 || !b->children[0]) return NULL;
+        char tag[16]; TOKSTR(tag, cx->src, b->children[0]);
+        if (strcmp(tag, "ok") && strcmp(tag, "Ok")) return NULL;
+        const Node *m = parent_of(cx->fn_node ? cx->fn_node : cx->root, b);
+        return m && m->kind == NODE_MATCH_STMT && m->child_count > 0
+             ? narrow_elem_type(cx, m->children[0], 1, depth + 1) : NULL;
+    }
+    if (n->kind == NODE_PROPAGATE_EXPR)
+        return n->child_count > 0 ? narrow_elem_type(cx, n->children[0], 1, depth + 1) : NULL;
+    if (n->kind == NODE_MATCH_STMT) {             /* `mt f(){$ok:b b;$err:e <..}` */
+        for (int i = 1; i < n->child_count; i++) {
+            const Node *a = n->children[i];
+            if (!a || a->child_count < 3 || !a->children[0] || !a->children[1]
+                || !a->children[2] || a->children[2]->kind != NODE_IDENT) continue;
+            char tag[16]; TOKSTR(tag, cx->src, a->children[0]);
+            if ((!strcmp(tag, "ok") || !strcmp(tag, "Ok"))
+                && a->children[1]->tok_len == a->children[2]->tok_len
+                && !memcmp(cx->src + a->children[1]->tok_start,
+                           cx->src + a->children[2]->tok_start, (size_t)a->children[1]->tok_len))
+                return narrow_elem_type(cx, n->children[0], 1, depth + 1);
+        }
+        return NULL;
+    }
+    if (n->kind != NODE_CALL_EXPR || n->child_count < 1) return NULL;
+    const Node *cal = n->children[0];
+    if (!cal || cal->kind != NODE_FIELD_EXPR || cal->child_count < 2 || !cal->children[0]
+        || cal->children[0]->kind != NODE_IDENT || !cal->children[1]
+        || alias_shadowed(cx, cal->children[0])) return NULL;
+    char ab[128]; TOKSTR(ab, cx->src, cal->children[0]);
+    char mb[128]; TOKSTR(mb, cx->src, cal->children[1]);
+    char pb[256];
+    if (!import_module_path(cx, ab, pb, sizeof pb)) return NULL;
+    const ImportedFunc *f = imported_func_lookup(cx->env->names, ab, mb);
+    if (!f || f->abi_ret) return NULL;
+    const char *sp = f->okret && f->okret[0] ? f->okret : f->ret;
+    if (!sp || (sp != f->ret || strchr(sp, '!') != NULL) != unwrapped) return NULL;
+    /* `[byte]`, or file.tki's `@(byte)` */
+    size_t len = strcspn(sp, "!");
+    if (len < 3 || len > 64) return NULL;
+    if (sp[0] == '@' && sp[1] == '(' && sp[len - 1] == ')') { sp += 2; len -= 3; }
+    else if (sp[0] == '[' && sp[len - 1] == ']') { sp += 1; len -= 2; }
+    else return NULL;
+    char eb[64]; memcpy(eb, sp, len); eb[len] = '\0';
+    Type *et = tki_scalar_type(cx->env->arena, eb);
+    return is_narrow_int(et) ? et : NULL;
+}
+
 static int user_module_call(Ctx *cx, const Node *call) {
     const Node *cal = (call && call->child_count > 0) ? call->children[0] : NULL;
     if (!cal || cal->kind != NODE_FIELD_EXPR || cal->child_count < 2
@@ -4334,8 +4431,19 @@ static Type *bind_init_type(Ctx *cx, const Node *bn) {
         else if (!gt && bn->kind == NODE_MUT_BIND_STMT)
             gt = recv_method_mut_result_type(cx, bn);
         cx->bind_infer_depth--;
+        /* 127.632: a call of a closure or another function value (`let v=c(1)`)
+         * binds the type the call has. */
+        if (!gt && initN->children[0] && initN->children[0]->kind == NODE_IDENT
+            && known_value_type(initN->rtype))
+            gt = initN->rtype;
         return gt;
     }
+    /* 127.632: `let v=f(x)!$e` binds the ok payload and `let n=-k` what `k`
+     * is: the type the statement's own walk gave the initialiser, as for a
+     * binary (below).  Untyped, a u8 field or value bound this way was
+     * computed at 64 bits, and a u8 of 200 printed -56. */
+    case NODE_PROPAGATE_EXPR:
+        return known_value_type(initN->rtype) ? initN->rtype : NULL;
     case NODE_IDENT: {
         if (cx->bind_infer_depth >= MAX_BIND_INFER_DEPTH) return NULL;
         cx->bind_infer_depth++;
@@ -4360,7 +4468,7 @@ static Type *bind_init_type(Ctx *cx, const Node *bn) {
         Type *it = infer(cx, initN);
         cx->bind_infer_depth--;
         if (it && (it->kind == TY_MAP || it->kind == TY_STRUCT ||
-                   it->kind == TY_ARRAY)) return it;
+                   it->kind == TY_ARRAY || is_narrow_int(it))) return it;   /* 127.632 */
         return NULL;
     }
     /* 127.224 / 127.223 item 7: `let s=a+a` on u64, `let w=v-1`.  The
@@ -4500,7 +4608,7 @@ static Type *bind_init_type(Ctx *cx, const Node *bn) {
         if (bn->kind == NODE_BIND_STMT && initN->op == TK_MINUS && initN->child_count == 1 && initN->children[0]
             && initN->children[0]->kind == NODE_FLOAT_LIT)
             return mk_type(cx->env->arena, TY_F64);
-        return NULL;
+        return is_narrow_int(initN->rtype) ? initN->rtype : NULL;   /* 127.632 */
     /* 124.0c: a local bound to a closure or a function reference holds a
      * function value of that signature (the emitter's indirect-call and
      * reference-counting paths read it off every use of the name). */
@@ -9347,6 +9455,7 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
                  * (`str.nowunix()/86400`). */
                 Type *srt=std_scalar_ret(cx,node);
                 if (srt) return srt;
+                if (is_narrow_int(mrt)) return mrt;   /* 127.632 */
                 /* 127.319: and a declared `T!E`, as the error union it is. */
                 Type *su=std_slot_union(cx,node);
                 if (su) return su;
@@ -9540,6 +9649,13 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
             return mk_type(A,TY_UNKNOWN);
         }
         check_reraise_type(cx,node,inner);                  /* 127.225 */
+        /* 127.632: a call of another module yields the payload type a match
+         * on the same call binds (`$ok:v`). */
+        if (node->child_count>0&&(inner->kind==TY_UNKNOWN
+            ||(inner->slot_lower&&inner->slot_lower->kind==TY_UNKNOWN))) {
+            Type *pt=mt_ok_payload_type(cx,node->children[0],0);
+            if (pt) return pt;
+        }
         /* 127.244: a slot union yields the type its node had before. */
         if (inner->slot_lower) return inner->slot_lower;
         return (inner->kind==TY_ERROR_TYPE&&inner->elem)?inner->elem:mk_type(A,TY_UNKNOWN);
@@ -9645,7 +9761,10 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
          * from an array element / chained access). We cannot tell array from
          * map here, so do NOT enforce an integer index — a string key may be a
          * valid map access. Stay permissive (codegen routes it correctly). */
-        if (base->kind==TY_UNKNOWN) return mk_type(A,TY_UNKNOWN);
+        if (base->kind==TY_UNKNOWN) {
+            Type *et=narrow_elem_type(cx,node->children[0],0,0);   /* 127.632 */
+            return et?et:mk_type(A,TY_UNKNOWN);
+        }
         if (idx->kind!=TY_UNKNOWN&&idx->kind!=TY_I64&&idx->kind!=TY_U64
             &&idx->kind!=TY_I8&&idx->kind!=TY_I16&&idx->kind!=TY_I32
             &&idx->kind!=TY_U8&&idx->kind!=TY_U16&&idx->kind!=TY_U32) {

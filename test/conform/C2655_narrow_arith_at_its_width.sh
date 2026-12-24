@@ -21,8 +21,14 @@
 # `!` in a function whose result is a narrow integer (case 9, 127.722) returned
 # `i8* null` on the failure path, which clang refused (E9003).
 #
+# Cases 10 to 12 hold "wherever the value came from" to its word: `!`, a closure
+# call, a map's getor, a std or imported byte array, another module's function
+# and a negation left the value with no type, so it was computed at 64 bits
+# (300 for 44) and an unsigned one read as negative (-56 for 200).  Case 13: a
+# u8 standing where an i64 is wanted was sign-extended.
+#
 # Negative control: TKC=<89af5b72's toke> -- 1-5, 7 and 8 red; 6 green.  Case 9
-# is red on 9985c0f3 as well.
+# is red on 9985c0f3 as well, and 10 to 14 on d33336ae.
 #
 # Story: 127.632, 127.722
 
@@ -111,6 +117,77 @@ expect "8 an unfit literal makes an i64, which a u8 slot refuses; a fitting one 
 import json,sys
 print(" ".join("%s:%s:%s:%s" % (j["pos"]["line"], j["error_code"], j["expected"], j["got"]) for j in map(json.loads, sys.stdin)))')" \
   "2:E4031:u8:i64"
+
+# run2 <opt> <ty.tk> <mk.tk> <main.tk> -- as run, for three modules
+run2() {
+    printf '%s\n' "$2" > ty.tk; printf '%s\n' "$3" > mk.tk; printf '%s\n' "$4" > main.tk; rm -f b
+    if tk_build "${TKC}" --allow-all "$1" --out b ty.tk mk.tk main.tk >/dev/null 2>&1; then
+        tk_run ./b 2>&1 | tr '\n' '|'
+    else printf 'build-failed'; fi
+}
+# each line of 10 and 11: v, v+K, v/3, v as i64
+S='io.println("\(v) \(v+K) \(v/3) \(v as i64)");'
+for o in -O0 -O2; do for w in "u8 200 100 44 66" "u16 60000 30000 24464 20000" "u32 4000000000 3000000000 2705032704 1333333333" \
+                              "i8 100 100 -56 33" "i32 2000000000 2000000000 -294967296 666666666"; do
+set -- ${w}; A="($2 as $1)"; s="${S//K/$3}"; L="$2 $4 $5 $2|"
+expect "10 $1 from \`!\`, a closure, a map ${o}" "$(run "${o}" "m=a;
+i=io:std.io;
+t=\$p{x:i64;b:$1};
+f=e(n:i64):$1!\$str{if(n>3){<\$err(\"x\")};<${A}};
+f=pe(n:i64):\$p!\$str{if(n>3){<\$err(\"x\")};<\$p{x:n;b:${A}}};
+f=a(v:$1):i64{${s}<0};
+f=b1():i64!\$str{let v=e(1)!\$str;${s}<0};
+f=b2():i64!\$str{let q=e(1);let v=q!\$str;${s}<0};
+f=b3():i64!\$str{let r=pe(1)!\$str;let q=pe(1);let t=q!\$str;let c=a(r.b);let v=t.b;${s}io.println(\"\\(r.b+$3)\");<0};
+f=c():i64{let k=fn(x:i64):$1{<${A}};let v=k(1);${s}<0};
+f=d():i64{let k=fn(x:i64):$1!\$str{<${A}};let q=mt k(1){\$ok:v a(v);\$err:e 1};let v=mt k(1){\$ok:v v;\$err:e 0};${s}<0};
+f=g():i64{let m=@(\"a\":${A});let v=m.getor(\"a\";1 as $1);${s}<0};
+f=main():i64{let x=mt b1(){\$ok:v 0;\$err:e 1};let y=mt b2(){\$ok:v 0;\$err:e 1};let z=mt b3(){\$ok:v 0;\$err:e 1};<c()+d()+g()};")" \
+  "${L}${L}${L}${L}$4|${L}${L}${L}${L}"
+expect "11 $1 from another module ${o}" "$(run2 "${o}" "m=a.ty;
+t=\$p{x:i64;b:$1};" "m=a.mk;
+i=ty:a.ty;
+f=s():$1{<${A}};
+f=e(n:i64):$1!\$str{if(n>3){<\$err(\"x\")};<${A}};
+f=pe(n:i64):\$p!\$str{if(n>3){<\$err(\"x\")};<\$p{x:n;b:${A}}};
+f=ar():@($1){<@(${A};${A})};" "m=main;
+i=ty:a.ty;
+i=mk:a.mk;
+i=io:std.io;
+f=t():i64!\$str{let v=mk.e(1)!\$str;${s}let p=mk.pe(1)!\$str;let r=mk.ar();io.println(\"\\(p.b+$3) \\(r.get(1)+$3) \\(mk.s()+$3)\");<0};
+f=main():i64{let v=mk.s();${s}<mt t(){\$ok:v 0;\$err:e 1}};")" "${L}${L}$4 $4 $4|"
+done
+expect "12 bytes, and a negated or inverted value ${o}" "$(run "${o}" 'm=a;
+i=io:std.io;
+i=str:std.str;
+i=enc:std.encoding;
+f=u(p:$str):i64!$str{let b=enc.b64decode(p)!$str;io.println("\(b.get(0)+100)");<0};
+f=main():i64{
+  let b=str.bytes("\xC8a");let v=b.get(0);io.println("\(b.get(0)+100) \(v+100) \(v) \(b.get(0)*65536)");
+  let q=mt u("yGE="){$ok:v v;$err:e 1};
+  io.println(mt enc.b64decode("yGE="){$ok:d "\(d.get(0)+100)";$err:e "e"});
+  let k=-100 as i8;let j=k-100;let r:i8=k-100;io.println("\(j) \(r) \(r==j) \(-128 as i8)");
+  let n=-k;let i=~v;io.println("\(n+100) \(i+250)");
+  <q};')" "44 44 200 13107200|44|44|56 56 true -128|-56 49|"
+expect "13 a u8 where an i64 is wanted, and as an error ${o}" "$(run "${o}" 'm=a;
+i=io:std.io;
+t=$p{n:i64};
+f=id(n:i64):i64{<n};
+f=ret(y:u8):i64{<y};
+f=ann(y:u8):i64{let n:i64=y;let m=mut.0;m=y;let p=$p{n:y};<n+m+p.n};
+f=mp(y:u8):i64{let m=@("a":y);<m.getor("a";1 as u8)};
+f=er(y:u8):i64!u8{if(y>3){<$err(y)};<1};
+f=er2(y:u8):u8!u8{<mt er(y){$ok:v 1 as u8;$err:e $err(e)}};
+f=main():i64{let y=200 as u8;let g=fn(n:i64):i64{<n};
+  io.println("\(id(y)) \(g(y)) \(ret(y)) \(ann(y)) \(mp(y)) \(mt er(y){$ok:v 0;$err:e e}) \(mt er2(y){$ok:v 0;$err:e e})");<0};')" \
+  "200 200 200 600 200 200 200|"
+done
+
+echo 'm=a.ty;t=$p{x:i64;b:u8};t=$q{z:i64};' > ty.tk
+echo 'm=a.mk;i=ty:a.ty;f=pe(n:i64):$p!$str{<$p{x:n;b:200 as u8}};' > mk.tk
+printf '%s\n' 'm=main;' 'i=ty:a.ty;' 'i=mk:a.mk;' 'f=t():i64!$str{let p=mk.pe(1)!$str;<p.z};' 'f=main():i64{<0};' > main.tk
+expect "14 a record taken with ! from another module has its type: \$p has no field z" \
+  "$("${TKC}" ty.tk mk.tk main.tk -o b14 2>&1 | grep -o '"error_code":"[^"]*"' | tr '\n' ' ')" '"error_code":"E4025" '
 
 echo "C2655: ${PASS} passed, ${FAIL} failed"
 [ "${FAIL}" -eq 0 ]
