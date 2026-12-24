@@ -1031,6 +1031,11 @@ Tests: `C1860`–`C1866`, `D605`–`D608` (`6055e9ca`, `c79119a7`, `e5678505`, `
   `f=g(x:i64):u8!$e{let q=r(x)!$e;<q}` (and `i8` to `i32`) the failure path returned a
   null pointer, so the build stopped with E9003. It returns 0 at the result's width, beside
   the error, as the `i64`, `bool` and float results do. Test: C2655 case 9.
+- **A returned match can fail in a function with a narrow result** (127.722).
+  `<mt r(x){$ok:v v;$err:e e}` in a `u8!$rec` function (any of `u8` to `i32`)
+  cut the error's address to the result's width, and the caller crashed; an
+  error literal in that arm stopped the build with E9003. The arm now returns
+  the failure itself. Test: C2661.
 - **`!` on a `void!E` std call propagates the failure** (127.637).
   `sse.emit`, `sse.emitdata`, `ws.send`, `ws.sendbytes`, `router.serve` and
   `dashboard.serve` return a status word (0 for success, -1 for failure,

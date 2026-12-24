@@ -24,7 +24,14 @@
 # 94f32b85 fails the cases marked [same].  ret.tk segfaults at its last line on
 # both, which loses all of its output.
 #
-# Stories: 127.700, 127.701
+# narrow_<T>.tk: the same re-raise in a function whose ok type is T.  The
+# match's result slot has T's width, and the error arm's box address was stored
+# in it, cut to 8, 16 or 32 bits, and dereferenced by the caller (SIGSEGV).  An
+# error-valued arm now returns the failure itself and leaves no value in the
+# slot.  Red on d33336ae for u8 to i32 (segfault or E9003); 64-bit types were
+# right.
+#
+# Stories: 127.700, 127.701, 127.722
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
@@ -207,6 +214,40 @@ check() {   # check <program> <want file> <flags>
         expect "${neg}$1 $3 ${n}: ${want}" "$(sed -n "${n}p" got.txt)" "${want}"
     done < "$2"
 }
+narrow() {   # narrow <T> <an ok value>
+    cat > "narrow_$1.tk" <<EOF2
+m=a;
+i=io:std.io;
+t=\$rec{b:u8;n:i64;s:\$str};
+t=\$sm{\$a:i64;\$b:\$str};
+f=r(x:i64):$1!\$rec{if(x>3){<\$rec{b:200 as u8;n:x;s:"s\\(x)"}};<$2 as $1};
+f=q(x:i64):$1!\$sm{if(x>3){<\$sm{\$b:"b\\(x)"}};<$2 as $1};
+f=g(x:i64):$1!\$rec{<mt r(x){\$ok:v v;\$err:e e}};
+f=gl(x:i64):$1!\$rec{let z=r(x);let w=mt r(77){\$ok:v 0;\$err:e e.n};<mt z{\$ok:v v;\$err:e e}};
+f=gn(x:i64):$1!\$rec{<mt r(x){\$ok:v v;\$err:e \$rec{b:7 as u8;n:e.b as i64;s:"\\(e.n)\\(e.s)"}}};
+f=gv(x:i64):$1!\$rec{<mt q(x){\$ok:v v;\$a:n \$rec{b:7 as u8;n:n;s:"a"};\$b:t \$rec{b:7 as u8;n:1;s:t}}};
+f=gs(x:i64):$1!\$sm{<mt q(x){\$ok:v v;\$err:e e}};
+f=h(x:i64):$1!\$str{<mt r(x){\$ok:v v;\$err:e \$err(e.s)}};
+f=all(x:i64):$1!\$rec{<mt r(x){\$ok:v \$rec{b:1 as u8;n:x;s:"no"};\$err:e e}};
+f=p(x:i64):void{
+io.println(mt g(x){\$ok:v "\\(v)";\$err:e "err \\(e.b) \\(e.n) \\(e.s)"});
+io.println(mt gl(x){\$ok:v "\\(v)";\$err:e "err \\(e.b) \\(e.n) \\(e.s)"});
+io.println(mt gn(x){\$ok:v "\\(v)";\$err:e "err \\(e.b) \\(e.n) \\(e.s)"});
+io.println(mt gv(x){\$ok:v "\\(v)";\$err:e "err \\(e.b) \\(e.n) \\(e.s)"});
+io.println(mt gs(x){\$ok:v "\\(v)";\$err:e mt e{\$a:n "a";\$b:t "b \\(t)"}});
+io.println(mt h(x){\$ok:v "\\(v)";\$err:e "err \\(e)"});
+io.println(mt all(x){\$ok:v "\\(v)";\$err:e "err \\(e.b) \\(e.n) \\(e.s)"})};
+f=main():i64{p(1);p(9);<0};
+EOF2
+    { for k in 1 2 3 4 5 6; do echo "$2"; done
+      printf '%s\n' 'err 1 1 no' 'err 200 9 s9' 'err 200 9 s9' 'err 7 200 9s9' \
+          'err 7 1 b9' 'b b9' 'err s9' 'err 200 9 s9'; } > "want_$1.txt"
+}
+narrow u8 200; narrow i16 30000; narrow i32 2000000000; narrow u32 4000000000; narrow i64 5000000000
+for opt in -O0 -O2; do for ty in u8 i16 i32 u32 i64; do
+    check "narrow_${ty}" "want_${ty}.txt" "${opt}"
+done; done
+
 for opt in "" -O2; do
     check p want.txt "${opt}"
     check same want_same.txt "${opt}"
