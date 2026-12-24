@@ -1296,6 +1296,39 @@ static int run_compress(int decompress)
     return rc;
 }
 
+/*
+ * compress_cli — the whole command line of `tkc --compress` / `--decompress`,
+ * or -1 when it has neither flag (or asks for --help or --version).  These
+ * modes read standard input and write standard output, so the only argument
+ * that means anything beside the mode is --diag-json or --diag-text; any other
+ * is E9041, not ignored: with `--out f` a caller would look for a file that
+ * was never written.  tkc.toml sets limits for compiling and is not read.
+ */
+static int compress_cli(int argc, char **argv)
+{
+    const char *mode = NULL, *format = NULL;
+    int stray = 0;
+    for (int i = 1; i < argc; i++) {
+        const char *a = argv[i];
+        if (!strcmp(a, "--help") || !strcmp(a, "--version")) return -1;
+        const char **slot = !strcmp(a, "--compress") || !strcmp(a, "--decompress") ? &mode
+                          : !strcmp(a, "--diag-json") || !strcmp(a, "--diag-text") ? &format : NULL;
+        if (slot && (!*slot || !strcmp(*slot, a))) *slot = a;
+        else if (!stray) stray = i;
+    }
+    if (!mode) return -1;
+    diag_set_format(format && !strcmp(format, "--diag-text") ? DIAG_FMT_TEXT : DIAG_FMT_JSON);
+    if (stray) {
+        char msg[256];
+        snprintf(msg, sizeof msg,
+                 "argument %d does not go with %s, which reads standard input, writes standard output "
+                 "and takes no other argument than --diag-json or --diag-text", stray, mode);
+        diag_emit(DIAG_ERROR, E9041, 0, 0, 0, msg, (void *)0);
+        return EUSAGE;
+    }
+    return run_compress(!strcmp(mode, "--decompress"));
+}
+
 /* ── 123.12c: type-check after name-resolution errors ─────────────────
  *
  * Before 123.12c a file with any name-resolution error stopped there, so a
@@ -2096,6 +2129,8 @@ int main(int argc, char **argv)
 {
     /* 76.1.3b: `tkc pkg <command>` -- the package manager. */
     if (argc >= 2 && !strcmp(argv[1], "pkg")) return pkg_cli_main(argc - 2, argv + 2);
+    int compress_rc = compress_cli(argc, argv);
+    if (compress_rc >= 0) return compress_rc;
 
     const char *tgt = NULL, *out = NULL;
     #define MAX_SOURCE_FILES 256
@@ -2114,7 +2149,6 @@ int main(int argc, char **argv)
     int from_tkir = 0;   /* 76.1.6c */
     int read_tkir = 0;   /* 127.345 */
     int emit_deps = 0;
-    int do_compress = 0, do_decompress = 0;
     int companion = 0;
     const char *companion_out = NULL;
     const char *verify_companion_path = NULL;
@@ -2179,8 +2213,8 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--from-tkir"))       from_tkir = 1;
         else if (!strcmp(argv[i], "--read-tkir"))       read_tkir = 1;
         else if (!strcmp(argv[i], "--migrate"))         migrate = 1;
-        else if (!strcmp(argv[i], "--compress"))        do_compress = 1;
-        else if (!strcmp(argv[i], "--decompress"))      do_decompress = 1;
+        else if (!strcmp(argv[i], "--compress") || !strcmp(argv[i], "--decompress")) continue;
+            /* only beside --help or --version: compress_cli has had the rest */
         else if (!strcmp(argv[i], "--companion"))    companion = 1;
         else if (!strcmp(argv[i], "--companion-out")) {
             companion = 1;
@@ -2298,17 +2332,6 @@ int main(int argc, char **argv)
                    limits.cap_scopes[k].text);
         return 0;
     }
-    /* --compress / --decompress: standalone stdin modes */
-    if (do_compress || do_decompress) {
-        diag_set_format(dtext ? DIAG_FMT_TEXT : DIAG_FMT_JSON);
-        const char *bad = do_compress && do_decompress ? "--compress and --decompress are mutually exclusive"
-            : source_file_count > 0 ? "--compress and --decompress read standard input and take no file"
-            : dsarif ? "--diag-sarif writes to standard output, where --compress and --decompress put their result"
-            : NULL;
-        if (bad) { diag_emit(DIAG_ERROR, E9041, 0, 0, 0, bad, (void *)0); return EUSAGE; }
-        return run_compress(do_decompress);
-    }
-
     /* --verify-companion: standalone mode, no source file needed */
     if (verify_companion_path) return verify_companion(verify_companion_path);
     if (source_file_count == 0) { print_help(); return EUSAGE; }

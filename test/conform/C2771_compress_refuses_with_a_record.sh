@@ -10,10 +10,13 @@
 # ASSERTED for every refused input: exit 1, empty stdout, exactly one line on
 # stderr, a JSON record with the code (E9039 for --compress, E9040 for
 # --decompress), severity error, no `fix`, and the byte offset, line and column
-# of the first thing that is wrong.  Then the other error paths: flags that do
-# not go together or a file operand (E9041, exit 3); unreadable input and
-# unwritable output (E9042, exit 2); --diag-text; and that --compress-stream,
-# which packed only prose, is gone (exit 3, no output).
+# of the first thing that is wrong.  Then the other error paths: any argument
+# beside --diag-json or --diag-text, wherever it stands (E9041, exit 3; most
+# were ignored, so `--compress --out f` wrote no f and exited 0); a broken
+# tkc.toml, which these modes do not use, does not stop them (it did, with a
+# bare string); unreadable input and unwritable output (E9042, exit 2);
+# --diag-text; and that --compress-stream, which packed only prose, is gone
+# (exit 3, no output).
 #
 # Negative control: TKC=<a tkc built at 613fa47e>: every check fails.
 #
@@ -27,7 +30,7 @@ if [ ! -x "${TKC}" ]; then echo "FAIL: tkc binary not found at ${TKC} (run 'make
 echo "C2771: --compress / --decompress refuse with a record (131.168)"
 echo "------------------------------------------------------------"
 TK_GUARD="${TK_RUN_SECS}" TKC="${TKC}" python3 - <<'PY'
-import json, os, subprocess, sys
+import json, os, subprocess, sys, tempfile
 
 TKC, GUARD = os.environ["TKC"], int(os.environ["TK_GUARD"])
 fails = passes = 0
@@ -128,8 +131,21 @@ def is_record(got, rc, code):
 
 
 json_in = b'[{"a":1}]'
-check("E9041, exit 3: both flags; a file operand; --diag-sarif",
-      [is_record(run(a, input=json_in), 3, "E9041") for a in ([C, D], [C, "x.json"], [D, "x"], [C, "--diag-sarif"])])
+strays = [["x.json"], ["--diag-sarif"], ["--out", "f.txt"], ["-o", "f.txt"], ["--fmt"], ["--migrate"], ["--check"],
+          ["--lint"], ["--companion"], ["--companion-out", "f.txt"], ["--config=x"], ["-O2"], ["--show-limits"],
+          ["--allow-net"], ["--bogus"], ["\udcff"], ["--diag-json", "--diag-text"]]
+with tempfile.TemporaryDirectory() as empty:
+    got = [is_record(run(a, input=json_in, cwd=empty), 3, "E9041")
+           for a in [[C, D], [D, C]] + [x for s in strays for x in ([C, *s], [*s, C], [D, *s])]]
+    check("E9041, exit 3: any argument beside --diag-json or --diag-text", got + [str(os.listdir(empty)) if os.listdir(empty) else None])
+    with open(os.path.join(empty, "tkc.toml"), "w") as f:
+        f.write("garbage[[[\n")
+    got = [run([C], input=json_in, cwd=empty), run([D], input=b'TK:JSON:1\n"a"\n1\n', cwd=empty)]
+    check("a broken tkc.toml, which they do not use, does not stop them",
+          [None if got == [(0, b'TK:JSON:1\n"a"\n1\n', b""), (0, json_in, b"")] else str(got)])
+check("--help and --version still answer beside them",
+      [None if g[0] == 0 and g[1].startswith(w) and not g[2] else str(g)[:300]
+       for g, w in ((run([C, "--help"]), run(["--help"])[1]), (run([D, "--version"]), run(["--version"])[1]))])
 dirfd = os.open(".", os.O_RDONLY)
 check("E9042, exit 2: standard input that cannot be read (a directory)",
       [is_record(run([f], stdin=dirfd), 2, "E9042") for f in (C, D)])

@@ -2023,9 +2023,12 @@ compress the original again.
 | Severity | error |
 | Stage    | codegen |
 
-Both flags were given; or a file, which these modes do not take (they read standard input,
-and until 131.168 ignored a file argument); or `--diag-sarif`, which writes to standard
-output, where the result goes. Exit code 3. No `fix`.
+These modes read standard input and write standard output, so the only argument they take
+is `--diag-json` or `--diag-text`. Any other is refused, not ignored: both modes at once, a
+file, `--out` (no file would be written), `--diag-sarif` (it writes where the result goes),
+`--fmt`, `--config=`, an unknown flag. The message gives the number of the first argument
+that does not belong, counted from 1. Nothing is read or written, and the exit code is 3.
+No `fix`.
 
 ### E9042
 
