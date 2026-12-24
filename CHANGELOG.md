@@ -15,8 +15,10 @@ may no longer compile.
 ## Unreleased
 
 Vehicle: **toke 3.3.0** (owner answer R1, 2026-11-15, `docs/owner-decisions-2026-11-12.md`
-"Answers recorded 2026-11-15"). **ooke 3.0.1 ships first**: it is migrated to spellings
-toke 3.2.0 already accepts, so it builds on both.
+"Answers recorded 2026-11-15"). **toke 3.3.0 ships first and the matching ooke follows it**
+(owner, 2026-12-24, replacing "ooke 3.0.1 ships first"): since 127.596 changed `process.wait`,
+no single ooke source builds on both toke 3.2.0 and 3.3.0. The released ooke 3.0.0 does not
+build on 3.3.0; stay on toke 3.2.0 until the matching ooke is out if you use ooke.
 
 ### Breaking changes (with migration)
 
