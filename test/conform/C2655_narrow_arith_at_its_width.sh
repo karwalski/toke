@@ -28,7 +28,7 @@
 # u8 standing where an i64 is wanted was sign-extended.
 #
 # Negative control: TKC=<89af5b72's toke> -- 1-5, 7 and 8 red; 6 green.  Case 9
-# is red on 9985c0f3 as well, and 10 to 14 on d33336ae.
+# is red on 9985c0f3 as well, and 10 to 15 on d33336ae.
 #
 # Story: 127.632, 127.722
 
@@ -188,6 +188,13 @@ echo 'm=a.mk;i=ty:a.ty;f=pe(n:i64):$p!$str{<$p{x:n;b:200 as u8}};' > mk.tk
 printf '%s\n' 'm=main;' 'i=ty:a.ty;' 'i=mk:a.mk;' 'f=t():i64!$str{let p=mk.pe(1)!$str;<p.z};' 'f=main():i64{<0};' > main.tk
 expect "14 a record taken with ! from another module has its type: \$p has no field z" \
   "$("${TKC}" ty.tk mk.tk main.tk -o b14 2>&1 | grep -o '"error_code":"[^"]*"' | tr '\n' ' ')" '"error_code":"E4025" '
+
+# with a type on the bound value, an operand that is still a T!E is refused as
+# it is beside the unbound `r!$e`
+printf '%s\n' 'm=a;' 'f=u(n:i64):i64!$str{if(n<0){<$err("x")};<n};' \
+    'f=b(n:i64):i64!$str{let r=u(n);let z=u(5);let q=r!$str;<q+z};' 'f=main():i64{<0};' > c15.tk
+expect "15 a fallible operand beside a value bound with !" \
+  "$("${TKC}" --check c15.tk 2>&1 | grep -o '"got":"[^"]*"' | tr '\n' ' ')" '"got":"i64!$str" '
 
 echo "C2655: ${PASS} passed, ${FAIL} failed"
 [ "${FAIL}" -eq 0 ]

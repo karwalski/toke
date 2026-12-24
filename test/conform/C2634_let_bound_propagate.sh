@@ -24,6 +24,7 @@
 #   2  user T!$e failure, payload passes through             : bad neg -3
 #   3  user T!$e ok value 0 continues                        : ok 1
 #   4  a fallible call between the `let` and the `!`         : bad neg -3 | ok 1
+#      (`q+z` with z still a `T!$e` is E4031 since `q` has a type, 127.632)
 #   5  two failing bindings: the first's payload, not the last's : bad neg -1
 #   6  re-bound by assignment (`let r=mut.u(5); r=u(n)`)     : bad neg -3 | ok 1
 #   7  enclosing fn void!$e: failure stops before "after"    : bad neg -3 | after, ok
@@ -88,7 +89,7 @@ expect "3-user-ok-zero"         "${r#*|}"  "ok 1"
 
 r="$(build_run c4 <<EOF
 ${PRE}
-f=b(n:i64):i64!\$e{ let r=u(n); let z=u(5); let q=r!\$e; <q+z+1 };
+f=b(n:i64):i64!\$e{ let r=u(n); let z=u(5); let q=r!\$e; <q+(mt z{\$ok:v v;\$err:e 0})+1 };
 f=main():i64{ io.println(mt b(-3) ${SH}); io.println(mt b(3) ${SH}); <0 };
 EOF
 )"; expect "4-intervening-call" "$r" "bad neg -3|ok 1"
