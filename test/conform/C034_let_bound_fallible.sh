@@ -366,9 +366,8 @@ run_case "a 0 propagated out through !\$err survives being let-bound" \
 m=t;
 i=io:std.io;
 i=s:std.str;
-t=$perr{code:i64};
-f=parse(x:str):i64!$perr{
-  let v=s.toint(x)!$perr;
+f=parse(x:str):i64!$parseerr{
+  let v=s.toint(x)!$parseerr;
   <v
 };
 f=main():i64{
