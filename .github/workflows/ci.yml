@@ -28,7 +28,9 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/tkpy"
           # 127.439: pytest + tokenizers for C1100 (the 131.50 token lanes),
           # which reads TKC_PY like C031/C032.
-          "$RUNNER_TEMP/tkpy/bin/pip" install --quiet openpyxl reportlab pikepdf pillow pytest tokenizers
+          # 127.717: tokenizers 1.0.0 (2026-12-16) dropped the `trainers` module and
+          # Tokenizer.encode, which scripts/patterns uses; stay on the 0.x API.
+          "$RUNNER_TEMP/tkpy/bin/pip" install --quiet openpyxl reportlab pikepdf pillow pytest 'tokenizers<1'
           echo "TKC_PY=$RUNNER_TEMP/tkpy/bin/python" >> "$GITHUB_ENV"
           echo "TKC_CONFORM_NO_SKIP=1" >> "$GITHUB_ENV"
 
@@ -257,7 +259,9 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/tkpy"
           # 127.439: pytest + tokenizers for C1100 (the 131.50 token lanes),
           # which reads TKC_PY like C031/C032.
-          "$RUNNER_TEMP/tkpy/bin/pip" install --quiet openpyxl reportlab pikepdf pillow pytest tokenizers
+          # 127.717: tokenizers 1.0.0 (2026-12-16) dropped the `trainers` module and
+          # Tokenizer.encode, which scripts/patterns uses; stay on the 0.x API.
+          "$RUNNER_TEMP/tkpy/bin/pip" install --quiet openpyxl reportlab pikepdf pillow pytest 'tokenizers<1'
           echo "TKC_PY=$RUNNER_TEMP/tkpy/bin/python" >> "$GITHUB_ENV"
           echo "TKC_CONFORM_NO_SKIP=1" >> "$GITHUB_ENV"
 

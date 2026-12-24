@@ -71,7 +71,7 @@ P0/P1" counts only rows whose priority cell states one.
 | 118 | Library corpus: v0.4 rebuild | 1 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 1 |
 | 121 | Security fix backlog (from Epic 120) | 1 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 1 |
 | 122 | Extended security hardening, PQC | 1 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 1 |
-| 127 | Compiler and diagnostic findings | 85 | 0 | 17 | 19 | 8 | 41 | 0 | 1 | 14 |
+| 127 | Compiler and diagnostic findings | 84 | 0 | 17 | 19 | 8 | 40 | 0 | 1 | 14 |
 | 128 | Training strategy reset | 16 | 0 | 1 | 9 | 4 | 2 | 0 | 8 | 4 |
 | 130 | Workspace audit and cleanup | 2 | 0 | 0 | 2 | 0 | 0 | 0 | 0 | 1 |
 | 131 | Token-efficient-by-default toke, corpus rewrite | 36 | 1 | 3 | 21 | 3 | 8 | 0 | 4 | 20 |
@@ -82,7 +82,7 @@ P0/P1" counts only rows whose priority cell states one.
 | 138 | loke's 2026-09-27 handoff | 4 | 1 | 1 | 1 | 0 | 1 | 0 | 1 | 1 |
 | 139 | toke-ocr | 8 | 0 | 2 | 2 | 0 | 4 | 0 | 0 | 2 |
 | 140 | Anthropic-terms hold: work Claude does not do, prepared for the owner to run by hand (2026-12-23) | 4 | 0 | 0 | 1 | 1 | 2 | 0 | 1 | 2 |
-| **Total** | | **182** | **2** | **27** | **78** | **17** | **58** | **0** | **16** | **53** |
+| **Total** | | **181** | **2** | **27** | **78** | **17** | **57** | **0** | **16** | **53** |
 
 "Other open" is the status `open`, which the tracker's status list does not define;
 `make check-progress` rejects it (132.139), and the two Epic 128 rows that carry it are
