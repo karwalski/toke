@@ -3693,10 +3693,10 @@ static Type *mt_ok_payload_type(Ctx *cx, const Node *scr, int depth) {
          * (sitofp), and `let c=mt json.bool(..){..}` interpolated as 1. */
         return repr_payload_type(cx, f->okret);
     }
-    if (callee->kind != NODE_IDENT) return NULL;
-    Type *rt = call_decl_ret_type(cx, scr);
+    Type *rt = callee->kind == NODE_IDENT ? call_decl_ret_type(cx, scr) : NULL;
     /* A call of a closure or another function value: the type the call site
-     * has.  Untyped, `mt c(1){$ok:v v}` read a u8 of 200 as -56 (127.632). */
+     * has.  Untyped, `mt c(1){$ok:v v}` read a u8 of 200 as -56 (127.632), and
+     * `mt fs.get(0)(1){$ok:v v}` (127.713) still did. */
     if (!rt) rt = scr->rtype;
     if (!rt || rt->kind != TY_ERROR_TYPE || !rt->elem) return NULL;
     if (rt->elem->kind == TY_UNKNOWN || rt->elem->kind == TY_VOID) return NULL;
@@ -4806,8 +4806,9 @@ static Type *bind_init_type(Ctx *cx, const Node *bn) {
             gt = recv_method_mut_result_type(cx, bn);
         cx->bind_infer_depth--;
         /* 127.632: a call of a closure or another function value (`let v=c(1)`)
-         * binds the type the call has. */
-        if (!gt && initN->children[0] && initN->children[0]->kind == NODE_IDENT
+         * binds the type the call has; 127.713: also where the value called is
+         * itself an expression, `mk(2)(1)` or, for a task, `h()(1)`. */
+        if (!gt && initN->children[0] && initN->children[0]->kind != NODE_FIELD_EXPR
             && known_value_type(initN->rtype))
             gt = initN->rtype;
         return gt;
