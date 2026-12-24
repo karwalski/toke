@@ -13,7 +13,7 @@ The `std.template` module compiles template strings with `{{varname}}` slots, re
 
 ### $tmpl
 
-An opaque compiled template handle. Slots are `{{varname}}` atoms that survive compress/decompress.
+An opaque compiled template handle. Slots are `{{varname}}`.
 
 | Field | Type | Meaning |
 |-------|------|---------|
