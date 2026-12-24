@@ -19,8 +19,8 @@ result, and every way out of the block waits for the tasks it started.
 | `let s=task.scope();` | `sc{` |
 | `let h=task.spawn(s;&f);` | `let h=sc f();`, or `sc f(x;y)` with arguments |
 | `let rc=task.awaitall(s);` | nothing: the block's `}` joins |
-| `task.result(h)`, an `i64` | `h()`, of `f`'s own return type, inside the block |
-| `task.cancel(s)` | none: every task started runs to its end |
+| `let r=task.result(h);`, an `i64` | `h()`, of `f`'s own return type, inside the block |
+| `let c=task.cancel(s);` | none: every task started runs to its end |
 
 ```toke
 m=example;
