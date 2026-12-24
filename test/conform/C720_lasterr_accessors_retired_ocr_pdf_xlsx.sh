@@ -63,7 +63,7 @@ f=main():i64{
 
 got8="$(run 'm=main;i=io:std.io;i=o:std.ocr;i=s:std.str;
 f=main():i64{
-  io.println(mt o.text(s.bytes("not an image")) {$ok:t "ok";$err:e mt e {$noengine:m "noengine";$badimage:m "badimage";$toosmall:m "toosmall";$nolanguage:m "nolanguage";$failed:m "failed";$io:m "io"}});
+  io.println(mt o.text(s.bytes("not an image");$ocropts{langs:"";fast:false}) {$ok:t "ok";$err:e mt e {$noengine:m "noengine";$badimage:m "badimage";$toosmall:m "toosmall";$nolanguage:m "nolanguage";$failed:m "failed";$io:m "io"}});
   io.println(if(o.isavailable()){"engine"}el{"none"});
   <0
 };')"

@@ -112,7 +112,7 @@ f=main():i64{
 #     payload; nil (RT005) or a build failure is the defect.
 OCR="$(run 'm=main;i=io:std.io;i=ocr:std.ocr;i=s:std.str;
 f=main():i64{
-  io.println(mt ocr.text(s.bytes("not an image")) {$ok:v "ok";$err:e mt e {$noengine:m "noengine";$badimage:m "badimage";$toosmall:m "toosmall";$nolanguage:m "nolanguage";$failed:m "failed";$io:m "io"}});
+  io.println(mt ocr.text(s.bytes("not an image");$ocropts{langs:"";fast:false}) {$ok:v "ok";$err:e mt e {$noengine:m "noengine";$badimage:m "badimage";$toosmall:m "toosmall";$nolanguage:m "nolanguage";$failed:m "failed";$io:m "io"}});
   <0
 };')"
 if [ "$(uname -s)" = "Darwin" ]; then expect "10-ocr-text-variant" "${OCR}" "badimage|"

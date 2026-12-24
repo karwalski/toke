@@ -575,7 +575,6 @@ static Node *parse_type_expr(Parser *p) {
  * of EXPR within the wrapper, which is what makes `delta` below exact. */
 static const char INTERP_WRAP[] = "m=i;f=e():$str{<";
 #define INTERP_WRAP_LEN ((int)(sizeof(INTERP_WRAP) - 1))
-#define INTERP_MAX_SEGS  128
 #define INTERP_MAX_DEPTH 8
 
 /* Re-base a freshly parsed sub-AST onto the real source buffer.  `delta`
@@ -630,9 +629,12 @@ static void attach_interp(Parser *p, Node *sn)
     if (s_interp_depth >= INTERP_MAX_DEPTH) return;
 
     const char *raw = p->src + sn->tok_start;
-    int rlen = sn->tok_len, nseg = 0;
+    int rlen = sn->tok_len;
 
-    for (int i = 1; i + 1 < rlen - 1 && nseg < INTERP_MAX_SEGS; i++) {
+    /* 127.690/127.709: every segment, however many.  A cap of 128 left the
+     * later ones unattached: their names were never resolved and their parse
+     * errors hid behind any E3011. */
+    for (int i = 1; i + 1 < rlen - 1; i++) {
         if (raw[i] != '\\') continue;
         if (raw[i + 1] != '(') { i++; continue; }   /* ordinary escape */
 
@@ -658,9 +660,12 @@ static void attach_interp(Parser *p, Node *sn)
         int wlen = snprintf(wrap, (size_t)wrap_cap, "%s%.*s;};",
                             INTERP_WRAP, elen, raw + i + 2);
 
-        /* A malformed segment must not double-report: the existing codegen
-         * path already diagnoses it, and this parse is speculative. */
-        diag_suppress(1);
+        /* 127.690: this parse reports.  A segment that does not parse is a
+         * parse error of the program, at its place inside the literal, and
+         * stops it before name resolution walks a partial expression.  It
+         * used to be silent (the type checker's replay reported it), so an
+         * undeclared name in the segment hid the parse error behind E3011. */
+        diag_rebase_push(INTERP_WRAP_LEN, sn->tok_start + i + 2, elen);
         int tc = lex(wrap, wlen, toks, elen + 32, PROFILE_DEFAULT);
         Node *expr = NULL;
         if (tc > 0) {
@@ -668,13 +673,12 @@ static void attach_interp(Parser *p, Node *sn)
             expr = interp_unwrap(parse(toks, tc, wrap, p->a, PROFILE_DEFAULT));
             s_interp_depth--;
         }
-        diag_suppress(0);
+        diag_rebase_pop();
 
         if (expr) {
             interp_reloc(expr, (sn->tok_start + i + 2) - INTERP_WRAP_LEN,
                          sn->line, sn->tok_start, sn->col);
             ch(p, sn, expr);
-            nseg++;
         }
         i = j;
     }

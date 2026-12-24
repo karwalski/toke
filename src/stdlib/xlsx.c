@@ -34,6 +34,7 @@
 #include "xlsx.h"
 #include "zip.h"
 #include "tk_strhdr.h"
+#include "tk_runtime.h" /* 127.645: TK_TLS */
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -44,10 +45,13 @@
  * §1  Errors and buffers
  * ════════════════════════════════════════════════════════════════════════ */
 
-static const char *g_xlsx_err = "";
+/* THREAD-LOCAL (127.645, the 127.598 rule): one process-wide record until
+ * then, so one task's $err arm could bind another task's failure.
+ * xlsx_glue.c reads it in the same C frame as the call that set it. */
+static TK_TLS const char *g_xlsx_err = "";
 /* 127.241: the $xlsxerr variant of the most recent failure, beside its
  * message, so the glue can raise a real {tag, msg} box. */
-static TkXlsxErrKind g_xlsx_kind = XLSX_E_NONE;
+static TK_TLS TkXlsxErrKind g_xlsx_kind = XLSX_E_NONE;
 
 const char *xlsx_lasterr(void) { return g_xlsx_err; }
 TkXlsxErrKind xlsx_lasterr_kind(void) { return g_xlsx_kind; }

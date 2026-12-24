@@ -225,7 +225,8 @@ int xlsx_serial_to_text(const char *serial, int date1904, int timeonly,
                         char *out, size_t outsz);
 
 /*
- * xlsx_lasterr — why the most recent xlsx_* call in this process failed.
+ * xlsx_lasterr — why the most recent xlsx_* call on the calling thread
+ * failed (127.645; a call on another thread never changes it).
  *
  * Same reason std.zip has one: the compiled error-union ABI carries no
  * payload, so the `$err` arm binds nothing a consumer can read, and

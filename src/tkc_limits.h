@@ -304,7 +304,7 @@
 /* 127.197: `--migrate` declined (E9026). The source was echoed to stdout
  * unchanged, so nothing failed and nothing was migrated; a migration driver
  * tells this apart from a failed run (1) by the code alone. */
-#define TKC_EXIT_DECLINED 4   /* --migrate / --fmt (131.157) declined, source echoed unchanged */
+#define TKC_EXIT_DECLINED 4   /* --migrate / --fmt / --pretty (131.157) declined, source echoed unchanged */
 
 /* ── Diagnostic Error Codes ───────────────────────────────────────────── */
 
@@ -330,6 +330,16 @@
  * differing token and exits TKC_EXIT_DECLINED (4).  No `fix`.
  */
 #define E9037 9037  /* --fmt declined; formatted text would change the tokens */
+
+/*
+ * E9038 — `--fmt` / `--pretty` declined: a comment cannot be kept (131.161).
+ * The formatter keeps every comment and writes a `#` / `//` line comment
+ * (W1020) as `(* text *)`, W1020's own fix; when the text holds `(*` or `*)`
+ * that rewrite would nest or end early, so the driver echoes the source byte
+ * for byte, emits this record at the comment and exits TKC_EXIT_DECLINED (4)
+ * rather than lose the text.  No `fix` (W1020 offers none there either).
+ */
+#define E9038 9038  /* --fmt/--pretty declined; a line comment cannot be kept */
 
 /* ── Runtime Limits Struct ─────────────────────────────────────────── */
 

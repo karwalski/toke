@@ -102,7 +102,7 @@ source and `docs/reference/errors.md` by `python3 scripts/check_error_codes.py
 | E4073 | error | type_check | Nested interpolation the interpolation lowering cannot delimit | n/s |
 | E4074 | error | type_check | A comparison stands as a statement: its result is discarded | n/s |
 | E4075 | error | type_check | Regex pattern literal is not in the supported regex language | n/s |
-| E4076 | error | type_check | `!` re-raises a user error into a different error type, or a std error into a sum of another type | C2481 |
+| E4076 | error | type_check | `!` re-raises an error into an error type that cannot hold it | C2481, C2650 |
 | E4077 | error | type_check | Struct literal leaves out a declared field | n/s |
 | E4078 | error | type_check | Struct literal gives a field more than once | n/s |
 | E4079 | error | type_check | `as str` cast of a composite (record / array / map) | n/s |
@@ -147,7 +147,8 @@ source and `docs/reference/errors.md` by `python3 scripts/check_error_codes.py
 | E9034 | error | codegen | Two manifests give one package different sources | n/s |
 | E9035 | error | codegen | A package's modules could not be built | n/s |
 | E9036 | error | codegen | A construct the language specifies is not yet implemented by this compiler | C2350 |
-| E9037 | error | codegen | `--fmt` declined; source echoed unchanged | C2632 |
+| E9037 | error | codegen | `--fmt` / `--pretty` / `--expand` declined; source echoed unchanged | C2632, C2636, C2694 |
+| E9038 | error | codegen | `--fmt` / `--pretty` declined; a line comment cannot be kept | C2637 |
 
 **Legend:** `--` = no dedicated conformance test yet (code is exercised by compiler but not by a D/G-series test); `n/s` = not surveyed for this table — see `docs/reference/errors.md`.
 
@@ -683,12 +684,15 @@ conflicts within a single compilation unit.
 | **Code** | E3011 |
 | **Stage** | name_resolution |
 | **Severity** | error |
-| **Message** | `identifier '<name>' is not declared` |
-| **Fix field** | absent |
-| **Conformance test** | -- |
+| **Message** | `identifier '<name>' is not declared`, with `; the closest declared name is '<other>'` when one name in scope is close |
+| **Fix field** | present for an old spelling of a renamed stdlib type (`"did you mean '$dberr'?"`, story 127.251) and as a note for a keyword of another language (`return`, `var`, ...); never a similar name in scope (story 127.642) |
+| **Conformance test** | D099, D840-D843, C537, C2686 |
 
 **Notes:** A reference to an identifier that does not exist in any enclosing
-scope.
+scope. The closest name is a statement, not a fix: the author may equally have
+left out a binding, a parameter or an import. It is given when both names have
+four characters or more, their edit distance is 1 or 2, and no other name in
+scope is as close.
 
 **Example trigger:**
 ```text
@@ -814,7 +818,10 @@ f=bad():i64{match true{true=>{<1}}};
 | **Conformance test** | -- |
 
 **Notes:** All arms of a `match` expression must evaluate to the same type. If
-one arm returns `i64` and another returns `$str`, this error fires.
+one arm returns `i64` and another returns `$str`, this error fires. An integer
+literal arm that fits its siblings' narrower integer type adopts it (story
+127.632): `mt e{$a:n n;$b:m 0}` with `n:i32` is an `i32`; `3000000000` in that
+arm is E4011. Conformance: C2652.
 
 The same rule covers the two tails of an expression-`if` (spec v0.4 §C: "the
 two tails must have the same type"; story 138.22). There the message reads
@@ -1070,6 +1077,15 @@ record (`wr.r.text`). The message names the record and where it came from
 import`). It is refused even when another struct in scope declares a field of
 that name: codegen's field-owner fallback would otherwise read that struct's
 offset. No `fix`.
+
+Story 139.15 extends it to an `mt` that needs such a layout: the matched value
+is a type of a module this file does not import (`the arms of this match cannot
+be selected: the matched value is '$rk' (from 'mk.rk')`), an `$err:e` arm uses
+`e` and E is such a type (`the '$err' value of this match cannot be read`), or
+an arm names a variant of such an E. These passed `--check`; the build stopped
+with E9005, or, when the labels were `$ok`/`$err` or type names, succeeded and
+the program read the wrong value. An `e` the arm does not use is accepted.
+No `fix`.
 
 ---
 

@@ -520,9 +520,18 @@ stdlib type (`ProcessErr:e`) carries the same `fix` as above --
 A bare `lp` init assigns a binding that must already be in force, so
 `lp(i=0;i<3;i=i+1)` with no `i` declared is E3011 at the init, reported once
 (127.289); `lp(let i=0;..)` declares the loop variable. That E3011 carries no
-"did you mean" `fix`: the likely repair is `lp(let i=`, which declares the
-name, so a near-miss name in scope (`ix`, or even `main`) is not a certain
-one.
+closest name either: the likely repair is `lp(let i=`, which declares the
+name.
+
+A similar name in scope is never the `fix` (127.642): it is a guess, and the
+author may equally have left out a binding, a parameter or an import. When one
+name is close -- both names of four characters or more, edit distance 1 or 2,
+and no other name as close -- the message says so: `identifier 'countr' is not
+declared; the closest declared name is 'counter'`.
+
+A `\(..)` segment of a string that does not parse is reported as a parse error
+(E2002, E2003, E2004, ...) at its place inside the string, before names are
+resolved (127.690), so E3011 is reported only in a segment that parses.
 
 **Fix:** Declare the identifier before using it, or check for typos.
 
@@ -946,6 +955,8 @@ Codegen used to answer both cases with a guess that looked like data: `struct_fi
 
 No `fix` is supplied: the obvious instruction — annotate the binding — is not correct for every shape.
 
+An `mt` reads a layout too, and is refused in the same way when the type belongs to a module the file does not import (story 139.15): a match on a sum such a module declares, an `$err:e` whose arm uses `e`, and an arm that names a variant of the error type. Until 139.15 `mt mk.rk(3) {$ok:v v;$err:e 7}` over a sum with variants `$ok` and `$err` answered the address of the value, and `$err:e` bound 0. Import the module that declares the type. An `$err:e` whose arm does not use `e` needs no import.
+
 A field read on a value the checker knows is a `str` is the same case: a str has no struct layout, and its only property is `.len` (story 127.430). `--check` reports it as E4034 with the message `a str has no field '<name>': its only property is 'len'`, `got` set to the field name, and no `fix` -- whether the receiver or the name is wrong is not decidable. This covers `let s="hey"; s.nosuch`, a str parameter or str struct field, `ss.get(0).nosuch` and the `$ok` binding of a match over a `[str]` lookup, and a method name written without parentheses (`s.upper`). Until 127.430 the checker passed these and the build stopped with E4034, or -- when some struct in scope declared a field of that name -- built a program that read a struct slot out of the string's bytes and crashed. Method calls (`s.split(",")`, `s.len()`) are not field reads and are unaffected.
 
 A field read on a value of an opaque std type -- one its module's `.tki` marks `"opaque": true`: `$csvreader`, `$csvwriter`, `$dataframe`, `$jsonstream`, `$router`, `$handler`, `$middleware`, `$modelhandle` -- is the same case (story 138.65). Such a value is a C object or a runtime registry token, and the fields its interface declares are no layout toke can read. `--check` reports E4034 with the message `'$<type>' is an opaque std type: field '<name>' is not readable from toke; use the module's functions`, `got` set to `$<type>.<name>`, and no `fix` -- which module function was meant is not decidable. Until 138.65 the read compiled to a load at the field's slot: `w.sep` on `csv.writer(44)` printed 0, `d.ncols` printed the frame's column array address, and `r.pos` on a `$csvreader` died with SIGSEGV. A std record whose fields are its C layout (`$dashboard`, `$htmldoc`, `$llmstream`, `$canvasop`, `$dtreemodel`) is not marked opaque and reads as before; a record literal of an opaque type still builds; and a type the module declares itself under the same name is its own.
@@ -1269,7 +1280,7 @@ the intended pattern is not knowable from the rejected one.
 
 ### E4076
 
-**`!` re-raises a user error into a different error type, or a std error into a sum of another type**
+**`!` re-raises an error into an error type that cannot hold it**
 
 | Field    | Value |
 |----------|-------|
@@ -1286,14 +1297,18 @@ Owner decision 2026-10-01 §2.3 made it a check-time error.
 
 The error passes through `!` into the same type, or into a record whose
 fields have the same types in the same order. Any other pair of named sum
-or record types is E4076. A `std.*` callee (story 127.587), or a value
-bound from one (`let r=toml.load(s); r!$serr`), is judged when this
-function's error type is a sum: a std record, a `str` error, or a variant of
-another sum cannot become one of the sum's variants, so re-raising it into a
-sum of another type is E4076 (it used to be re-raised as a box with no
-variant, which a match on it could not dispatch). Into a record, a std error
-is not judged here (a record of the same layout passes through). Neither are
-`!str`, `!$none`, or a type the checker cannot resolve. There is no `fix`, because
+or record types is E4076. A `std.*` callee (stories 127.587, 127.631), or a
+value bound from one (`let r=toml.load(s); r!$serr`), is judged by the same
+rule, whether or not the program imports the module that declares the error
+type (`std.llmtool` raises `std.llm`'s `$llmerr`; the message names the module
+to import): a std record, a `str` error, or a variant of another sum cannot become
+one of a sum's variants, and a std record of another layout or a `str` error
+cannot become a record. Such an error used to be re-raised with no payload: a
+match on the sum trapped `RT012`, and a read of the record's field trapped
+`RT005`. A map lookup's miss (`m.get(k)!$s`) carries no error value, so into a
+sum it is E4076. Not judged yet are a std sum and a map lookup's miss into a
+record, which still propagate with no payload (story 127.696); nor are `!str`,
+`!$none`, and a type the checker cannot resolve. There is no `fix`, because
 the repair is a choice: declare the function with the callee's error type,
 or match the error and return a value of this function's own type:
 `mt inner(n){$ok:v v;$err:e <$eb{$q:1}}`.
@@ -1924,7 +1939,7 @@ f=main():i64{sc{let h=sc w();};<0};
 
 ### E9037
 
-**`--fmt` declined; source echoed unchanged**
+**`--fmt` / `--pretty` / `--expand` declined; source echoed unchanged**
 
 | Field    | Value |
 |----------|-------|
@@ -1942,7 +1957,27 @@ text. A decline on default-syntax source is a formatter defect; please report
 it with the source. Under `--legacy` --fmt declines on every program that
 uses legacy spellings: the formatter writes the default syntax, and that
 conversion is `--migrate`'s job. No `fix`: there is nothing to repair in the
-program.
+program. `--pretty` makes the same promise and declines the same way (story
+131.160), and so does `--expand`, whose notes are `(* *)` comments and so not
+tokens (story 131.164).
+
+### E9038
+
+**`--fmt` / `--pretty` declined; a line comment cannot be kept**
+
+| Field    | Value |
+|----------|-------|
+| Severity | error |
+| Stage    | codegen |
+
+The formatter keeps every comment. It writes a `#` or `//` line comment, which
+the lexer accepts with [W1020](#w1020), as `(* text *)`, the rewrite W1020
+offers as its `fix` (story 131.161). When the comment's text holds `(*` or
+`*)`, that rewrite would nest or end early, so `tkc --fmt`, `--pretty` and
+`--expand` write the source to stdout byte for byte, emit this record at the
+first such comment, and exit **4** (`TKC_EXIT_DECLINED`) rather than lose the
+text. The playground's `tkc_format_source` returns the same record and no
+text. No `fix`: reword the comment, or write it as `(* *)` by hand.
 
 ## Package Resolution (E9011--E9014, E9025, E9028--E9035, W9010, W9011)
 

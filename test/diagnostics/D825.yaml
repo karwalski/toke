@@ -1,0 +1,13 @@
+id: D825
+series: D
+description: "127.671: an array as the right operand of an arithmetic operator is E4031 with no fix"
+input: |
+  m=a;
+  f=g(a:@(i64)):i64{let x=1+a; <0};
+  f=main():i64{<0};
+expected_exit_code: 1
+expected_error_codes: ["E4031"]
+expected_fix_absent: true
+expected_diag_field:
+  field: expected
+  value: "a numeric type"

@@ -407,7 +407,7 @@ m=ocrlink;
 i=o:std.ocr;
 
 f=main():i64{
-  let r=o.runsfile("/nonexistent/none.png");
+  let r=o.runsfile("/nonexistent/none.png";$ocropts{langs:"";fast:false});
   mt r { $ok:runs runs.len; $err:e 0 };
   <0
 };
@@ -472,13 +472,16 @@ f=each(tag:str;runs:@($ocrrun)):i64{
   <0
 };
 
-f=dump(tag:str;name:str):i64{
-  let rr=o.runsfile(fix(name));
+(* 127.646: each recognition carries its own settings. *)
+f=std():$ocropts{<$ocropts{langs:"";fast:false}};
+f=dump(tag:str;name:str):i64{<dumpo(tag;name;std())};
+f=dumpo(tag:str;name:str;op:$ocropts):i64{
+  let rr=o.runsfile(fix(name);op);
   mt rr {
     $ok:runs each(tag;runs);
     $err:e io.println(s.concat(s.concat(tag;"-nruns=ERR|");okind(e)))
   };
-  let t=o.textfile(fix(name));
+  let t=o.textfile(fix(name);op);
   mt t {
     $ok:txt io.println(s.concat(s.concat(tag;"-text=");s.replace(txt;"\n";"/")));
     $err:e io.println(s.concat(s.concat(tag;"-text=ERR|");okind(e)))
@@ -498,7 +501,7 @@ f=dumpmem(tag:str;name:str):i64{
 };
 
 f=memruns(tag:str;bytes:@(byte)):i64{
-  let rr=o.runs(bytes);
+  let rr=o.runs(bytes;std());
   mt rr {
     $ok:runs each(tag;runs);
     $err:e io.println(s.concat(s.concat(tag;"-nruns=ERR|");okind(e)))
@@ -517,7 +520,7 @@ f=dumpraw(tag:str;name:str;w:i64;h:i64;ch:i64):i64{
 };
 
 f=rawruns(tag:str;bytes:@(byte);w:i64;h:i64;ch:i64):i64{
-  let rr=o.runsraw(bytes;w;h;ch);
+  let rr=o.runsraw(bytes;w;h;ch;std());
   mt rr {
     $ok:runs each(tag;runs);
     $err:e io.println(s.concat(s.concat(tag;"-nruns=ERR|");okind(e)))
@@ -535,12 +538,17 @@ f=shortraw(tag:str;name:str):i64{
 };
 
 f=shortcall(tag:str;bytes:@(byte)):i64{
-  let rr=o.runsraw(bytes;900;300;1);
+  let rr=o.runsraw(bytes;900;300;1;std());
   mt rr {
     $ok:runs io.println(s.concat(s.concat(tag;"-nruns=");s.fromint(runs.len)));
     $err:e io.println(s.concat(tag;"-nruns=ERR"))
   };
   <0
+};
+
+(* "yes" when a clean page is recognised with these languages, else the kind. *)
+f=lang(l:str):str{
+  <mt o.textfile(fix("statement.png");$ocropts{langs:l;fast:false}) {$ok:t "yes";$err:e okind(e)}
 };
 
 f=main():i64{
@@ -549,13 +557,12 @@ f=main():i64{
   io.println(s.concat("engine=";o.engine()));
   io.println(s.concat("haslangs=";if(s.contains(o.languages();"en-US")){"yes"}el{"no"}));
   io.println(s.concat("langcount=";s.fromint((s.split(o.languages();",")).len)));
-  io.println(s.concat("setlang-known=";if(o.setlanguages("en-US")){"yes"}el{"no"}));
-  io.println(s.concat("setlang-unknown=";if(o.setlanguages("xx-YY")){"yes"}el{"no"}));
+  io.println(s.concat("setlang-known=";lang("en-US")));
+  io.println(s.concat("setlang-unknown=";lang("en-US,xx-YY")));
   (* A BCP-47 prefix of a supported tag is NOT a supported tag: "en" must be
      refused even though "en-US" is present, or a substring match is hiding
      in the implementation. *)
-  io.println(s.concat("setlang-prefix=";if(o.setlanguages("en")){"yes"}el{"no"}));
-  o.setlanguages("");
+  io.println(s.concat("setlang-prefix=";lang("en")));
 
   dump("stmt";"statement.png");
   dumpmem("mem";"statement.png");
@@ -567,7 +574,7 @@ f=main():i64{
   dump("conf";"confusable.png");
 
   (* A path that does not exist is "io", distinct from "badimage". *)
-  let miss=o.runsfile(fix("nosuchfile.png"));
+  let miss=o.runsfile(fix("nosuchfile.png");std());
   mt miss {
     $ok:runs io.println(s.concat("miss-nruns=";s.fromint(runs.len)));
     $err:e io.println(s.concat("miss-nruns=ERR|";okind(e)))
@@ -579,10 +586,8 @@ f=main():i64{
   shortraw("short";"tiny.png");
 
   (* Fast level: a different recognition level on the SAME image. *)
-  o.setfast(true);
-  dump("fast";"statement.png");
-  dump("fastconf";"confusable.png");
-  o.setfast(false);
+  dumpo("fast";"statement.png";$ocropts{langs:"";fast:true});
+  dumpo("fastconf";"confusable.png";$ocropts{langs:"";fast:true});
   dump("again";"statement.png");
   <0
 };
@@ -622,8 +627,8 @@ expect "avail-yes"            "$(line "${OUT}" avail)"           "yes"
 expect "engine-is-named"      "$(line "${OUT}" engine)"          "vision"
 expect "languages-live"       "$(line "${OUT}" haslangs)"        "yes"
 expect "setlang-known-ok"     "$(line "${OUT}" setlang-known)"   "yes"
-expect "setlang-unknown-refused" "$(line "${OUT}" setlang-unknown)" "no"
-expect "setlang-prefix-refused" "$(line "${OUT}" setlang-prefix)"  "no"
+expect "setlang-unknown-refused" "$(line "${OUT}" setlang-unknown)" "nolanguage"
+expect "setlang-prefix-refused" "$(line "${OUT}" setlang-prefix)"  "nolanguage"
 LANGCOUNT="$(line "${OUT}" langcount)"
 if [ "${LANGCOUNT:-0}" -gt 5 ]; then
     echo "PASS languages-plural (${LANGCOUNT} tags, read live)"
@@ -769,16 +774,20 @@ cat > "${WORK}/noengine.c" <<'CEOF'
 int main(void)
 {
     TkOcrPage *p;
+    TkOcrOpts en = { "en-US", 0 };
+    char langs[OCR_LANGUAGES_SIZE] = "x";
+    ocr_languages(langs, sizeof langs);
     printf("avail=%d\n", ocr_is_available());
     printf("engine=%s\n", ocr_engine());
-    printf("langs=[%s]\n", ocr_languages());
-    p = ocr_recognize_mem((const unsigned char *)"x", 1);
+    printf("langs=[%s]\n", langs);
+    p = ocr_recognize_mem((const unsigned char *)"x", 1, NULL);
     printf("mem=%s|%s\n", p ? "page" : "null", ocr_lasterr_kind());
-    p = ocr_recognize_file("/etc/hosts");
+    p = ocr_recognize_file("/etc/hosts", NULL);
     printf("file=%s|%s\n", p ? "page" : "null", ocr_lasterr_kind());
-    p = ocr_recognize_raw((const unsigned char *)"x", 1, 1, 1);
+    p = ocr_recognize_raw((const unsigned char *)"x", 1, 1, 1, NULL);
     printf("raw=%s|%s\n", p ? "page" : "null", ocr_lasterr_kind());
-    printf("setlang=%d|%s\n", ocr_set_languages("en-US"), ocr_lasterr_kind());
+    p = ocr_recognize_mem((const unsigned char *)"x", 1, &en);
+    printf("setlang=%s|%s\n", p ? "page" : "null", ocr_lasterr_kind());
     printf("msglen=%d\n", (int)(ocr_lasterr()[0] != '\0'));
     return 0;
 }
@@ -810,7 +819,7 @@ if [ -n "${NE_LINKSET}" ] && \
     expect "noengine-mem"     "$(line "${NOUT}" mem)"     "null|noengine"
     expect "noengine-file"    "$(line "${NOUT}" file)"    "null|noengine"
     expect "noengine-raw"     "$(line "${NOUT}" raw)"     "null|noengine"
-    expect "noengine-setlang" "$(line "${NOUT}" setlang)" "0|noengine"
+    expect "noengine-setlang" "$(line "${NOUT}" setlang)" "null|noengine"
     expect "noengine-has-message" "$(line "${NOUT}" msglen)" "1"
 else
     fail_only "noengine-branch-compiles" \

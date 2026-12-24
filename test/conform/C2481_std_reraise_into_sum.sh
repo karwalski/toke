@@ -17,7 +17,7 @@
 # got the std error type, no `fix` (the repair is a choice: declare the
 # function with the std error type, or match the error and return one of
 # this function's variants).  The same type passes, a same-layout record
-# passes, and a record target is not judged here.
+# passes; a record target of another layout is C2650's (127.631).
 #
 # Negative control: TKC=<integrate/wave-ff-1223 fddf326b's toke> -- cases 1-5
 # red (rc=0); 6-8 green on both.
@@ -98,21 +98,21 @@ expect "6 control: the std error's own type passes" \
 f=g(p:\$str):\$str!\$fileerr{let v=file.read(p)!\$fileerr;<v};
 f=main():i64{<0};")" "rc=0 fix=0"
 
-expect "7 control: a same-layout record target passes (not judged here)" \
+expect "7 control: a same-layout record target passes" \
   "$(chk "${H}
 t=\$cerr{msg:\$str};
 f=g(s:\$str):i64!\$cerr{let v=toml.load(s)!\$cerr;<1};
 f=main():i64{<0};")" "rc=0 fix=0"
 
-# The control returns a literal payload: reading e.msg in that early-return
-# arm reads "" today, a codegen bug of its own (127.630).
+# The control returns the std error's own message; that read "" at the caller
+# until 127.630.
 cat > r.tk <<'EOF2'
 m=r;
 i=io:std.io;
 i=toml:std.toml;
 t=$serr{$bad:$str;$worse:i64};
 f=g(s:$str):i64!$serr{
-  let v=mt toml.load(s){$ok:d 1;$err:e <$serr{$bad:"toml"}};
+  let v=mt toml.load(s){$ok:d 1;$err:e <$serr{$bad:e.msg}};
   <v
 };
 f=main():i64{
@@ -126,7 +126,7 @@ for o in -O0 -O2; do
         got="$(tk_run ./b 2>/dev/null | tr '\n' '|') rc=$?"
     else got="build-failed"; fi
     expect "8 control: the repair (match, return a variant) builds and runs ${o}" "${got}" \
-        "bad: toml| rc=0"
+        "bad: line 1: syntax error| rc=0"
 done
 
 echo "C2481: ${PASS} passed, ${FAIL} failed"

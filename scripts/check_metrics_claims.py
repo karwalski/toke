@@ -366,10 +366,32 @@ def _facts():
     sys.path.insert(0, os.path.join(ROOT, "scripts"))
     try:
         import verify_project_facts as vpf
-        return vpf.collect()
+        facts = vpf.collect()
+        block = vpf._baseline_block(vpf._read(vpf.BASELINE_MD)) or ""
     except Exception as exc:                       # pragma: no cover
         print("WARN  rule 4 disabled: %s" % exc)
         return {}
+    stated = {m.group("key"): int(m.group("value").replace(",", ""))
+              for m in vpf.BASELINE_ROW.finditer(block)}
+    filled, facts = fill_sibling_facts(facts, stated)
+    for key in filled:
+        print("NOTE  %s: toke-corpus is not beside this tree; using the %s "
+              "stated in docs/metrics-baseline.md" % (key, "{:,}".format(facts[key])))
+    return facts
+
+
+# Story 127.687. These facts are read from ../toke-corpus, so in a toke tree on
+# its own the fact sheet has no value for them, and rule 4 called the correct
+# "23,382 audited records" wrong. The baseline states the value, and
+# `verify_project_facts.py --check` holds it wherever the sibling exists, so
+# that is the count to police with. A derived value always wins.
+SIBLING_FACTS = ("corpus_records_v04_frozen", "corpus_records_v02_2026_04")
+
+
+def fill_sibling_facts(facts, stated):
+    """(keys taken from `stated`, facts with them filled in)."""
+    filled = [k for k in SIBLING_FACTS if k not in facts and k in stated]
+    return filled, dict(facts, **{k: stated[k] for k in filled})
 
 
 def _accepted(facts):
@@ -1635,6 +1657,35 @@ def _selftest_structure_trees(tempfile):
     return bad
 
 
+def selftest_absent_corpus():
+    """127.687 -- with no toke-corpus beside the tree, rule 4 polices the corpus
+    counts with the baseline's values: the right count passes, a wrong one is
+    still caught, and a value the tree does derive is never overridden."""
+    global _facts
+    bad = 0
+    # what collect() returns when the sibling is absent; {} when rule 4 is off
+    derived = {k: v for k, v in _facts().items() if k not in SIBLING_FACTS}
+    stated = {"corpus_records_v04_frozen": 7001, "corpus_records_v02_2026_04": 7002}
+    filled, facts = fill_sibling_facts(derived, stated)
+    saved = _facts
+    _facts = lambda: facts
+    try:
+        for text, want in (("The freeze holds 7,001 audited records.", 0),
+                           ("The v0.2-era corpus held 7,002 validated programs.", 0),
+                           ("The freeze holds 7,003 audited records.", 1)):
+            if len(count_findings(text, text)) != want:
+                bad += 1
+                print("SELFTEST FAIL [absent-corpus] %r: wanted %d finding(s)"
+                      % (text, want))
+    finally:
+        _facts = saved
+    if fill_sibling_facts(dict(derived, corpus_records_v04_frozen=5), stated)[1][
+            "corpus_records_v04_frozen"] != 5:
+        bad += 1
+        print("SELFTEST FAIL [absent-corpus] a derived count was overridden")
+    return bad
+
+
 def selftest_never_read():
     """132.129 -- a hidden_tests/ tree is never listed, walked into or opened."""
     import tempfile
@@ -1694,7 +1745,7 @@ def selftest_decision_records(skip_fn, label="metrics"):
 
 def selftest():
     import tempfile
-    bad = selftest_structure() + selftest_never_read() + \
+    bad = selftest_structure() + selftest_absent_corpus() + selftest_never_read() + \
         selftest_decision_records(skipped)
     for case in SELFTEST:
         accept, name, text = case[:3]

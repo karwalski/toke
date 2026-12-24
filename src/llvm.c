@@ -116,8 +116,10 @@ typedef struct { char alias[ALIAS_BUF]; char module[ALIAS_BUF]; int is_std; } Im
  * LocalType — Records the LLVM type associated with a local variable name.
  *   Needed so that load/store instructions use the correct type (i64, i1,
  *   double, ptr) rather than assuming i64 for everything.
+ *   errpay: 127.701 -- an `$err` arm's binding of the enclosing function's own
+ *   scalar or str error type, so `<e` is a failure (bound_scalar_err).
  */
-typedef struct { char name[NAME_BUF]; const char *ty; } LocalType;
+typedef struct { char name[NAME_BUF]; const char *ty; int errpay; } LocalType;
 
 /*
  * GlobalVar — 114.44: a module-level mutable global declared with a top-level
@@ -190,7 +192,22 @@ typedef struct { char toke_name[NAME_BUF]; char llvm_name[NAME_BUF]; } NameAlias
 
 #define TKC_CREL_MAX 64   /* 124.0c: function-value bindings with a release slot, per function */
 #define TKC_LOV_NAMES 64   /* 127.252 (1): overflowing local names deduped per function */
-typedef struct { FILE *out; const char *src; Arena *arena; int tmp, str_idx, lbl; int term; int break_lbl; FnSig *fns; int fn_count; int fn_cap; PtrLocal *ptrs; int ptr_count; int ptr_cap; StructInfo *structs; int struct_count; int struct_cap; const char *cur_fn_ret; ImportAlias *imports; int import_count; int import_cap; LocalType *locals; int local_count; int local_cap; GlobalVar *globals; int global_count; int global_cap; NameAlias *aliases; int alias_count; int alias_cap; int name_scope; char *str_globals; int str_globals_len; int str_globals_cap; /* 138.14: grown on demand — a fixed 64 KB buffer cut the IR inside a constant and toke exited 0 */ int str_globals_oom; char cur_fn_name[NAME_BUF]; char cur_fn_err[NAME_BUF]; /* 114.41: current fn's T!$E error type name, or "" */ int err_box_pending; /* 127.109: the next struct/sum box emitted is THIS fn's error box -> allocate it from the per-thread error buffer, not malloc */ char fwd_decls[TKC_FWD_DECL_SIZE]; int fwd_decls_len; int max_iters; int loop_guard_idx; /* Debug metadata (Story 76.1.5) */ int debug; int dbg_next; int dbg_file; int dbg_cu; int cur_fn_dbg; char dbg_source_file[256]; char dbg_source_dir[512]; /* Closure support (Story 76.1.9c) */ NameEnv *names; int closure_idx; char lifted_buf[TKC_LIFTED_BUF_SIZE]; int lifted_len; /* FFI diagnostic (Story 76.1.2d) */ const char *source_file; /* Structured concurrency (Story 76.1.1b) */ int sc_scope; /* Symbol mangling: module path prefix for function names */ char module_prefix[256]; /* -I search paths for .tki lookup (Story 81b.8) */ const char **search_paths; int search_path_count; /* 114.18/ADR-0006: per-function set of linearly-owned array locals eligible for in-place mutation */ char linear_arr[64][NAME_BUF]; int linear_arr_count; /* 127.108: the module's AST root and the function under analysis, so la_bad_use can consult a user callee's body */ const Node *la_prog; const Node *la_fn; /* 126.8: mut array locals proven to hold strings (mut.@() + string append/assign) → tag @str */ char str_arr[64][NAME_BUF]; int str_arr_count; /* 127.10: let-bound locals proven (by RHS shape) to hold a str; feeds rhs_proves_str_array */ char str_loc[64][NAME_BUF]; int str_loc_count; /* 124.0a: closure lowering — deferred lifted-fn defs + closure-bound-local signatures */ const Node *pend_clos[512]; int pend_clos_count; char (*clos_lname)[NAME_BUF]; const Node **clos_lnode; int *clos_lser; int clos_lcount; int clos_lcap; /* 127.224 item 8: grown on demand — a fixed 64 dropped the 65th closure-bound local in a module, whose call then lowered as its argument (silent wrong value) */ /* 135.16: let-bound fallible values.  The gates that decide whether an ok/err match discriminates on the error channel (114.53/54/55), on the void status word (127.95), or on the value sentinel only ever inspected the `mt` scrutinee WHEN IT WAS A CALL, so `let r=f(); mt r` silently fell back to the sentinel and reported an ok value of 0 as a failure.  A fallible initialiser now records its convention here AND snapshots @tk_current_error into `fall_slot` at the binding, because the global is live state: any later fallible call would overwrite it before the `mt` ran. */ char fall_name[TKC_MAX_FALLIBLE_LOCALS][NAME_BUF]; char fall_slot[TKC_MAX_FALLIBLE_LOCALS][NAME_BUF]; char fall_errty[TKC_MAX_FALLIBLE_LOCALS][NAME_BUF]; unsigned char fall_uce[TKC_MAX_FALLIBLE_LOCALS]; unsigned char fall_zok[TKC_MAX_FALLIBLE_LOCALS]; /* 135.16a: 1 = the slot was minted at a non-fallible `let` because a later assignment is fallible; only an error-channel (uce) assignment may activate it */ unsigned char fall_pre[TKC_MAX_FALLIBLE_LOCALS]; int fall_count; /* 124.0c: locals bound to a function reference (`let g=&add`), per function, so `g(args)` lowers as an indirect call through the stored pointer rather than a call of a global named @g */ char (*fref_lname)[NAME_BUF]; const Node **fref_lnode; int fref_lcount; int fref_lcap; /* closure-bound locals are keyed by the f= they were bound in: clos_lser[i] is that function's serial, fn_serial the current one, in_lifted set while a lifted closure body is emitted */ int fn_serial; int in_lifted; /* 124.0c item 3: closure-bound lets of the current f= whose env is released at its exits (see compute_closure_releases) */ const Node *crel_init[TKC_CREL_MAX]; int crel_count; /* 124.0c item 3: the LLVM name each slot's binding got, so an assignment finds its slot */ char crel_lname[TKC_CREL_MAX][NAME_BUF]; /* 124.0c item 3: locals of the current function that hold a function value (LLVM names), and the one name read in a borrowing position (emit_borrowed) */ char (*fnv_name)[NAME_BUF]; int fnv_count; int fnv_cap; const Node *fnv_borrow; /* 127.245: `<mt ..` in a T!$E fn whose arms yield the error value: that match, and the i64 slot its error-valued arms set to 1 */ const Node *mt_ret_match; int mt_ret_slot; /* 127.252 (1): demand past the max_locals caps (pointer locals, local types, name aliases) in the current function, reported ONCE at its end by locals_cap_flush -- previously one unlocated E9010 per overflowing local. lov_name dedupes overflowing local-type names so a re-set name is not counted twice; past TKC_LOV_NAMES distinct names the count stops growing, so the reported need stays a lower bound. */ int ptr_over, local_over, alias_over; char lov_name[TKC_LOV_NAMES][NAME_BUF]; int lov_count; /* 127.310: the module's own source, which a constant's literal lives in (c->src is swapped while a string interpolation is lowered) */ const char *mod_src; /* 127.548: the C-ABI adapters (__tk_fvc_<key>) the array combinators (and, 127.549, std.task) were handed in this module, emitted once each at the module tail */ char (*fvc_key)[32]; int fvc_count; int fvc_cap; /* 127.236: the return slot (runtime-abi.md §5.1).  rs_on: the function being emitted is the body of a @<name>.rs entry point, whose %__rs.arg is the caller's slot (or null); rs_si: its return type; rs_lit: the `<$T{..}` literal about to be built into the slot; rs_nodes/rs_fwd: the call sites of this function proven to own a slot (rs_fwd 1 = forward %__rs.arg); rs_used: emit @__tk_rs_box at the module tail */ int rs_on; const StructInfo *rs_si; const Node *rs_lit; const Node **rs_nodes; unsigned char *rs_fwd; int rs_n; int rs_cap; int rs_used; } Ctx;
+/* 127.665: the `!` lowering's classification of its operand (see
+ * classify_propagate).
+ *   cur_err  114.53/54/55: a parse wrapper or a user `T!$err` call signals
+ *            failure via tk_current_error, so `!` tests that rather than the
+ *            value-vs-0 sentinel (which a 0/0.0 ok value collides with).
+ *   reraise  127.182: a stdlib payload is re-raised payload-less unless its
+ *            layout is the one the enclosing function's error type declares.
+ *   trap     127.225: a user error re-raised into a different user error
+ *            type the checker could not see traps RT010, naming from/to.
+ *   zok      127.637: a `void!E` stdlib callee (127.95) returns a status
+ *            word, 0 for success and -1 for failure -- the inverse of the
+ *            value sentinel.  Its glue stores a box of E's layout on every
+ *            failure (C375 check 6), so the box passes through like a slot
+ *            wrapper's. */
+typedef struct { int cur_err, reraise, trap, zok; char from[NAME_BUF], to[NAME_BUF]; } PropClass;
+typedef struct { FILE *out; const char *src; Arena *arena; int tmp, str_idx, lbl; int term; int break_lbl; FnSig *fns; int fn_count; int fn_cap; PtrLocal *ptrs; int ptr_count; int ptr_cap; StructInfo *structs; int struct_count; int struct_cap; const char *cur_fn_ret; ImportAlias *imports; int import_count; int import_cap; LocalType *locals; int local_count; int local_cap; GlobalVar *globals; int global_count; int global_cap; NameAlias *aliases; int alias_count; int alias_cap; int name_scope; char *str_globals; int str_globals_len; int str_globals_cap; /* 138.14: grown on demand — a fixed 64 KB buffer cut the IR inside a constant and toke exited 0 */ int str_globals_oom; char cur_fn_name[NAME_BUF]; char cur_fn_err[NAME_BUF]; /* 114.41: current fn's T!$E error type name, or "" */ int cur_fn_err_is_ok; /* 127.700: the current fn is `T!T` with T a scalar or str (fn_err_is_ok) */ int err_box_pending; /* 127.109: the next struct/sum box emitted is THIS fn's error box -> allocate it from the per-thread error buffer, not malloc */ char fwd_decls[TKC_FWD_DECL_SIZE]; int fwd_decls_len; int max_iters; int loop_guard_idx; /* Debug metadata (Story 76.1.5) */ int debug; int dbg_next; int dbg_file; int dbg_cu; int cur_fn_dbg; int dbg_line, dbg_col; /* 127.667: the location the last marker set */ char dbg_source_file[256]; char dbg_source_dir[512]; /* Closure support (Story 76.1.9c) */ NameEnv *names; int closure_idx; char lifted_buf[TKC_LIFTED_BUF_SIZE]; int lifted_len; /* FFI diagnostic (Story 76.1.2d) */ const char *source_file; /* Structured concurrency (Story 76.1.1b) */ int sc_scope; /* Symbol mangling: module path prefix for function names */ char module_prefix[256]; /* -I search paths for .tki lookup (Story 81b.8) */ const char **search_paths; int search_path_count; /* 114.18/ADR-0006: per-function set of linearly-owned array locals eligible for in-place mutation */ char linear_arr[64][NAME_BUF]; int linear_arr_count; /* 127.108: the module's AST root and the function under analysis, so la_bad_use can consult a user callee's body */ const Node *la_prog; const Node *la_fn; /* 126.8: mut array locals proven to hold strings (mut.@() + string append/assign) → tag @str */ char str_arr[64][NAME_BUF]; int str_arr_count; /* 127.10: let-bound locals proven (by RHS shape) to hold a str; feeds rhs_proves_str_array */ char str_loc[64][NAME_BUF]; int str_loc_count; /* 124.0a: closure lowering — deferred lifted-fn defs + closure-bound-local signatures */ const Node *pend_clos[512]; int pend_clos_count; char (*clos_lname)[NAME_BUF]; const Node **clos_lnode; int *clos_lser; int clos_lcount; int clos_lcap; /* 127.224 item 8: grown on demand — a fixed 64 dropped the 65th closure-bound local in a module, whose call then lowered as its argument (silent wrong value) */ /* 135.16: let-bound fallible values.  The gates that decide whether an ok/err match discriminates on the error channel (114.53/54/55), on the void status word (127.95), or on the value sentinel only ever inspected the `mt` scrutinee WHEN IT WAS A CALL, so `let r=f(); mt r` silently fell back to the sentinel and reported an ok value of 0 as a failure.  A fallible initialiser now records its convention here AND snapshots @tk_current_error into `fall_slot` at the binding, because the global is live state: any later fallible call would overwrite it before the `mt` ran. */ char fall_name[TKC_MAX_FALLIBLE_LOCALS][NAME_BUF]; char fall_slot[TKC_MAX_FALLIBLE_LOCALS][NAME_BUF]; char fall_errty[TKC_MAX_FALLIBLE_LOCALS][NAME_BUF]; unsigned char fall_uce[TKC_MAX_FALLIBLE_LOCALS]; unsigned char fall_zok[TKC_MAX_FALLIBLE_LOCALS]; /* 135.16a: 1 = the slot was minted at a non-fallible `let` because a later assignment is fallible; only an error-channel (uce) assignment may activate it */ unsigned char fall_pre[TKC_MAX_FALLIBLE_LOCALS]; /* 127.665: the binding's `!` classification (classify_propagate on the RHS, at the binding), so `let r=f(); r!$e` decides as `f()!$e` does */ PropClass fall_prop[TKC_MAX_FALLIBLE_LOCALS]; int fall_count; /* 124.0c: locals bound to a function reference (`let g=&add`), per function, so `g(args)` lowers as an indirect call through the stored pointer rather than a call of a global named @g */ char (*fref_lname)[NAME_BUF]; const Node **fref_lnode; int fref_lcount; int fref_lcap; /* closure-bound locals are keyed by the f= they were bound in: clos_lser[i] is that function's serial, fn_serial the current one, in_lifted set while a lifted closure body is emitted */ int fn_serial; int in_lifted; /* 124.0c item 3: closure-bound lets of the current f= whose env is released at its exits (see compute_closure_releases) */ const Node *crel_init[TKC_CREL_MAX]; int crel_count; /* 124.0c item 3: the LLVM name each slot's binding got, so an assignment finds its slot */ char crel_lname[TKC_CREL_MAX][NAME_BUF]; /* 124.0c item 3: locals of the current function that hold a function value (LLVM names), and the one name read in a borrowing position (emit_borrowed) */ char (*fnv_name)[NAME_BUF]; int fnv_count; int fnv_cap; const Node *fnv_borrow; /* 127.245: `<mt ..` in a T!$E fn whose arms yield the error value: that match, and the type its result slot got */ const Node *mt_ret_match; const char *mt_ret_ty; int ret_is_err; /* 127.722: the next `<x` emitted is a failure, x its payload (mt_err_return) */ /* 127.252 (1): demand past the max_locals caps (pointer locals, local types, name aliases) in the current function, reported ONCE at its end by locals_cap_flush -- previously one unlocated E9010 per overflowing local. lov_name dedupes overflowing local-type names so a re-set name is not counted twice; past TKC_LOV_NAMES distinct names the count stops growing, so the reported need stays a lower bound. */ int ptr_over, local_over, alias_over; char lov_name[TKC_LOV_NAMES][NAME_BUF]; int lov_count; /* 127.310: the module's own source, which a constant's literal lives in (c->src is swapped while a string interpolation is lowered) */ const char *mod_src; /* 127.548: the C-ABI adapters (__tk_fvc_<key>) the array combinators (and, 127.549, std.task) were handed in this module, emitted once each at the module tail */ char (*fvc_key)[32]; int fvc_count; int fvc_cap; /* 127.236: the return slot (runtime-abi.md §5.1).  rs_on: the function being emitted is the body of a @<name>.rs entry point, whose %__rs.arg is the caller's slot (or null); rs_si: its return type; rs_lit: the `<$T{..}` literal about to be built into the slot; rs_nodes/rs_fwd: the call sites of this function proven to own a slot (rs_fwd 1 = forward %__rs.arg); rs_used: emit @__tk_rs_box at the module tail */ int rs_on; const StructInfo *rs_si; const Node *rs_lit; const Node **rs_nodes; unsigned char *rs_fwd; int rs_n; int rs_cap; int rs_used; /* 127.632: uns_tmp[t] is 1 when temporary t holds an unsigned narrow value (emit_expr); grown on the arena */ unsigned char *uns_tmp; int uns_cap; } Ctx;
 
 /*
  * box_alloc (127.109) — which allocator the box about to be emitted comes
@@ -204,22 +221,27 @@ typedef struct { FILE *out; const char *src; Arena *arena; int tmp, str_idx, lbl
  * window runtime-abi.md §7.5 restriction 1 already documents for the $err
  * binding.  So it comes from the thread's single reused error buffer.
  *
- * The flag is one-shot and consumed by the FIRST box emitted after it is
- * set, which is the outer one: every literal site below emits its
- * allocation before evaluating its field initialisers, so a nested literal
- * inside an error literal's fields cannot steal it.
+ * The flag is one-shot.  The literal it is meant for takes it on entry
+ * (take_err_box), before its field values are lowered, so a literal nested in
+ * a field cannot take the thread box instead (127.630).  And that literal
+ * allocates only AFTER its field values are computed: a field may read the
+ * box (`<$serr{$bad:e.msg}` in an `$err:e` arm) or call a function that
+ * raises, and a box taken first was zeroed under the one and overwritten by
+ * the other.
  */
-static const char *box_alloc(Ctx *c)
+static int take_err_box(Ctx *c)
 {
-    if (c->err_box_pending) { c->err_box_pending = 0; return "tk_err_box"; }
-    return "malloc";
+    int e = c->err_box_pending;
+    c->err_box_pending = 0;
+    return e;
 }
+static const char *box_alloc(int is_err_box) { return is_err_box ? "tk_err_box" : "malloc"; }
 
 /* ── SSA counter helpers ───────────────────────────────────────────── */
 /* next_tmp: allocate the next SSA temporary (%tN).
  * next_lbl: allocate the next label suffix for control-flow blocks.
  * next_str: allocate the next string global index (@.str.N). */
-static int next_tmp(Ctx *c){return c->tmp++;} static int next_lbl(Ctx *c){return c->lbl++;} static int next_str(Ctx *c){return c->str_idx++;}
+static int next_tmp(Ctx *c){int t=c->tmp++; if(t<c->uns_cap)c->uns_tmp[t]=0; return t;} static int next_lbl(Ctx *c){return c->lbl++;} static int next_str(Ctx *c){return c->str_idx++;}
 
 /* next_dbg: allocate the next debug metadata node ID (!N). Story 76.1.5. */
 static int next_dbg(Ctx *c){return c->dbg_next++;}
@@ -2901,6 +2923,37 @@ static int type_is_unsigned(const Type *t) {
                  t->kind == TY_U32 || t->kind == TY_U64);
 }
 
+/* narrow_int_ir (127.632) -- the IR type of a narrow integer type, or NULL for
+ * any other type (i64 and u64 included). */
+static const char *narrow_int_ir(const Type *t) {
+    if (!t) return NULL;
+    switch (t->kind) {
+    case TY_I8:  case TY_U8:  return "i8";
+    case TY_I16: case TY_U16: return "i16";
+    case TY_I32: case TY_U32: return "i32";
+    default: return NULL;
+    }
+}
+
+/* widen_held (127.632) -- a narrow result `v` of IR type `held` back to the i64
+ * its operands were held in, by the signedness of its type `t`. */
+static int widen_held(Ctx *c, int v, const char *held, const Type *t) {
+    int z = next_tmp(c);
+    fprintf(c->out, "  %%t%d = %s %s %%t%d to i64\n", z,
+            type_is_unsigned(t) ? "zext" : "sext", held, v);
+    return z;
+}
+
+/* binop_at_i64 (127.632) -- with a narrow operand on at least one side (IR
+ * types lty, rty), is this integer operation computed at 64 bits?  When the
+ * checker says its result is an i64, and for a comparison of unequal widths. */
+static int binop_at_i64(const Node *n, const char *lty, const char *rty) {
+    const int cmp = n->op == TK_LT || n->op == TK_GT || n->op == TK_EQ ||
+                    n->op == TK_LE || n->op == TK_GE || n->op == TK_NE;
+    if (cmp) return !strcmp(lty, "i64") || !strcmp(rty, "i64");
+    return n->rtype && n->rtype->kind == TY_I64;
+}
+
 /* binop_is_unsigned — lower this integer binary operation with unsigned
  * semantics (icmp u*, udiv/urem, lshr, u*.with.overflow)?  Only when the
  * checker typed BOTH operands unsigned, or one unsigned and the other an
@@ -3211,7 +3264,57 @@ static int mt_arm_order(Ctx *c, const Node *n, const char *err_ty,
 }
 /* 127.245: an arm body that yields this function's ERROR value — a literal
  * of the error type, a value of it (`$bad(x)`), or `$err(x)`. */
-static int mt_body_is_err_value(Ctx *c, const Node *b) {
+static const char *expr_struct_type(Ctx *c, const Node *n);
+static const char *get_llvm_name(Ctx *c, const char *toke_name);
+static int fallible_local_index(Ctx *c, const char *lname);
+static void classify_fallible_call(Ctx *c, const Node *call, int *out_uce,
+                                   int *out_zok, const char **out_err_type);
+
+static int la_same_ident(Ctx *c, const Node *a, const Node *b) {
+    return a && b && a->tok_len == b->tok_len &&
+           !memcmp(c->src + a->tok_start, c->src + b->tok_start, (size_t)a->tok_len);
+}
+/* 127.700: return spec `rs` is `T!T` with T a scalar or str (`$str!$str`).
+ * The type of a value then does not say whether it is a result or a failure:
+ * it is a result, and only `$err(x)` fails, as for `<x`. */
+static const char *scalar_err_type(const char *t);
+static void mark_scalar_err(Ctx *c, const char *lname);
+static int fn_err_is_ok(Ctx *c, const Node *rs) {
+    const Node *ok = rs->children[0], *er = rs->children[1];
+    if (!ok || !er || ok->kind != er->kind || !la_same_ident(c, ok, er)) return 0;
+    char t[NAME_BUF]; tok_cp(c->src, er, t, sizeof t);
+    return scalar_err_type(t) || !strcmp(t, "str");
+}
+/* 127.700: the declared type of what arm `arm` of match `m` binds, when that
+ * is an error payload or a sum variant's payload; "" otherwise. */
+static void arm_bind_type(Ctx *c, const Node *m, const Node *arm, char *out, size_t sz) {
+    out[0] = '\0';
+    const Node *sc = m->children[0];
+    if (!sc || mt_label_is(c, arm, "ok", "Ok")) return;
+    char ety[NAME_BUF] = "";
+    if (sc->kind == NODE_IDENT) {
+        char sn[NAME_BUF]; tok_cp(c->src, sc, sn, sizeof sn);
+        int fi = fallible_local_index(c, get_llvm_name(c, sn));
+        if (fi >= 0) snprintf(ety, sizeof ety, "%s", c->fall_errty[fi]);
+    } else {
+        int u = 0, z = 0; const char *e = NULL;
+        classify_fallible_call(c, sc, &u, &z, &e);
+        if (e) snprintf(ety, sizeof ety, "%s", e);
+    }
+    const char *t = NULL;
+    if (ety[0] && mt_label_is(c, arm, "err", "Err")) t = ety;
+    else {
+        const char *sn = ety[0] ? ety : expr_struct_type(c, sc);
+        const StructInfo *si = sn ? lookup_struct(c, sn) : NULL;
+        char v[128]; tok_cp(c->src, arm->children[0], v, sizeof v);
+        if (si && si->is_sum && struct_has_field(si, v))
+            t = si->field_types[struct_field_index(si, v)];
+    }
+    if (t && *t == '$') t++;
+    if (t) snprintf(out, sz, "%s", t);
+}
+static int mt_body_is_err_value(Ctx *c, const Node *m, const Node *arm) {
+    const Node *b = arm && arm->child_count >= 3 ? arm->children[2] : NULL;
     if (!b || !c->cur_fn_err[0] || b->kind == NODE_RETURN_STMT) return 0;
     if (b->kind == NODE_CALL_EXPR && b->child_count == 2 && b->children[0] &&
         b->children[0]->kind == NODE_TYPE_IDENT) {
@@ -3222,14 +3325,37 @@ static int mt_body_is_err_value(Ctx *c, const Node *b) {
     }
     char rsn[NAME_BUF] = "";
     if (b->kind == NODE_STRUCT_LIT) tok_cp(c->src, b, rsn, sizeof rsn);
+    else if (b->kind == NODE_IDENT && m && arm && arm->child_count >= 2 &&
+             la_same_ident(c, b, arm->children[1])) {
+        /* 127.700: `$err:e e` -- this is asked before the arm binds `e`, so
+         * no tag names it yet (or a stale one does).  Its type is the
+         * payload's: the matched call's error type, or the sum variant's.
+         * In a `$str!$str` function that type is the ok type as well, and the
+         * name is an ordinary value (fn_err_is_ok). */
+        if (c->cur_fn_err_is_ok) return 0;
+        arm_bind_type(c, m, arm, rsn, sizeof rsn);
+    }
     else { const char *est = expr_struct_type(c, b); if (est) snprintf(rsn, sizeof rsn, "%s", est); }
     return rsn[0] && !strcmp(rsn, c->cur_fn_err);
 }
-/* 127.245: at an arm's entry, mark the returned match's error path. */
-static void mt_ret_mark(Ctx *c, int slot, const Node *arm) {
-    if (slot < 0 || !arm || arm->child_count < 3) return;
-    if (mt_body_is_err_value(c, arm->children[2]))
-        fprintf(c->out, "  store i64 1, i64* %%t%d ; 127.245 error-valued arm\n", slot);
+/* 127.245 / 127.722: an error-valued arm of a returned match is `<body` with
+ * the body as this function's failure: the statement to emit in its place, or
+ * NULL for any other arm.  Asked before the arm binds its name.  The arm
+ * leaves the function, so the match's result slot holds only ok values and has
+ * their type (an error box stored in a u8 result was cut to 8 bits). */
+static const Node *mt_err_return(Ctx *c, const Node *m, const Node *arm) {
+    if (!mt_body_is_err_value(c, m, arm)) return NULL;
+    Node *b = arm->children[2];
+    Node *r = (Node *)arena_alloc(c->arena, (int)sizeof *r);
+    Node **kid = (Node **)arena_alloc(c->arena, (int)sizeof *kid);
+    if (!r || !kid) return NULL;
+    memset(r, 0, sizeof *r);
+    kid[0] = b;
+    r->kind = NODE_RETURN_STMT;
+    r->start = b->start; r->line = b->line; r->col = b->col;
+    r->tok_start = b->tok_start; r->tok_len = b->tok_len;
+    r->children = kid; r->child_count = r->child_cap = 1;
+    return r;
 }
 static void set_local_type(Ctx *c, const char *name, const char *ty);
 static const char *get_local_type(Ctx *c, const char *name);
@@ -4401,6 +4527,130 @@ static void classify_fallible_call(Ctx *c, const Node *call,
     }
 }
 
+/* 127.665: the error word a let-bound fallible value captured, as an
+ * error exit may hand it to the caller: loaded from the binding's snapshot
+ * slot and, when its payload is boxed, copied back into the thread box
+ * (tk_err_rebox) -- the snapshot points into the binding's frame-local copy
+ * (127.103).  0 when there is no slot (the status word carries no payload;
+ * the caller turns 0 into the payload-less flag). */
+static int err_box_bytes(Ctx *c, const char *err_type);   /* forward decl */
+static int emit_bound_err_word(Ctx *c, const char *slot, const char *ety)
+{
+    int ev = next_tmp(c);
+    if (!slot) {
+        fprintf(c->out, "  %%t%d = add i64 0, 0 ; 127.665 no captured channel\n", ev);
+        return ev;
+    }
+    fprintf(c->out, "  %%t%d = load i64, i64* %%%s ; 127.665 the channel this binding captured\n",
+            ev, slot);
+    int nb = err_box_bytes(c, ety);
+    if (nb > 0) {
+        int rb = next_tmp(c);
+        fprintf(c->out, "  %%t%d = call i64 @tk_err_rebox(i64 %%t%d, i64 %d) ; 127.103\n",
+                rb, ev, nb);
+        ev = rb;
+    }
+    return ev;
+}
+
+/* 127.665: how `!` decides on a fallible operand and what its error exit
+ * does with the channel -- extracted verbatim from the NODE_PROPAGATE_EXPR
+ * lowering, so a `let` can record it for a later `r!$e` and the two
+ * spellings decide on the same evidence (135.16's rationale, for `!`).
+ *   cur_err  decide on @tk_current_error (114.53/54/55, 127.193, 127.276)
+ *   zok      decide on the void!E status word, 0 = ok (127.637)
+ *   reraise  re-raise payload-less: the payload's layout is not the
+ *            enclosing function's (127.182, 127.210)
+ *   trap     a user error re-raised into a different user error type the
+ *            checker could not see: RT010 naming from/to (127.225)
+ * None of cur_err/zok: the value sentinel, as before. */
+static void classify_propagate(Ctx *c, const Node *op, PropClass *pc)
+{
+    memset(pc, 0, sizeof *pc);
+    /* 127.249 (3): `args.get(n)!$e` is the qualified call `args.get`
+     * written in its index spelling. */
+    char iqal[128], iqme[128];
+    int iqual = index_as_qualified_get(c, op, iqal, sizeof iqal,
+                                       iqme, sizeof iqme);
+    char fv_ety[NAME_BUF];
+    if (index_is_map_get(c, op)) {
+        /* 127.244: `m.get(k)!$e` -- the checker accepts `!` on a map
+         * lookup now (it was E3020).  tk_map_get reports a miss on the
+         * error channel (127.30); a stored 0/false/"" is a hit, so the
+         * value sentinel would re-raise it.  A miss has no payload: it
+         * is re-raised payload-less, as a fallible function value with
+         * no error name is. */
+        pc->cur_err = 1;
+        pc->reraise = c->cur_fn_err[0] != '\0';
+    } else if (fnval_call_err(op, fv_ety, sizeof fv_ety)) {   /* 127.276 */
+        pc->cur_err = 1;
+        /* no name for the callee's error type: re-raise payload-less */
+        pc->reraise = fv_ety[0] ? user_err_reraise_named(c, fv_ety)
+                                 : c->cur_fn_err[0] != '\0';
+        pc->trap = user_err_reraise_traps_named(c, fv_ety, pc->from, pc->to,
+                                                 sizeof pc->from);
+    } else if (iqual || (op->kind == NODE_CALL_EXPR && op->child_count >= 1)) {
+        const Node *sc = iqual ? op : op->children[0];
+        if (iqual || (sc->kind == NODE_FIELD_EXPR && sc->child_count >= 2)) {
+            char pal[128], pme[128];
+            if (iqual) {
+                snprintf(pal, sizeof pal, "%s", iqal);
+                snprintf(pme, sizeof pme, "%s", iqme);
+            } else {
+                tok_cp(c->src, sc->children[0], pal, sizeof pal);
+                tok_cp(c->src, sc->children[1], pme, sizeof pme);
+            }
+            char subb[256];
+            const char *prv = resolve_call_symbol(c, pal, pme, subb, sizeof subb);
+            if (is_void_err_union_wrapper(prv)) pc->zok = 1;        /* 127.637 */
+            else if (is_num_parse_wrapper(prv)) pc->cur_err = 1;
+            else if (is_file_errbox_wrapper(prv)) pc->cur_err = 1;  /* 135.12 */
+            else if (is_stdlib_slot_wrapper(prv)) pc->cur_err = 1;  /* 127.193 */
+            if (prv && (is_stdlib_slot_wrapper(prv) || pc->zok) && c->cur_fn_err[0]) {
+                char wb[128], eb[128];
+                snprintf(wb, sizeof wb, "%s", prv);
+                const char *from = stdlib_err_payload_type(c, wb, eb, sizeof eb);
+                pc->reraise = !stdlib_err_passes_through(c, from, c->cur_fn_err);
+            }
+            else if (!prv) {
+                const FnSig *ucs = lookup_fn(c, pme);
+                if (!ucs || !ucs->err_type_name[0]) {
+                    for (int ii = 0; ii < c->import_count; ii++) {
+                        if (strcmp(c->imports[ii].alias, pal)) continue;
+                        char mg[256]; int mp = 0; const char *mod = c->imports[ii].module;
+                        for (int k = 0; mod[k] && mp < (int)sizeof(mg) - 2; k++)
+                            mg[mp++] = (mod[k] == '.') ? '_' : mod[k];
+                        if (mp < (int)sizeof(mg) - 1) mg[mp++] = '_';
+                        mg[mp] = '\0';
+                        strncat(mg, pme, sizeof(mg) - strlen(mg) - 1);
+                        const FnSig *cs2 = lookup_fn(c, mg);
+                        if (cs2) ucs = cs2;
+                        break;
+                    }
+                }
+                if (ucs && ucs->err_type_name[0]) {
+                    pc->cur_err = 1;
+                    pc->reraise = user_err_reraise(c, ucs);   /* 127.210 */
+                    pc->trap = user_err_reraise_traps(c, ucs, pc->from, pc->to,
+                                                       sizeof pc->from);
+                }
+            }
+        } else if (sc->kind == NODE_IDENT) {
+            char cn[256]; tok_cp(c->src, sc, cn, sizeof cn);
+            if (strcmp(cn, "main")) {
+                mangle_fn_name(c, cn, sizeof cn);
+                const FnSig *ucs = lookup_fn(c, cn);
+                if (ucs && ucs->err_type_name[0]) {
+                    pc->cur_err = 1;
+                    pc->reraise = user_err_reraise(c, ucs);   /* 127.210 */
+                    pc->trap = user_err_reraise_traps(c, ucs, pc->from, pc->to,
+                                                       sizeof pc->from);
+                }
+            }
+        }
+    }
+}
+
 /* The registry is keyed on the UNIQUIFIED llvm name, so a shadowing re-bind
  * (`let r = …` twice, or an inner block's `r`) cannot inherit the outer
  * binding's error channel. */
@@ -4429,6 +4679,7 @@ static void fallible_local_forget(Ctx *c, const char *lname)
     c->fall_uce[i] = 0;
     c->fall_zok[i] = 0;
     c->fall_errty[i][0] = '\0';
+    memset(&c->fall_prop[i], 0, sizeof c->fall_prop[i]);   /* 127.665 */
 }
 
 /*
@@ -4515,12 +4766,221 @@ static int err_box_bytes(Ctx *c, const char *err_type)
     return n * 8;
 }
 
+/* ── 127.683 / 127.630: how long an `$err:e` binding lives ───────────────
+ *
+ * The payload an `$err` arm binds is the thread's ONE error box (127.109),
+ * which the next raise on the thread overwrites, and a std error's message may
+ * be in the runtime's message ring, which later raises overwrite too.  The
+ * binding is an ordinary toke value and must not change under the program, so
+ * the arm takes what its body needs, and only that:
+ *
+ *   EB_OWN    the body reads a str out of `e`: a message in the ring is
+ *             replaced in the box by a string of its own (tk_err_own);
+ *   EB_FRAME  the body reads `e` after something that may raise: the box is
+ *             copied into the frame (tk_err_keep), with no allocation;
+ *   EB_HEAP   `e` itself goes somewhere -- stored, passed, captured, the arm's
+ *             value: it gets a heap box (tk_err_copy), like any record value.
+ *
+ * An arm that ignores `e`, or reads its scalar fields before anything can
+ * raise, costs nothing.  The walk follows evaluation order, which is the order
+ * the lowering emits; `raised` is set once something that may raise has run. */
+enum { EB_OWN = 1, EB_FRAME = 2, EB_HEAP = 4 };
+
+static int la_ident_is(Ctx *c, const Node *n, const char *name);
+static int la_mentions(Ctx *c, const Node *n, const char *x);
+
+typedef struct { const char *x; const char *ety; int need; int raised; } EbWalk;
+
+static void eb_walk(Ctx *c, const Node *n, EbWalk *w)
+{
+    if (!n) return;
+    switch (n->kind) {
+    case NODE_INT_LIT: case NODE_FLOAT_LIT: case NODE_BOOL_LIT:
+    case NODE_TYPE_IDENT: case NODE_BREAK_STMT:
+        return;
+    case NODE_IDENT:
+        if (la_ident_is(c, n, w->x)) w->need |= EB_HEAP | EB_OWN;
+        return;
+    case NODE_FIELD_EXPR:
+        if (n->child_count >= 1 && la_ident_is(c, n->children[0], w->x)) {
+            const StructInfo *si = lookup_struct(c, w->ety);
+            char fn[NAME_BUF]; fn[0] = '\0';
+            if (n->child_count >= 2) tok_cp(c->src, n->children[1], fn, sizeof fn);
+            const char *ft = si && struct_has_field(si, fn)
+                           ? si->field_types[struct_field_index(si, fn)] : NULL;
+            if (!ft || !strcmp(ft, "str") || !strcmp(ft, "$str")) w->need |= EB_OWN;
+            if (w->raised) w->need |= EB_FRAME;
+            return;
+        }
+        if (n->child_count >= 1) eb_walk(c, n->children[0], w);
+        return;                                  /* children[1] is a name */
+    case NODE_MATCH_STMT: {
+        const Node *sc = n->children[0];
+        int on_e = la_ident_is(c, sc, w->x);
+        if (on_e) { if (w->raised) w->need |= EB_FRAME; }
+        else {
+            eb_walk(c, sc, w);
+            /* `mt r` over a let-bound error copies r's box into the thread box. */
+            if (sc && sc->kind == NODE_IDENT) w->raised = 1;
+        }
+        int r0 = w->raised, r1 = r0;
+        for (int i = 1; i < n->child_count; i++) {
+            const Node *a = n->children[i];
+            if (!a || a->child_count < 2) continue;
+            const Node *body = a->child_count >= 3 ? a->children[2] : a->children[1];
+            char bn[NAME_BUF]; tok_cp(c->src, a->children[1], bn, sizeof bn);
+            /* The payload is loaded at the arm's entry; a str one may be a
+             * ring message. */
+            if (on_e && la_mentions(c, body, bn)) w->need |= EB_OWN;
+            w->raised = r0;
+            if (strcmp(bn, w->x)) eb_walk(c, body, w);   /* else: rebound */
+            else w->raised = 1;
+            r1 |= w->raised;
+        }
+        w->raised = r1;
+        return;
+    }
+    case NODE_RETURN_STMT:
+        /* `<e` out of a function with the same error type re-raises it: the
+         * return copies it into the thread box (tk_err_rebox). */
+        if (n->child_count >= 1 && la_ident_is(c, n->children[0], w->x) &&
+            c->cur_fn_err[0] && w->ety && !strcmp(c->cur_fn_err, w->ety)) {
+            if (w->raised) w->need |= EB_FRAME;
+            return;
+        }
+        for (int i = 0; i < n->child_count; i++) eb_walk(c, n->children[i], w);
+        return;
+    case NODE_IF_STMT: {
+        eb_walk(c, n->children[0], w);
+        int r0 = w->raised, r1 = r0;
+        for (int i = 1; i < n->child_count; i++) {
+            w->raised = r0;
+            eb_walk(c, n->children[i], w);
+            r1 |= w->raised;
+        }
+        w->raised = r1;
+        return;
+    }
+    case NODE_STR_LIT: {
+        /* An interpolation the parser did not attach is lowered from its text
+         * (emit_expr): assume it uses `e` in every way. */
+        int seg = 0;
+        const char *t = c->src + n->tok_start;
+        for (int i = 0; i + 1 < n->tok_len; i++) {
+            if (t[i] != '\\') continue;
+            if (t[i + 1] == '(') seg++;
+            i++;
+        }
+        for (int i = 0; i < n->child_count; i++) eb_walk(c, n->children[i], w);
+        if (n->child_count < seg) { w->need |= EB_HEAP | EB_OWN; w->raised = 1; }
+        return;
+    }
+    case NODE_STMT_LIST: case NODE_EXPR_STMT: case NODE_BINARY_EXPR:
+    case NODE_UNARY_EXPR: case NODE_FIELD_INIT:
+        for (int i = 0; i < n->child_count; i++) eb_walk(c, n->children[i], w);
+        return;
+    case NODE_CLOSURE:
+        if (la_mentions(c, n, w->x)) w->need |= EB_HEAP | EB_OWN;   /* captured */
+        return;
+    case NODE_LOOP_STMT:
+        w->raised = 1;                           /* a later pass may follow a raise */
+        for (int i = 0; i < n->child_count; i++) eb_walk(c, n->children[i], w);
+        return;
+    default:
+        /* Calls, `!`, literals (one may be the error box), and anything not
+         * listed: the operands are evaluated first, then it may raise. */
+        for (int i = 0; i < n->child_count; i++) eb_walk(c, n->children[i], w);
+        w->raised = 1;
+        return;
+    }
+}
+
+/* Is the payload of the error in binding `raw` read anywhere in `n`: matched
+ * by an arm that uses what it binds, or propagated? */
+static int eb_payload_read(Ctx *c, const Node *n, const char *raw)
+{
+    if (!n) return 0;
+    if (n->kind == NODE_PROPAGATE_EXPR && n->child_count >= 1 &&
+        la_ident_is(c, n->children[0], raw)) return 1;
+    if (n->kind == NODE_MATCH_STMT && la_ident_is(c, n->children[0], raw))
+        for (int i = 1; i < n->child_count; i++) {
+            const Node *a = n->children[i];
+            if (!a || a->child_count < 2 || mt_label_is(c, a, "ok", "Ok")) continue;
+            char bn[NAME_BUF]; tok_cp(c->src, a->children[1], bn, sizeof bn);
+            if (a->child_count < 3 || la_mentions(c, a->children[2], bn)) return 1;
+        }
+    for (int i = 0; i < n->child_count; i++)
+        if (eb_payload_read(c, n->children[i], raw)) return 1;
+    return 0;
+}
+
+/* The slots of an error box that can hold a str, as tk_err_own's mask: bit i
+ * is record field i, or (sum) variant i's payload.  0 = none. */
+static unsigned long long err_str_mask(Ctx *c, const char *ety, int *is_sum)
+{
+    const StructInfo *si = ety && !scalar_err_type(ety) ? lookup_struct(c, ety) : NULL;
+    unsigned long long m = 0;
+    *is_sum = si ? si->is_sum != 0 : 0;
+    if (!si) return 0;
+    for (int i = 0; i < si->field_count && i < 64; i++)
+        if (!strcmp(si->field_types[i], "str") || !strcmp(si->field_types[i], "$str"))
+            m |= 1ull << i;
+    if (!*is_sum && err_box_bytes(c, ety) / 8 < 64)
+        m &= (1ull << (err_box_bytes(c, ety) / 8)) - 1;
+    return m;
+}
+
+/* Give the error word `ev` its own copy of any message still in the ring. */
+static int emit_err_own(Ctx *c, int ev, const char *ety)
+{
+    int r = ev;
+    if (ety && !strcmp(ety, "str")) {
+        r = next_tmp(c);
+        fprintf(c->out, "  %%t%d = call i64 @tk_err_own_str(i64 %%t%d) ; 127.683\n", r, ev);
+        return r;
+    }
+    int is_sum = 0;
+    unsigned long long m = err_str_mask(c, ety, &is_sum);
+    if (m) fprintf(c->out, "  call void @tk_err_own(i64 %%t%d, i64 %lld, i64 %d) ; 127.683\n",
+                   ev, (long long)m, is_sum);
+    return r;
+}
+
+/* The word an `$err:<raw>` arm binds for the payload `ev` (nil = 0), given the
+ * arm's body. */
+static int emit_err_bind(Ctx *c, int ev, const char *ety, const char *raw,
+                         const Node *body)
+{
+    EbWalk w = { raw, ety, 0, 0 };
+    if (body) eb_walk(c, body, &w);
+    else w.need = EB_HEAP | EB_OWN;              /* no body: the value is `e` */
+    if (w.need & EB_OWN) ev = emit_err_own(c, ev, ety);
+    int nb = err_box_bytes(c, ety);
+    if (nb <= 0 || scalar_err_type(ety)) return ev;   /* bound by value */
+    if (w.need & EB_HEAP) {
+        int h = next_tmp(c);
+        fprintf(c->out, "  %%t%d = call i64 @tk_err_copy(i64 %%t%d, i64 %d) ; 127.683 the binding escapes its arm\n",
+                h, ev, nb);
+        return h;
+    }
+    if (w.need & EB_FRAME) {
+        int f = next_tmp(c), fp = next_tmp(c), h = next_tmp(c);
+        fprintf(c->out, "  %%t%d = alloca [%d x i64] ; 127.683 the binding's own box\n", f, nb / 8);
+        fprintf(c->out, "  %%t%d = bitcast [%d x i64]* %%t%d to i8*\n", fp, nb / 8, f);
+        fprintf(c->out, "  %%t%d = call i64 @tk_err_keep(i64 %%t%d, i8* %%t%d, i64 %d) ; 127.683\n",
+                h, ev, fp, nb);
+        return h;
+    }
+    return ev;
+}
+
 /* Record `lname` as fallible and spill the channel.  `errv` is the temporary
  * already holding the load of @tk_current_error taken right after the call;
  * -1 means there is nothing to spill (the void status-word convention reads
  * the bound value itself and carries no payload). */
-static void fallible_local_record(Ctx *c, const char *lname, int uce, int zok,
-                                  const char *err_type, int errv)
+static void fallible_local_record(Ctx *c, const char *lname, const char *raw,
+                                  int uce, int zok, const char *err_type,
+                                  int errv, const Node *rhs)
 {
     if (!lname) return;
     int i = fallible_local_index(c, lname);
@@ -4534,6 +4994,10 @@ static void fallible_local_record(Ctx *c, const char *lname, int uce, int zok,
     c->fall_uce[i] = (unsigned char)(uce != 0);
     c->fall_zok[i] = (unsigned char)(zok != 0);
     c->fall_errty[i][0] = '\0';
+    /* 127.665: classified here, where the RHS's names resolve in its own
+     * scope and the enclosing function's error type is the one `!` sees. */
+    if (rhs) classify_propagate(c, rhs, &c->fall_prop[i]);
+    else     memset(&c->fall_prop[i], 0, sizeof c->fall_prop[i]);
     if (err_type) {
         strncpy(c->fall_errty[i], err_type, NAME_BUF - 1);
         c->fall_errty[i][NAME_BUF - 1] = '\0';
@@ -4561,6 +5025,10 @@ static void fallible_local_record(Ctx *c, const char *lname, int uce, int zok,
                     kv, errv, kp, keep_nb);
             errv = kv;
         }
+        /* 127.683: the ring reuses a message's slot after a few raises, so a
+         * binding whose payload is read later owns its message from here. */
+        if (err_type && (!c->la_fn || eb_payload_read(c, c->la_fn, raw)))
+            errv = emit_err_own(c, errv, err_type);
         fprintf(c->out, "  store i64 %%t%d, i64* %%%s ; 135.16 error channel at the binding\n",
                 errv, c->fall_slot[i]);
     }
@@ -4575,8 +5043,9 @@ static void fallible_local_record(Ctx *c, const char *lname, int uce, int zok,
  * RHS, spill the channel if there is one, and update the registry.  Called
  * AFTER the value has been stored, and with `errv` captured BEFORE anything
  * else could have run. */
-static void fallible_local_update(Ctx *c, const char *lname, int uce, int zok,
-                                  const char *ety, int errv)
+static void fallible_local_update(Ctx *c, const char *lname, const char *raw,
+                                  int uce, int zok, const char *ety, int errv,
+                                  const Node *rhs)
 {
     /* 135.16a: a slot minted at a non-fallible `let` holds "ok" on every path
      * the assignment did not take, which is right only when the arm is chosen
@@ -4585,7 +5054,7 @@ static void fallible_local_update(Ctx *c, const char *lname, int uce, int zok,
      * typed nil) keeps the pre-135.16 sentinel, as before this story. */
     int fi = fallible_local_index(c, lname);
     if (fi >= 0 && c->fall_pre[fi] && !uce) { fallible_local_forget(c, lname); return; }
-    if (uce || zok || ety) fallible_local_record(c, lname, uce, zok, ety, errv);
+    if (uce || zok || ety) fallible_local_record(c, lname, raw, uce, zok, ety, errv, rhs);
     else                   fallible_local_forget(c, lname);
 }
 
@@ -4624,6 +5093,7 @@ static void fallible_local_premint(Ctx *c, const char *lname)
     int i = c->fall_count++;
     snprintf(c->fall_name[i], NAME_BUF, "%s", lname);
     c->fall_uce[i] = 0; c->fall_zok[i] = 0; c->fall_errty[i][0] = '\0';
+    memset(&c->fall_prop[i], 0, sizeof c->fall_prop[i]);   /* 127.665 */
     c->fall_pre[i] = 1;
     snprintf(c->fall_slot[i], NAME_BUF, "%s.tkerr", lname);
     fprintf(c->out, "  %%%s = alloca i64\n", c->fall_slot[i]);
@@ -4635,7 +5105,28 @@ static void fallible_local_premint(Ctx *c, const char *lname)
             c->fall_slot[i]);
 }
 
+/* emit_expr -- lower an expression.  A u8 and an i8 are both `i8` in the IR,
+ * and coerce_value sees only that, so a value the checker typed unsigned is
+ * remembered by its temporary: `<y` of a u8 of 200 from an i64 function, and
+ * every other place a u8 stands where an i64 is wanted, read it as -56. */
+static int emit_expr_node(Ctx *c, const Node *n);
 static int emit_expr(Ctx *c, const Node *n)
+{
+    int t = emit_expr_node(c, n);
+    if (t < 0 || !type_is_unsigned(n->rtype)) return t;
+    if (t >= c->uns_cap) {
+        int cap = c->uns_cap ? c->uns_cap : 1024;
+        while (cap <= t) cap *= 2;
+        unsigned char *g = (unsigned char *)arena_alloc(c->arena, (size_t)cap);
+        if (!g) return t;
+        memset(g, 0, (size_t)cap);
+        if (c->uns_cap) memcpy(g, c->uns_tmp, (size_t)c->uns_cap);
+        c->uns_tmp = g; c->uns_cap = cap;
+    }
+    c->uns_tmp[t] = 1;
+    return t;
+}
+static int emit_expr_node(Ctx *c, const Node *n)
 {
     char tb[256]; int t, t2, t3;
     switch (n->kind) {
@@ -4690,10 +5181,18 @@ static int emit_expr(Ctx *c, const Node *n)
          * of a single tk_str_join_n call. Carrying char[] slots in this stack
          * frame is bounded by the 2 KB token-length the lexer accepts. */
         typedef struct { int start; int end; int is_expr; } Seg;
-        enum { MAX_SEGS = 128 };
-        Seg segs[MAX_SEGS]; int nsegs = 0;
         int last = 1;                   /* skip leading `"` */
         int content_end = rlen - 1;     /* skip trailing `"` */
+        /* 127.709: sized to the literal -- each `\(` adds at most itself and
+         * the text before it, then the tail.  A fixed 128 dropped every later
+         * value and the text after it from the string, silently. */
+        int max_segs = 1;
+        for (int i = 1; i + 1 < content_end; i++)
+            if (raw[i] == '\\') { if (raw[i + 1] == '(') max_segs += 2; i++; }
+        Seg *segs = (Seg *)arena_alloc(c->arena, max_segs * (int)sizeof *segs);
+        int *seg_vals = (int *)arena_alloc(c->arena, max_segs * (int)sizeof *seg_vals);
+        int *seg_own = (int *)arena_alloc(c->arena, max_segs * (int)sizeof *seg_own);   /* 127.299: 1 = a conversion temp the join frees */
+        int nsegs = 0;
         for (int i = 1; i < content_end; i++) {
             if (raw[i] == '\\' && i + 1 < content_end && raw[i + 1] == '(') {
                 /* 127.50: an empty literal segment (the one before a
@@ -4702,7 +5201,7 @@ static int emit_expr(Ctx *c, const Node *n)
                  * is what made `"\(n)"` cost two allocations — the
                  * conversion and a tk_str_join_n of ("", conversion) —
                  * against one for `n as str`. */
-                if (i > last && nsegs < MAX_SEGS) {
+                if (i > last) {
                     segs[nsegs].start = last;
                     segs[nsegs].end   = i;
                     segs[nsegs].is_expr = 0;
@@ -4723,27 +5222,24 @@ static int emit_expr(Ctx *c, const Node *n)
                     j++;
                 }
                 if (j >= content_end) break;  /* malformed — bail out */
-                if (nsegs < MAX_SEGS) {
-                    segs[nsegs].start = i + 2;
-                    segs[nsegs].end   = j;
-                    segs[nsegs].is_expr = 1;
-                    nsegs++;
-                }
+                segs[nsegs].start = i + 2;
+                segs[nsegs].end   = j;
+                segs[nsegs].is_expr = 1;
+                nsegs++;
                 i = j;
                 last = j + 1;
             } else if (raw[i] == '\\') {
                 i++;  /* skip ordinary escape */
             }
         }
-        if (last < content_end && nsegs < MAX_SEGS) {
+        if (last < content_end) {
             segs[nsegs].start = last;
             segs[nsegs].end   = content_end;
             segs[nsegs].is_expr = 0;
             nsegs++;
         }
         int accumulator = -1;
-        int seg_vals[MAX_SEGS]; int nvals = 0;
-        int seg_own[MAX_SEGS];          /* 127.299: 1 = a conversion temp the join frees */
+        int nvals = 0;
         for (int p = 0; p < nsegs; p++) {
             int seg_val;
             int seg_conv = -1;
@@ -5462,6 +5958,18 @@ static int emit_expr(Ctx *c, const Node *n)
             lhs = z;
             lty = rty;
         }
+        /* 127.632: a narrow operand beside an i64 one -- a value, or a literal
+         * that does not fit it -- is widened by its own signedness; the i64
+         * one was cut to the narrow width (`y<300` false, `y+w` -112 for two
+         * 200s).  So is a narrow operand of an operation the checker made an
+         * i64 (`y<<1`). */
+        if (!is_float_binop && (is_narrow_int || rhs_narrow_int) &&
+            binop_at_i64(n, lty, rty)) {
+            lhs = widen_elem_i64(c, lhs, lty, n->children[0]);
+            rhs = widen_elem_i64(c, rhs, rty, n->children[1]);
+            lty = rty = "i64";
+            is_narrow_int = rhs_narrow_int = 0;
+        }
         /* Coerce mismatched narrow-int / i64 operands to the same type */
         if ((is_narrow_int || rhs_narrow_int) && strcmp(lty, rty) && !is_float_binop) {
             rhs = coerce_value(c, rhs, rty, lty);
@@ -5531,11 +6039,32 @@ static int emit_expr(Ctx *c, const Node *n)
             fprintf(c->out, "  %%t%d = %s %s %%t%d, %%t%d\n", t, fop, lty, lhs, rhs);
             return t;
         }
+        /* 127.632: a u8/i8/../i32 value is often held in an i64 -- a cast, a
+         * match arm or an `if` tail yields one (80.2.1) -- and `r+100` on it
+         * was computed and kept at 64 bits: `let r=200 as u8; r+100` was 300,
+         * where the same sum on a u8 parameter wraps to 44 (ADR-0012 (c)).
+         * The checker's type is the width: compute `+ - * / %` at it, and
+         * widen the result back when both operands were held as i64 (what
+         * expr_llvm_type answers); a `<<` of two narrow values is cut to it
+         * afterwards (one by a literal is an i64 to the checker). */
+        const char *held = !strcmp(lty, "i64") ? narrow_int_ir(n->rtype) : NULL;
+        const int cut_after = n->op == TK_SHL;
+        if (held && !cut_after &&
+            (n->op == TK_PLUS || n->op == TK_MINUS || n->op == TK_STAR ||
+             n->op == TK_SLASH || n->op == TK_PERCENT)) {
+            lhs = coerce_value(c, lhs, "i64", held);
+            rhs = coerce_value(c, rhs, "i64", held);
+            lty = held;
+            is_narrow_int = 1;
+            if (rhs_narrow_int) held = NULL;      /* the result stays narrow */
+        } else if (!cut_after) held = NULL;
         /* Determine the integer type string for operations */
         const char *ity = lty; /* e.g. "i64", "i32", "i16", "i8" */
         /* 127.217: u8..u64 share the signed types' IR widths; signedness
          * comes from the checker. */
-        const int uns = binop_is_unsigned(n);
+        const int i64_result = n->rtype && n->rtype->kind == TY_I64 &&  /* 127.632: */
+            (n->op == TK_PLUS || n->op == TK_MINUS || n->op == TK_STAR); /* `y-300` */
+        const int uns = !i64_result && binop_is_unsigned(n);
         /* Checked arithmetic for +, -, * (D2=E) — only for i64 */
         if ((n->op == TK_PLUS || n->op == TK_MINUS || n->op == TK_STAR) && !strcmp(ity, "i64")) {
             const char *intrinsic;
@@ -5649,6 +6178,10 @@ static int emit_expr(Ctx *c, const Node *n)
             }
             fprintf(c->out, "  %%t%d = %s %%t%d, %%t%d\n", t, op_buf, lhs, rhs);
         }
+        if (held) {                                              /* 127.632 */
+            if (cut_after) t = coerce_value(c, t, "i64", held);
+            t = widen_held(c, t, held, n->rtype);
+        }
         return t;
     }
     case NODE_UNARY_EXPR: {
@@ -5658,14 +6191,20 @@ static int emit_expr(Ctx *c, const Node *n)
             const char *uty = expr_llvm_type(c, n->children[0]);
             if (!strcmp(uty, "double") || !strcmp(uty, "float"))
                 fprintf(c->out, "  %%t%d = fneg %s %%t%d\n", t, uty, v);
-            else
+            else {
                 fprintf(c->out, "  %%t%d = sub %s 0, %%t%d\n", t, uty, v);
+                /* 127.632: `-(128 as i8)` is -128, at the operand's width. */
+                const char *held = !strcmp(uty, "i64") ? narrow_int_ir(n->rtype) : NULL;
+                if (held) t = widen_held(c, coerce_value(c, t, "i64", held), held, n->rtype);
+            }
         }
         else if (n->op == TK_TILDE) {
             /* 114.8: bitwise NOT — flip all bits (xor with all-ones). */
             const char *utyn = expr_llvm_type(c, n->children[0]);
-            const char *ity = strcmp(utyn, "i64") ? "i64" : utyn;
-            fprintf(c->out, "  %%t%d = xor %s %%t%d, -1\n", t, ity, v);
+            const char *held = !strcmp(utyn, "i64") ? narrow_int_ir(n->rtype) : NULL;
+            fprintf(c->out, "  %%t%d = xor %s %%t%d, -1\n", t, utyn, v);
+            if (held)     /* 127.632: at the operand's width, as in a binary */
+                t = widen_held(c, coerce_value(c, t, "i64", held), held, n->rtype);
         }
         else if (n->op == TK_BANG) {
             /* If operand is i64 (integer), convert to i1 first via icmp ne 0 */
@@ -5708,6 +6247,7 @@ static int emit_expr(Ctx *c, const Node *n)
         return t;
     }
     case NODE_CALL_EXPR: {
+        const int ebox = take_err_box(c);   /* 127.630: `<$bad(x)`, before x is lowered */
         /* 124.0a: indirect call through a closure value — a direct application
          * of a closure literal `fn(..){..}(args)`, or a call of a closure-bound
          * local `let f=fn(..){..}; f(args)`. Both are an i8* env box whose slot 0
@@ -6449,7 +6989,7 @@ static int emit_expr(Ctx *c, const Node *n)
                     val = coerce_value(c, val, vty, "i64");
                 }
                 int box = next_tmp(c);
-                fprintf(c->out, "  %%t%d = call i8* @%s(i64 16) ; sum_ctor %s\n", box, box_alloc(c), vsi->name);
+                fprintf(c->out, "  %%t%d = call i8* @%s(i64 16) ; sum_ctor %s\n", box, box_alloc(ebox), vsi->name);
                 int sbase = next_tmp(c);
                 fprintf(c->out, "  %%t%d = bitcast i8* %%t%d to i64*\n", sbase, box);
                 char vn[NAME_BUF]; tok_cp(c->src, n->children[0], vn, sizeof vn);
@@ -7686,12 +8226,13 @@ static int emit_expr(Ctx *c, const Node *n)
             return t;
         }
         const StructInfo *si = lookup_struct(c, sn);
+        const int ebox = take_err_box(c);            /* 127.630 */
         /* 127.236: `<$T{..}` of this body's own return type is built in the
          * caller's slot (@__tk_rs_box: the slot, or malloc when there is
          * none).  Every field value is computed FIRST and only then stored,
          * so a slot that aliases an argument the fields read (`v=wrap(v)`)
          * is read in full before it is written.  The return follows at once. */
-        if (n == c->rs_lit && si && si == c->rs_si && !c->err_box_pending) {
+        if (n == c->rs_lit && si && si == c->rs_si && !ebox) {
             c->rs_lit = NULL;
             int nf = si->is_sum ? 2 : si->field_count;
             int *vals = (int *)malloc((size_t)nf * sizeof *vals);
@@ -7761,10 +8302,6 @@ static int emit_expr(Ctx *c, const Node *n)
          * The single field-init names the active variant; its declaration index
          * is the tag, and its value is stored in the payload slot. */
         if (si && si->is_sum) {
-            int box = next_tmp(c);
-            fprintf(c->out, "  %%t%d = call i8* @%s(i64 16) ; sum_lit %s\n", box, box_alloc(c), sn);
-            int sbase = next_tmp(c);
-            fprintf(c->out, "  %%t%d = bitcast i8* %%t%d to i64*\n", sbase, box);
             int vtag = 0, vpay = -1; const char *vname = "?";
             for (int i = 0; i < n->child_count; i++) {
                 const Node *fi = n->children[i];
@@ -7788,6 +8325,11 @@ static int emit_expr(Ctx *c, const Node *n)
                 }
                 break; /* only one variant is active in a sum literal */
             }
+            /* 127.630: the box is taken after the payload is computed. */
+            int box = next_tmp(c);
+            fprintf(c->out, "  %%t%d = call i8* @%s(i64 16) ; sum_lit %s\n", box, box_alloc(ebox), sn);
+            int sbase = next_tmp(c);
+            fprintf(c->out, "  %%t%d = bitcast i8* %%t%d to i64*\n", sbase, box);
             int tg = next_tmp(c);
             fprintf(c->out, "  %%t%d = getelementptr inbounds i64, i64* %%t%d, i32 0 ; .$tag(%s)\n", tg, sbase, vname);
             fprintf(c->out, "  store i64 %d, i64* %%t%d\n", vtag, tg);
@@ -7800,11 +8342,26 @@ static int emit_expr(Ctx *c, const Node *n)
             return box;
         }
         int nfields = si ? si->field_count : (n->child_count > 0 ? n->child_count : 1);
-        t = next_tmp(c);
-        fprintf(c->out, "  %%t%d = call i8* @%s(i64 %d) ; struct_lit %s\n", t, box_alloc(c), nfields * 8, sn);
-        /* 80.2.3: bitcast malloc result (i8*) to i64* for field GEP */
-        int struct_base_i64 = next_tmp(c);
-        fprintf(c->out, "  %%t%d = bitcast i8* %%t%d to i64*\n", struct_base_i64, t);
+        /* 127.630: an error box is allocated after every field value is
+         * computed (take_err_box); fval/fslot hold the values until then. */
+        int *fval = NULL, *fslot = NULL, nfv = 0, struct_base_i64 = -1;
+        if (ebox) {
+            size_t nc = (size_t)n->child_count + 1;
+            fval = (int *)arena_alloc(c->arena, 2 * nc * sizeof *fval);
+            if (!fval) {
+                diag_emit(DIAG_ERROR, E9010, n->start, n->line, n->col,
+                          "compiler limit exceeded: out of memory for an error literal", (void *)0);
+                return next_tmp(c);
+            }
+            fslot = fval + nc;
+            t = -1;
+        } else {
+            t = next_tmp(c);
+            fprintf(c->out, "  %%t%d = call i8* @malloc(i64 %d) ; struct_lit %s\n", t, nfields * 8, sn);
+            /* 80.2.3: bitcast malloc result (i8*) to i64* for field GEP */
+            struct_base_i64 = next_tmp(c);
+            fprintf(c->out, "  %%t%d = bitcast i8* %%t%d to i64*\n", struct_base_i64, t);
+        }
         for (int i = 0; i < n->child_count; i++) {
             const Node *fi = n->children[i];
             if (!fi || fi->kind != NODE_FIELD_INIT) continue;
@@ -7839,10 +8396,23 @@ static int emit_expr(Ctx *c, const Node *n)
                 } else {
                     t3 = coerce_value(c, t3, fety, "i64");
                 }
+                if (ebox) { fval[nfv] = t3; fslot[nfv++] = fidx; continue; }
                 t2 = next_tmp(c);
                 fprintf(c->out, "  %%t%d = getelementptr inbounds i64, i64* %%t%d, i32 %d ; .%s\n",
                         t2, struct_base_i64, fidx, si ? si->field_names[fidx] : "?");
                 fprintf(c->out, "  store i64 %%t%d, i64* %%t%d\n", t3, t2);
+            }
+        }
+        if (ebox) {
+            t = next_tmp(c);
+            fprintf(c->out, "  %%t%d = call i8* @tk_err_box(i64 %d) ; struct_lit %s\n", t, nfields * 8, sn);
+            struct_base_i64 = next_tmp(c);
+            fprintf(c->out, "  %%t%d = bitcast i8* %%t%d to i64*\n", struct_base_i64, t);
+            for (int q = 0; q < nfv; q++) {
+                t2 = next_tmp(c);
+                fprintf(c->out, "  %%t%d = getelementptr inbounds i64, i64* %%t%d, i32 %d ; .%s\n",
+                        t2, struct_base_i64, fslot[q], si ? si->field_names[fslot[q]] : "?");
+                fprintf(c->out, "  store i64 %%t%d, i64* %%t%d\n", fval[q], t2);
             }
         }
         return t; /* return original i8* for storage */
@@ -8028,8 +8598,7 @@ static int emit_expr(Ctx *c, const Node *n)
                     fprintf(c->out, "  %%t%d = bitcast double %%t%d to i64\n", z, vv);
                     vv = z;
                 } else if (!strcmp(vety, "i8") || !strcmp(vety, "i16") || !strcmp(vety, "i32")) {
-                    int z = next_tmp(c);
-                    fprintf(c->out, "  %%t%d = sext %s %%t%d to i64\n", z, vety, vv);
+                    int z = coerce_value(c, vv, vety, "i64");
                     vv = z;
                 }
                 fprintf(c->out, "  call void @tk_map_put(i8* %%t%d, i64 %%t%d, i64 %%t%d)\n", t, kv, vv);
@@ -8050,103 +8619,35 @@ static int emit_expr(Ctx *c, const Node *n)
         /* 114.53/54/55: a string→number parse wrapper or a user `T!$err` call
          * signals failure via tk_current_error, so propagate on that rather than
          * the value-vs-0 sentinel (which a 0/0.0 ok value collides with). */
-        int prop_cur_err = 0;
-        /* 127.182: a stdlib payload re-raised payload-less unless its layout
-         * is the one the enclosing function's error type declares. */
-        int prop_reraise = 0;
-        /* 127.225: a user error re-raised into a different user error type
-         * the checker could not see -- trap RT010 (user_err_reraise_traps). */
-        int prop_trap = 0;
-        /* 127.637: a `void!E` stdlib callee (127.95) returns a status word,
-         * 0 for success and -1 for failure -- the inverse of the value
-         * sentinel.  Tested as a value, every failure read as an ok and every
-         * success propagated a payload-less error.  Its glue stores a box of
-         * E's layout on every failure (C375 check 6), so the box passes
-         * through like a slot wrapper's. */
-        int prop_zok = 0;
-        char trap_from[NAME_BUF] = {0}, trap_to[NAME_BUF] = {0};
-        /* 127.249 (3): `args.get(n)!$e` is the qualified call `args.get`
-         * written in its index spelling. */
-        char iqal[128], iqme[128];
-        int iqual = index_as_qualified_get(c, n->children[0], iqal, sizeof iqal,
-                                           iqme, sizeof iqme);
-        char fv_ety[NAME_BUF];
-        if (index_is_map_get(c, n->children[0])) {
-            /* 127.244: `m.get(k)!$e` -- the checker accepts `!` on a map
-             * lookup now (it was E3020).  tk_map_get reports a miss on the
-             * error channel (127.30); a stored 0/false/"" is a hit, so the
-             * value sentinel would re-raise it.  A miss has no payload: it
-             * is re-raised payload-less, as a fallible function value with
-             * no error name is. */
-            prop_cur_err = 1;
-            prop_reraise = c->cur_fn_err[0] != '\0';
-        } else if (fnval_call_err(n->children[0], fv_ety, sizeof fv_ety)) {   /* 127.276 */
-            prop_cur_err = 1;
-            /* no name for the callee's error type: re-raise payload-less */
-            prop_reraise = fv_ety[0] ? user_err_reraise_named(c, fv_ety)
-                                     : c->cur_fn_err[0] != '\0';
-            prop_trap = user_err_reraise_traps_named(c, fv_ety, trap_from, trap_to,
-                                                     sizeof trap_from);
-        } else if (iqual || (n->children[0]->kind == NODE_CALL_EXPR && n->children[0]->child_count >= 1)) {
-            const Node *sc = iqual ? n->children[0] : n->children[0]->children[0];
-            if (iqual || (sc->kind == NODE_FIELD_EXPR && sc->child_count >= 2)) {
-                char pal[128], pme[128];
-                if (iqual) {
-                    snprintf(pal, sizeof pal, "%s", iqal);
-                    snprintf(pme, sizeof pme, "%s", iqme);
-                } else {
-                    tok_cp(c->src, sc->children[0], pal, sizeof pal);
-                    tok_cp(c->src, sc->children[1], pme, sizeof pme);
-                }
-                char subb[256];
-                const char *prv = resolve_call_symbol(c, pal, pme, subb, sizeof subb);
-                if (is_void_err_union_wrapper(prv)) prop_zok = 1;        /* 127.637 */
-                else if (is_num_parse_wrapper(prv)) prop_cur_err = 1;
-                else if (is_file_errbox_wrapper(prv)) prop_cur_err = 1;  /* 135.12 */
-                else if (is_stdlib_slot_wrapper(prv)) prop_cur_err = 1;  /* 127.193 */
-                if (prv && (is_stdlib_slot_wrapper(prv) || prop_zok) && c->cur_fn_err[0]) {
-                    char wb[128], eb[128];
-                    snprintf(wb, sizeof wb, "%s", prv);
-                    const char *from = stdlib_err_payload_type(c, wb, eb, sizeof eb);
-                    prop_reraise = !stdlib_err_passes_through(c, from, c->cur_fn_err);
-                }
-                else if (!prv) {
-                    const FnSig *ucs = lookup_fn(c, pme);
-                    if (!ucs || !ucs->err_type_name[0]) {
-                        for (int ii = 0; ii < c->import_count; ii++) {
-                            if (strcmp(c->imports[ii].alias, pal)) continue;
-                            char mg[256]; int mp = 0; const char *mod = c->imports[ii].module;
-                            for (int k = 0; mod[k] && mp < (int)sizeof(mg) - 2; k++)
-                                mg[mp++] = (mod[k] == '.') ? '_' : mod[k];
-                            if (mp < (int)sizeof(mg) - 1) mg[mp++] = '_';
-                            mg[mp] = '\0';
-                            strncat(mg, pme, sizeof(mg) - strlen(mg) - 1);
-                            const FnSig *cs2 = lookup_fn(c, mg);
-                            if (cs2) ucs = cs2;
-                            break;
-                        }
-                    }
-                    if (ucs && ucs->err_type_name[0]) {
-                        prop_cur_err = 1;
-                        prop_reraise = user_err_reraise(c, ucs);   /* 127.210 */
-                        prop_trap = user_err_reraise_traps(c, ucs, trap_from, trap_to,
-                                                           sizeof trap_from);
-                    }
-                }
-            } else if (sc->kind == NODE_IDENT) {
-                char cn[256]; tok_cp(c->src, sc, cn, sizeof cn);
-                if (strcmp(cn, "main")) {
-                    mangle_fn_name(c, cn, sizeof cn);
-                    const FnSig *ucs = lookup_fn(c, cn);
-                    if (ucs && ucs->err_type_name[0]) {
-                        prop_cur_err = 1;
-                        prop_reraise = user_err_reraise(c, ucs);   /* 127.210 */
-                        prop_trap = user_err_reraise_traps(c, ucs, trap_from, trap_to,
-                                                           sizeof trap_from);
-                    }
-                }
+        PropClass pcl;
+        classify_propagate(c, n->children[0], &pcl);
+        /* 127.665: `let r=f(); r!$e`.  135.16 recorded the binding's
+         * convention and snapshotted the channel at the `let`, but `!` only
+         * classified a CALL operand, so an identifier fell back to the value
+         * sentinel: an ok 0 propagated an error, and a void!E status word was
+         * read inverted.  Decide on the binding's own record, read the
+         * channel from its snapshot (the live slot belongs to whatever call
+         * ran last), and on the error exit store that snapshot back. */
+        const char *prop_slot = NULL;   /* the binding's spilled channel */
+        const char *prop_ety = NULL;    /* the binding's payload type */
+        int prop_bound = 0;
+        if (n->children[0]->kind == NODE_IDENT) {
+            char pbn[NAME_BUF]; tok_cp(c->src, n->children[0], pbn, sizeof pbn);
+            int pfi = fallible_local_index(c, get_llvm_name(c, pbn));
+            if (fallible_local_active(c, pfi)) {
+                pcl = c->fall_prop[pfi];
+                prop_slot = c->fall_slot[pfi][0] ? c->fall_slot[pfi] : NULL;
+                prop_ety = c->fall_errty[pfi][0] ? c->fall_errty[pfi] : NULL;
+                /* No spilled channel: nothing but the value to decide on, as
+                 * the 135.16 `mt` path does; only the status word stands
+                 * alone. */
+                if (!prop_slot) { pcl.cur_err = 0; pcl.reraise = 0; pcl.trap = 0; }
+                prop_bound = 1;
             }
         }
+        int prop_cur_err = pcl.cur_err, prop_reraise = pcl.reraise;
+        int prop_trap = pcl.trap, prop_zok = pcl.zok;
+        const char *trap_from = pcl.from, *trap_to = pcl.to;
         /* 127.664: a user `void!$E` callee keeps the error slot like any
          * `T!$E` one (114.55, 127.112), so `chk(n)!$e` tests the slot.  This
          * test used to come first and returned for every void call, so the
@@ -8156,7 +8657,11 @@ static int emit_expr(Ctx *c, const Node *n)
         int prop_cond = next_tmp(c);
         if (prop_cur_err) {
             int ev = next_tmp(c);
-            fprintf(c->out, "  %%t%d = load i64, i64* @tk_current_error\n", ev);
+            if (prop_slot)
+                fprintf(c->out, "  %%t%d = load i64, i64* %%%s ; 127.665 the channel this binding captured\n",
+                        ev, prop_slot);
+            else
+                fprintf(c->out, "  %%t%d = load i64, i64* @tk_current_error\n", ev);
             fprintf(c->out, "  %%t%d = icmp eq i64 %%t%d, 0 ; 114.55 ok = no error\n", prop_cond, ev);
         }
         else if (prop_zok && !strcmp(sty, "i64"))
@@ -8167,8 +8672,7 @@ static int emit_expr(Ctx *c, const Node *n)
         else if (!strcmp(sty, "double") || !strcmp(sty, "float"))
             fprintf(c->out, "  %%t%d = fcmp une %s %%t%d, 0.0\n", prop_cond, sty, sv);
         else if (!strcmp(sty, "i8") || !strcmp(sty, "i16") || !strcmp(sty, "i32")) {
-            int zx = next_tmp(c);
-            fprintf(c->out, "  %%t%d = sext %s %%t%d to i64\n", zx, sty, sv);
+            int zx = coerce_value(c, sv, sty, "i64");
             sv = zx;
             fprintf(c->out, "  %%t%d = icmp ne i64 %%t%d, 0\n", prop_cond, sv);
         } else
@@ -8208,11 +8712,21 @@ static int emit_expr(Ctx *c, const Node *n)
              * passed through.  Stored back explicitly (127.185: an error exit
              * writes the slot), and never as 0: a failure whose slot were
              * somehow clear still reaches the caller as a failure. */
-            int ze = next_tmp(c), zn = next_tmp(c), zv = next_tmp(c);
-            fprintf(c->out, "  %%t%d = load i64, i64* @tk_current_error\n", ze);
+            int ze = prop_bound ? emit_bound_err_word(c, prop_slot, prop_ety) : next_tmp(c);
+            int zn = next_tmp(c), zv = next_tmp(c);
+            if (!prop_bound)
+                fprintf(c->out, "  %%t%d = load i64, i64* @tk_current_error\n", ze);
             fprintf(c->out, "  %%t%d = icmp ne i64 %%t%d, 0\n", zn, ze);
             fprintf(c->out, "  %%t%d = select i1 %%t%d, i64 %%t%d, i64 1\n", zv, zn, ze);
             fprintf(c->out, "  store i64 %%t%d, i64* @tk_current_error ; 127.637 void!E box passed through\n", zv);
+        }
+        else if (prop_bound && prop_cur_err && !(c->cur_fn_err[0] && prop_reraise)) {
+            /* 127.665: the binding's snapshot, not the live slot (another
+             * call may have run since the `let`), stored back explicitly
+             * (127.185).  Reboxed: the snapshot points into the binding's
+             * own frame-local copy (127.103), which dies with this return. */
+            int bw = emit_bound_err_word(c, prop_slot, prop_ety);
+            fprintf(c->out, "  store i64 %%t%d, i64* @tk_current_error ; 127.665 bound error passed through\n", bw);
         }
         else if (c->cur_fn_err[0] && (!(prop_cur_err || prop_zok) || prop_reraise)) {
             const StructInfo *pesi = lookup_struct(c, c->cur_fn_err);
@@ -8252,6 +8766,8 @@ static int emit_expr(Ctx *c, const Node *n)
               fprintf(c->out, "  ret double 0.0\n");
           else if (!strcmp(rt, "float"))
               fprintf(c->out, "  ret float 0.0\n");
+          else if (rt[0] == 'i' && strcmp(rt, "i8*"))   /* 127.722: u8/i16/i32/.. */
+              fprintf(c->out, "  ret %s 0\n", rt);
           else
               fprintf(c->out, "  ret i8* null\n");
         }
@@ -8317,8 +8833,8 @@ static int emit_expr(Ctx *c, const Node *n)
         /* 127.245: this match is the operand of a `<` whose arms may yield
          * the function's error value (see NODE_RETURN_STMT); a match nested
          * in its arms is not. */
-        const int ret_slot = (c->mt_ret_match == n) ? c->mt_ret_slot : -1;
-        if (c->mt_ret_match == n) c->mt_ret_match = NULL;
+        const int returned = (c->mt_ret_match == n);
+        if (returned) c->mt_ret_match = NULL;
 
         /* Infer result type from Ok arm body, falling back to first arm */
         const char *res_ty = "i64";
@@ -8328,7 +8844,8 @@ static int emit_expr(Ctx *c, const Node *n)
                 char tag[64]; tok_cp(c->src, arm->children[0], tag, sizeof tag);
                 /* 114.47: a return-bodied arm yields no value — skip it. */
                 if (!strcmp(tag, "Ok") && arm->child_count >= 3 &&
-                    arm->children[2]->kind != NODE_RETURN_STMT) {
+                    arm->children[2]->kind != NODE_RETURN_STMT &&
+                    !(returned && mt_body_is_err_value(c, n, arm))) {
                     res_ty = expr_llvm_type(c, arm->children[2]);
                     break;
                 }
@@ -8342,6 +8859,7 @@ static int emit_expr(Ctx *c, const Node *n)
                 const Node *arm = n->children[rord[ri]];
                 if (arm->child_count < 3 || !arm->children[2]) continue;
                 if (arm->children[2]->kind == NODE_RETURN_STMT) continue;
+                if (returned && mt_body_is_err_value(c, n, arm)) continue;   /* 127.722 */
                 const Node *ab = arm->children[2];
                 const char *arm0_ty;
                 /* A bare-binding ok arm (`$ok:v v`) yields the scrutinee's ok
@@ -8373,6 +8891,7 @@ static int emit_expr(Ctx *c, const Node *n)
                     if (arm->child_count < 3 || !arm->children[2]) continue;
                     const Node *body = arm->children[2];
                     if (body->kind == NODE_RETURN_STMT) continue; /* 114.47 */
+                    if (returned && mt_body_is_err_value(c, n, arm)) continue;   /* 127.722 */
                     int is_bind = 0;
                     if (body->kind == NODE_IDENT && arm->child_count >= 2 && arm->children[1]) {
                         char bn[64], vn[64];
@@ -8502,7 +9021,7 @@ static int emit_expr(Ctx *c, const Node *n)
                 const Node *arm = n->children[i];
                 if (!arm || arm->child_count < 1) continue;
                 fprintf(c->out, "svarm%d:\n", arm_lbls[ai]);
-                mt_ret_mark(c, ret_slot, arm);   /* 127.245 */
+                const Node *eret = returned ? mt_err_return(c, n, arm) : NULL;   /* 127.245 */
                 int arm_saved_al = c->alias_count;   /* 138.x: arm-scoped binding */
                 int arm_pc0 = c->ptr_count, arm_lc0 = c->local_count; char arm_bn[NAME_BUF]; arm_bn[0] = '\0';   /* 127.246 (4) */
                 PtrShadow psh; psh.active = 0;       /* 127.237 (3) */
@@ -8567,7 +9086,8 @@ static int emit_expr(Ctx *c, const Node *n)
                     }
                 }
                 /* 114.47: arm body may be an early-return (`<expr`). */
-                emit_match_arm_body(c, (arm->child_count >= 3 ? arm->children[2] : NULL),
+                c->ret_is_err = eret != NULL;
+                emit_match_arm_body(c, eret ? eret : (arm->child_count >= 3 ? arm->children[2] : NULL),
                                     res_ty, res_slot, L);
                 c->alias_count = arm_saved_al;
                 ptr_shadow_restore(c, &psh);   /* 127.237 (3) */
@@ -8575,6 +9095,7 @@ static int emit_expr(Ctx *c, const Node *n)
                 ai++;
             }
             fprintf(c->out, "rm_end%d:\n", L);
+            if (returned) c->mt_ret_ty = res_ty;   /* 127.722 */
             t = next_tmp(c);
             fprintf(c->out, "  %%t%d = load %s, %s* %%t%d\n", t, res_ty, res_ty, res_slot);
             return t;
@@ -8690,7 +9211,7 @@ static int emit_expr(Ctx *c, const Node *n)
                 if (!arm || arm->child_count < 1) continue;
 
                 fprintf(c->out, "marm%d:\n", arm_labels[arm_i]);
-                mt_ret_mark(c, ret_slot, arm);   /* 127.245 */
+                const Node *eret = returned ? mt_err_return(c, n, arm) : NULL;   /* 127.245 */
                 int arm_saved_al = c->alias_count;   /* arm-scoped binding */
                 int arm_pc0 = c->ptr_count, arm_lc0 = c->local_count; char arm_bn[NAME_BUF]; arm_bn[0] = '\0';   /* 127.246 (4) */
                 PtrShadow psh; psh.active = 0;       /* 127.237 (3) */
@@ -8727,7 +9248,8 @@ static int emit_expr(Ctx *c, const Node *n)
                 }
 
                 /* Emit arm body (114.47: may be an early-return `<expr`). */
-                emit_match_arm_body(c, (arm->child_count >= 3 ? arm->children[2] : NULL),
+                c->ret_is_err = eret != NULL;
+                emit_match_arm_body(c, eret ? eret : (arm->child_count >= 3 ? arm->children[2] : NULL),
                                     res_ty, res_slot, L);
                 c->alias_count = arm_saved_al;
                 ptr_shadow_restore(c, &psh);   /* 127.237 (3) */
@@ -8737,6 +9259,7 @@ static int emit_expr(Ctx *c, const Node *n)
 
             /* Merge label */
             fprintf(c->out, "rm_end%d:\n", L);
+            if (returned) c->mt_ret_ty = res_ty;   /* 127.722 */
             t = next_tmp(c);
             fprintf(c->out, "  %%t%d = load %s, %s* %%t%d\n", t, res_ty, res_ty, res_slot);
             return t;
@@ -8869,6 +9392,7 @@ static int emit_expr(Ctx *c, const Node *n)
                 "of the matched value is not established");
             /* No `fix`, as below (127.237 (4)). */
             diag_emit(DIAG_ERROR, E9005, n->tok_start, n->line, n->col, mmsg, (void *)0);
+            if (returned) c->mt_ret_ty = res_ty;   /* 127.722 */
             t = next_tmp(c);
             fprintf(c->out, "  %%t%d = load %s, %s* %%t%d\n", t, res_ty, res_ty, res_slot);
             return t;
@@ -8907,6 +9431,7 @@ static int emit_expr(Ctx *c, const Node *n)
                       n->tok_start, n->line, n->col, mmsg, (void *)0);
             /* Emit nothing further for this match: the result slot is already
              * allocated, so load it and let the (failed) build stop here. */
+            if (returned) c->mt_ret_ty = res_ty;   /* 127.722 */
             t = next_tmp(c);
             fprintf(c->out, "  %%t%d = load %s, %s* %%t%d\n", t, res_ty, res_ty, res_slot);
             return t;
@@ -8932,8 +9457,7 @@ static int emit_expr(Ctx *c, const Node *n)
         else if (!strcmp(scr_ty, "double") || !strcmp(scr_ty, "float"))
             fprintf(c->out, "  %%t%d = fcmp une %s %%t%d, 0.0\n", cond, scr_ty, sv);
         else if (!strcmp(scr_ty, "i8") || !strcmp(scr_ty, "i16") || !strcmp(scr_ty, "i32")) {
-            int zx = next_tmp(c);
-            fprintf(c->out, "  %%t%d = sext %s %%t%d to i64\n", zx, scr_ty, sv);
+            int zx = coerce_value(c, sv, scr_ty, "i64");
             sv = zx;
             fprintf(c->out, "  %%t%d = icmp ne i64 %%t%d, 0\n", cond, sv);
         } else
@@ -9077,7 +9601,7 @@ static int emit_expr(Ctx *c, const Node *n)
                 if (arm_idx - 2 < flat_n)
                     fprintf(c->out, "rmfv%d:\n", flat_lbl[arm_idx - 2]);
             }
-            mt_ret_mark(c, ret_slot, arm);   /* 127.245 */
+            const Node *eret = returned ? mt_err_return(c, n, arm) : NULL;   /* 127.245 */
 
             /* 127.231 (1): a variant arm of a flat match binds that variant's
              * payload, typed as the sum declares it (the sum-tag switch's
@@ -9108,8 +9632,10 @@ static int emit_expr(Ctx *c, const Node *n)
                     fprintf(c->out, "  %%t%d = bitcast i64 %%t%d to double\n", bc, flat_pay);
                     fprintf(c->out, "  store double %%t%d, double* %%%s\n", bc, vname);
                 } else if (is_str) {
+                    int own = la_mentions(c, arm->child_count >= 3 ? arm->children[2] : arm->children[1], vraw)
+                            ? emit_err_own(c, flat_pay, "str") : flat_pay;   /* 127.683 */
                     int sp = next_tmp(c);
-                    fprintf(c->out, "  %%t%d = inttoptr i64 %%t%d to i8*\n", sp, flat_pay);
+                    fprintf(c->out, "  %%t%d = inttoptr i64 %%t%d to i8*\n", sp, own);
                     fprintf(c->out, "  store i8* %%t%d, i8** %%%s\n", sp, vname);
                 } else {
                     fprintf(c->out, "  store i64 %%t%d, i64* %%%s\n", flat_pay, vname);
@@ -9151,6 +9677,9 @@ static int emit_expr(Ctx *c, const Node *n)
                 if (ok_abi_bool) bind_ty = "i1";
                 snprintf(arm_bn, sizeof arm_bn, "%s", vname);   /* 127.246 (4) */
                 set_local_type(c, vname, bind_ty);
+                if (!is_ok && eu_err_type && (err_is_str || sc_ty) &&
+                    !c->cur_fn_err_is_ok && !strcmp(eu_err_type, c->cur_fn_err))
+                    mark_scalar_err(c, vname);   /* 127.701 */
                 /* 127.71: the $ok arm binds the scrutinee's value, so it earns
                  * the scrutinee's tag ("$str", "@str", a struct name).  It was
                  * never entered in the registry at all, so `v.len` on a str
@@ -9201,6 +9730,13 @@ static int emit_expr(Ctx *c, const Node *n)
                                   rb, ev, rb_nb);
                           ev = rb;
                       } }
+                    /* 127.683: what the body does with `e` decides whether it
+                     * needs a box, and messages, of its own. */
+                    {
+                        const Node *eb = eret ? eret
+                                       : arm->child_count >= 3 ? arm->children[2] : NULL;
+                        ev = emit_err_bind(c, ev, eu_err_type, vraw, eb);
+                    }
                     if (err_is_str) {
                         int sp = next_tmp(c);
                         fprintf(c->out, "  %%t%d = inttoptr i64 %%t%d to i8* ; 135.5b str payload\n", sp, ev);
@@ -9257,8 +9793,10 @@ static int emit_expr(Ctx *c, const Node *n)
 
             /* 114.47: arm body may be an early-return (`<expr`) — emit `ret`
              * and skip the store/branch to the merge block. */
-            const Node *abody = (arm->child_count >= 3) ? arm->children[2] : NULL;
+            const Node *abody = eret ? eret
+                              : (arm->child_count >= 3) ? arm->children[2] : NULL;
             if (abody && abody->kind == NODE_RETURN_STMT) {
+                c->ret_is_err = eret != NULL;
                 emit_match_arm_body(c, abody, res_ty, res_slot, L);
                 c->alias_count = arm_saved_al;
                 ptr_shadow_restore(c, &psh);   /* 127.237 (3) */
@@ -9292,6 +9830,7 @@ static int emit_expr(Ctx *c, const Node *n)
 
         /* Merge label: load and return result */
         fprintf(c->out, "rm_end%d:\n", L);
+        if (returned) c->mt_ret_ty = res_ty;   /* 127.722 */
         t = next_tmp(c);
         fprintf(c->out, "  %%t%d = load %s, %s* %%t%d\n", t, res_ty, res_ty, res_slot);
         return t;
@@ -10241,7 +10780,7 @@ static const char *make_unique_name(Ctx *c, const char *toke_name) {
 static void set_local_type(Ctx *c, const char *name, const char *ty) {
     /* Update existing entry if present */
     for (int i = 0; i < c->local_count; i++) {
-        if (!strcmp(c->locals[i].name, name)) { c->locals[i].ty = ty; return; }
+        if (!strcmp(c->locals[i].name, name)) { c->locals[i].ty = ty; c->locals[i].errpay = 0; return; }
     }
     if (c->local_count >= c->local_cap) {
         /* 127.252 (1): count each overflowing name once; reported, located,
@@ -10256,7 +10795,22 @@ static void set_local_type(Ctx *c, const char *name, const char *ty) {
     }
     LocalType *lt = &c->locals[c->local_count++];
     strncpy(lt->name, name, 127); lt->name[127] = '\0';
-    lt->ty = ty;
+    lt->ty = ty; lt->errpay = 0;
+}
+/* 127.701: does identifier `n` name an `$err` arm's binding of this function's
+ * scalar or str error type?  Such a value carries no struct tag, so `<e` was
+ * lowered as an ok return of the payload. */
+static int bound_scalar_err(Ctx *c, const Node *n) {
+    if (!n || n->kind != NODE_IDENT) return 0;
+    char nb[NAME_BUF]; tok_cp(c->src, n, nb, sizeof nb);
+    const char *ln = get_llvm_name(c, nb);
+    for (int i = 0; i < c->local_count; i++)
+        if (!strcmp(c->locals[i].name, ln)) return c->locals[i].errpay;
+    return 0;
+}
+static void mark_scalar_err(Ctx *c, const char *lname) {
+    for (int i = 0; i < c->local_count; i++)
+        if (!strcmp(c->locals[i].name, lname)) c->locals[i].errpay = 1;
 }
 /*
  * locals_cap_flush — 127.252 (1): report the max_locals caps once per function.
@@ -10375,6 +10929,9 @@ static const char *expr_llvm_type(Ctx *c, const Node *n) {
             /* 135.19 (1): an array `+` over i64-held handles is a concat
              * (see emit_expr) and yields the i8* tk_array_concat returns. */
             if (n->op == TK_PLUS && plus_has_array_operand(c, n)) return "i8*";
+            if (strcmp(lt, "double") && strcmp(lt, "float") &&   /* 127.632 */
+                strcmp(rt, "double") && strcmp(rt, "float") &&
+                binop_at_i64(n, lt, rt)) return "i64";
             /* For narrow/float types, return the operand type */
             if (!strcmp(lt, "double") || !strcmp(lt, "float") ||
                 !strcmp(lt, "i32") || !strcmp(lt, "i16") || !strcmp(lt, "i8"))
@@ -10387,6 +10944,7 @@ static const char *expr_llvm_type(Ctx *c, const Node *n) {
         case TK_AMP: case TK_PIPE: case TK_CARET:
         case TK_SHL: case TK_SHR: {
             const char *lt = expr_llvm_type(c, n->children[0]);
+            if (binop_at_i64(n, lt, "i64")) return "i64";        /* 127.632 */
             if (!strcmp(lt, "i32") || !strcmp(lt, "i16") || !strcmp(lt, "i8"))
                 return lt;
             return "i64";
@@ -10829,7 +11387,8 @@ static int coerce_value(Ctx *c, int v, const char *src_ty, const char *dst_ty)
     /* narrow int ↔ i64 (Story 57.13.8) */
     } else if ((!strcmp(src_ty, "i8") || !strcmp(src_ty, "i16") || !strcmp(src_ty, "i32"))
                && !strcmp(dst_ty, "i64")) {
-        fprintf(c->out, "  %%t%d = sext %s %%t%d to i64\n", z, src_ty, v);
+        int uns = v >= 0 && v < c->uns_cap && c->uns_tmp[v];   /* 127.632 */
+        fprintf(c->out, "  %%t%d = %s %s %%t%d to i64\n", z, uns ? "zext" : "sext", src_ty, v);
     } else if (!strcmp(src_ty, "i64")
                && (!strcmp(dst_ty, "i8") || !strcmp(dst_ty, "i16") || !strcmp(dst_ty, "i32"))) {
         fprintf(c->out, "  %%t%d = trunc i64 %%t%d to %s\n", z, v, dst_ty);
@@ -12092,7 +12651,35 @@ static int is_linear_arr(Ctx *c, const char *name) {
     return 0;
 }
 
+static void emit_stmt_ir(Ctx *c, const Node *n);
+
+/* 127.667: write a location marker for the instructions that follow.
+ * attach_debug_locs consumes it; it never reaches the .ll file. */
+static void dbg_mark(Ctx *c, int line, int col)
+{
+    /* DILocation's column is 16 bits; 0 means "no column", and a one-line
+     * program longer than that must still build. */
+    if (col < 0 || col > 65535) col = 0;
+    c->dbg_line = line; c->dbg_col = col;
+    fprintf(c->out, "  ; tk.dbg %d %d\n", line, col);
+}
+
+/* Under -g a statement's instructions carry its own line, and the code the
+ * enclosing statement emits after it (a loop's back edge, a merge block)
+ * goes back to the enclosing statement's. */
 static void emit_stmt(Ctx *c, const Node *n)
+{
+    if (!c->debug || n->kind == NODE_STMT_LIST || n->line <= 0) {
+        emit_stmt_ir(c, n);
+        return;
+    }
+    int line = c->dbg_line, col = c->dbg_col;
+    dbg_mark(c, n->line, n->col);
+    emit_stmt_ir(c, n);
+    if (line > 0) dbg_mark(c, line, col);
+}
+
+static void emit_stmt_ir(Ctx *c, const Node *n)
 {
     char tb[256];
     switch (n->kind) {
@@ -12331,7 +12918,7 @@ static void emit_stmt(Ctx *c, const Node *n)
             /* 135.16: carry the fallible call's discrimination convention and
              * its captured error channel onto the binding, so `let r=f();
              * mt r` decides the arm on the same evidence as `mt f()`. */
-            fallible_local_update(c, tb, fall_uce, fall_zok, fall_ety, fall_errv);
+            fallible_local_update(c, tb, tb_raw, fall_uce, fall_zok, fall_ety, fall_errv, init_node);
             if (!fall_uce && !fall_zok && !fall_ety && c->la_fn
                 && later_uce_assign(c, c->la_fn, tb_raw, n))
                 fallible_local_premint(c, tb);
@@ -12508,12 +13095,14 @@ static void emit_stmt(Ctx *c, const Node *n)
             v = coerce_value(c, v, ety2, lty);
             fprintf(c->out, "  store %s %%t%d, %s* %%%s\n", lty, v, lty, ln);
             if (a_idx >= 0)
-                fallible_local_update(c, ln, a_uce, a_zok, a_ety, a_errv);
+                fallible_local_update(c, ln, tb, a_uce, a_zok, a_ety, a_errv, n->children[1]);
         }
         break;
     case NODE_RETURN_STMT:
         if (n->child_count > 0) {
             const char *rt = c->cur_fn_ret ? c->cur_fn_ret : "i64";
+            const int forced_err = c->ret_is_err;   /* 127.722: mt_err_return */
+            c->ret_is_err = 0;
             /* 114.41: typed error return. In a T!$E function, `<$E{...}` (or
              * `<errval` of the error type) stashes the typed box in the
              * thread-local tk_current_error and returns the 0 err-sentinel —
@@ -12537,47 +13126,30 @@ static void emit_stmt(Ctx *c, const Node *n)
                         if (!lookup_fn(c, mb)) { rex = rex->children[1]; err_wrap = 1; }
                     }
                 }
+                /* 127.701: `$err:e <e` of a scalar or str error is `<$err(e)`. */
+                if (forced_err || bound_scalar_err(c, rex)) err_wrap = 1;
                 /* 127.245: `<mt f() {$ok:v v+100; $err:e $e{..}}` — a match
                  * whose arms yield the ok value on one path and the ERROR
                  * value on another.  The whole match was judged by its struct
                  * type (the error type, from the error arm), so every path
                  * returned as an error: the ok value was stored as an error
-                 * box.  Each error-valued arm now marks a flag at its entry
-                 * (mt_ret_mark) and the return decides on it. */
+                 * box.  Each error-valued arm now returns the failure itself
+                 * (mt_err_return), and what reaches the merge is an ok value. */
                 if (!err_wrap && rex->kind == NODE_MATCH_STMT) {
                     int any_err = 0;
                     for (int i = 1; i < rex->child_count && !any_err; i++) {
                         const Node *a = rex->children[i];
-                        if (a && a->child_count >= 3 && mt_body_is_err_value(c, a->children[2]))
+                        if (a && a->child_count >= 3 && mt_body_is_err_value(c, rex, a))
                             any_err = 1;
                     }
                     if (any_err) {
-                        int fslot = next_tmp(c);
-                        fprintf(c->out, "  %%t%d = alloca i64\n", fslot);
-                        fprintf(c->out, "  store i64 0, i64* %%t%d ; 127.245 error-valued arm taken\n", fslot);
-                        c->mt_ret_match = rex; c->mt_ret_slot = fslot;
+                        c->mt_ret_match = rex; c->mt_ret_ty = "i64";
                         int mv = emit_expr(c, rex);
                         c->mt_ret_match = NULL;
-                        const char *mty = expr_llvm_type(c, rex);
-                        int fl = next_tmp(c), fc = next_tmp(c), RL = next_lbl(c);
-                        fprintf(c->out, "  %%t%d = load i64, i64* %%t%d\n", fl, fslot);
-                        fprintf(c->out, "  %%t%d = icmp ne i64 %%t%d, 0\n", fc, fl);
-                        fprintf(c->out, "  br i1 %%t%d, label %%mtre%d, label %%mtro%d\n", fc, RL, RL);
-                        fprintf(c->out, "mtre%d:\n", RL);
-                        /* 127.249 (1): one encoder for the payload word. */
-                        int ws = emit_err_payload_word(c, mv, mty);
-                        fprintf(c->out, "  store i64 %%t%d, i64* @tk_current_error\n", ws);
-                        if (!strcmp(rt, "void")) fputs("  ret void\n", c->out);
-                        else if (!strcmp(rt, "double")) fputs("  ret double 0.0\n", c->out);
-                        else if (!strcmp(rt, "float")) fputs("  ret float 0.0\n", c->out);
-                        else if (!strcmp(rt, "i1")) fputs("  ret i1 0\n", c->out);
-                        else if (!strcmp(rt, "i8*")) fputs("  ret i8* null\n", c->out);
-                        else fprintf(c->out, "  ret %s 0\n", rt);
-                        fprintf(c->out, "mtro%d:\n", RL);
                         fprintf(c->out, "  store i64 0, i64* @tk_current_error\n");
                         if (!strcmp(rt, "void")) fputs("  ret void\n", c->out);
                         else {
-                            int rv = coerce_value(c, mv, mty, rt);
+                            int rv = coerce_value(c, mv, c->mt_ret_ty, rt);
                             fprintf(c->out, "  ret %s %%t%d\n", rt, rv);
                         }
                         c->term = 1;
@@ -12595,9 +13167,9 @@ static void emit_stmt(Ctx *c, const Node *n)
                 if (is_box || err_wrap) {
                     /* 127.109: this literal IS the error box.  Tell the
                      * literal sites to take it from the thread's reused error
-                     * buffer instead of malloc; box_alloc() consumes the flag
-                     * at the first (outermost) allocation it reaches. */
-                    c->err_box_pending = is_box;
+                     * buffer instead of malloc (take_err_box). */
+                    c->err_box_pending = is_box && (rex->kind == NODE_STRUCT_LIT ||
+                                                    rex->kind == NODE_CALL_EXPR);
                     int box = emit_expr(c, rex);
                     c->err_box_pending = 0;   /* not a literal after all */
                     const char *bt = expr_llvm_type(c, rex);
@@ -12610,6 +13182,25 @@ static void emit_stmt(Ctx *c, const Node *n)
                          * 127.249 (1): a SCALAR error type's payload is
                          * boxed instead, so 0 and 1 survive. */
                         box = emit_err_payload_word(c, box, bt);
+                        bt = "i64";
+                    } else if (rex->kind == NODE_IDENT && err_box_bytes(c, c->cur_fn_err) > 0) {
+                        /* 127.683: `<e` re-raises a bound error, which may be
+                         * a copy in this frame: back into the thread box. */
+                        int iv = box;
+                        if (!strcmp(bt, "i8*")) {
+                            iv = next_tmp(c);
+                            fprintf(c->out, "  %%t%d = ptrtoint i8* %%t%d to i64\n", iv, box);
+                        }
+                        box = next_tmp(c);
+                        fprintf(c->out, "  %%t%d = call i64 @tk_err_rebox(i64 %%t%d, i64 %d) ; 127.683\n",
+                                box, iv, err_box_bytes(c, c->cur_fn_err));
+                        /* 127.701: the arm binds nil for a payload-less
+                         * failure (127.97), and 0 in the slot is success: the
+                         * failure is re-raised as the flag it was. */
+                        int nz = next_tmp(c), rw = next_tmp(c);
+                        fprintf(c->out, "  %%t%d = icmp eq i64 %%t%d, 0\n", nz, box);
+                        fprintf(c->out, "  %%t%d = select i1 %%t%d, i64 1, i64 %%t%d ; 127.701\n", rw, nz, box);
+                        box = rw;
                         bt = "i64";
                     }
                     if (!strcmp(bt, "i8*")) {
@@ -12761,8 +13352,7 @@ static void emit_stmt(Ctx *c, const Node *n)
                 } else if ((!strcmp(ety, "i8") || !strcmp(ety, "i16") || !strcmp(ety, "i32"))
                            && !strcmp(rt, "i64")) {
                     /* Narrow int → i64 return (Story 57.13.11) */
-                    int z = next_tmp(c);
-                    fprintf(c->out, "  %%t%d = sext %s %%t%d to i64\n", z, ety, v);
+                    int z = coerce_value(c, v, ety, "i64");
                     fprintf(c->out, "  ret i64 %%t%d\n", z);
                 } else if (!strcmp(ety, "i64")
                            && (!strcmp(rt, "i8") || !strcmp(rt, "i16") || !strcmp(rt, "i32"))) {
@@ -13332,7 +13922,7 @@ static void emit_toplevel(Ctx *c, const Node *n)
         /* Determine return type from NODE_RETURN_SPEC if present */
         const char *ret = "void";
         int body_i = -1;
-        c->cur_fn_err[0] = '\0';
+        c->cur_fn_err[0] = '\0'; c->cur_fn_err_is_ok = 0;
         for (int i = 1; i < n->child_count; i++) {
             if (n->children[i]->kind == NODE_STMT_LIST)  body_i = i;
             if (n->children[i]->kind == NODE_RETURN_SPEC) {
@@ -13347,8 +13937,10 @@ static void emit_toplevel(Ctx *c, const Node *n)
                 }
                 /* 114.41: capture the T!$E error type name (children[1]) so an
                  * error return `<$E{...}` can stash the typed payload. */
-                if (rs->child_count > 1 && rs->children[1])
+                if (rs->child_count > 1 && rs->children[1]) {
                     tok_cp(c->src, rs->children[1], c->cur_fn_err, NAME_BUF);
+                    c->cur_fn_err_is_ok = fn_err_is_ok(c, rs);   /* 127.700 */
+                }
             }
         }
         /* Map parameter types to LLVM types */
@@ -13427,6 +14019,8 @@ static void emit_toplevel(Ctx *c, const Node *n)
             int subprog_id = next_dbg(c);
             c->cur_fn_dbg = subprog_id;
             fprintf(c->out, ") nounwind #0 !dbg !%d {\nbb.entry:\n", subprog_id);
+            /* 127.667: the prologue (parameter spills) is at the f= line */
+            dbg_mark(c, fn_line, n->col);
             /* Buffer the metadata — emitted after all functions.
              * We append to str_globals since it is flushed at module scope. */
             str_buf_append(c,   /* 138.14 */
@@ -13606,6 +14200,107 @@ static const char *ll_next_line(const char *p, const char *end)
 {
     const char *nl = (const char *)memchr(p, '\n', (size_t)(end - p));
     return nl ? nl + 1 : end;
+}
+
+/*
+ * attach_debug_locs — 127.667.  Under -g each f= define carries
+ * `!dbg !S` (its DISubprogram), but no instruction carried a location, and
+ * LLVM's verifier rejects a call between two functions with debug info
+ * that has none ("inlinable function call in a function with debug info
+ * must have a !dbg location"); clang then dropped ALL of the module's
+ * debug info with a warning, so `tkc -g` binaries had no DWARF.
+ *
+ * Inside every function whose define line has `!dbg !S`, the `; tk.dbg L C`
+ * markers emit_stmt writes set the current location, and each instruction
+ * line (two-space indent, then `%` or an opcode) gets `, !dbg !N` with
+ * !N = !DILocation(line: L, column: C, scope: !S), ahead of any trailing
+ * comment.  The marker lines themselves are dropped.  A function without a
+ * subprogram (a lifted closure, an adapter) gets no locations: a !dbg there
+ * would name the wrong scope.  Allocas hoisted above the first marker have
+ * none either, which LLVM accepts.  The new DILocation nodes are appended
+ * after the body, numbered from *next_id.
+ * Returns a new malloc'd buffer, or NULL when there is nothing to do or on
+ * allocation failure (then the module keeps no locations, as before).
+ */
+static char *attach_debug_locs(const char *buf, long len, long *out_len, int *next_id)
+{
+    if (!strstr(buf, "; tk.dbg ")) return NULL;
+    long cap = len * 2 + 4096, w = 0;
+    char *out = (char *)malloc((size_t)cap + 1);
+    long mcap = 4096, mw = 0;
+    char *md = (char *)malloc((size_t)mcap + 1);
+    if (!out || !md) { free(out); free(md); return NULL; }
+    int scope = -1, line = 0, col = 0, cur = -1;
+    const char *p = buf, *end = buf + len;
+    while (p < end) {
+        const char *eol = ll_next_line(p, end);
+        long ll = (long)(eol - p);
+        long body = (ll > 0 && p[ll - 1] == '\n') ? ll - 1 : ll;   /* without '\n' */
+        int add = 0;
+        if (body >= 7 && !memcmp(p, "define ", 7)) {
+            scope = -1; cur = -1; line = 0; col = 0;
+            const char *br = (const char *)memchr(p, '{', (size_t)body);
+            for (const char *q = p; br && q + 6 < br; q++)
+                if (!memcmp(q, " !dbg !", 7)) { scope = atoi(q + 7); break; }
+        } else if (body >= 1 && p[0] == '}') {
+            scope = -1;
+        } else if (body > 11 && !memcmp(p, "  ; tk.dbg ", 11)) {
+            /* strtol, not sscanf: sscanf measures the rest of the module on
+             * every call, which made the pass quadratic */
+            char *e1;
+            int l2 = (int)strtol(p + 11, &e1, 10), c2 = (int)strtol(e1, NULL, 10);
+            if (l2 != line || c2 != col) { line = l2; col = c2; cur = -1; }
+            p = eol;
+            continue;
+        } else if (scope >= 0 && line > 0 && body > 2 && p[0] == ' ' && p[1] == ' ' &&
+                   (p[2] == '%' || (p[2] >= 'a' && p[2] <= 'z'))) {
+            add = 1;
+        }
+        if (add && cur < 0) {
+            cur = (*next_id)++;
+            if (mw + 128 >= mcap) {
+                mcap *= 2;
+                char *nm = (char *)realloc(md, (size_t)mcap + 1);
+                if (!nm) { free(out); free(md); return NULL; }
+                md = nm;
+            }
+            mw += snprintf(md + mw, (size_t)(mcap - mw),
+                           "!%d = !DILocation(line: %d, column: %d, scope: !%d)\n",
+                           cur, line, col, scope);
+        }
+        if (w + ll + 32 >= cap) {
+            cap = (w + ll + 32) * 2;
+            char *nb = (char *)realloc(out, (size_t)cap + 1);
+            if (!nb) { free(out); free(md); return NULL; }
+            out = nb;
+        }
+        if (add) {
+            /* the instruction ends at its trailing comment, if any; IR text
+             * inside a body has no quoted strings that could hold a ';' */
+            long cut = body;
+            const char *sc = (const char *)memchr(p, ';', (size_t)body);
+            if (sc) cut = (long)(sc - p);
+            while (cut > 0 && p[cut - 1] == ' ') cut--;
+            memcpy(out + w, p, (size_t)cut); w += cut;
+            w += snprintf(out + w, (size_t)(cap - w), ", !dbg !%d", cur);
+            memcpy(out + w, p + cut, (size_t)(ll - cut)); w += ll - cut;
+        } else {
+            memcpy(out + w, p, (size_t)ll); w += ll;
+        }
+        p = eol;
+    }
+    if (w + mw + 2 >= cap) {
+        cap = w + mw + 2;
+        char *nb = (char *)realloc(out, (size_t)cap + 1);
+        if (!nb) { free(out); free(md); return NULL; }
+        out = nb;
+    }
+    if (w > 0 && out[w - 1] != '\n') out[w++] = '\n';
+    memcpy(out + w, md, (size_t)mw); w += mw;
+    out[w] = '\0';
+    free(md);
+    *out_len = w;
+    return out;
 }
 
 /*
@@ -13852,15 +14547,17 @@ static void emit_lifted_closure(Ctx *c, const Node *clos, int cid) {
     c->name_scope = 0; c->term = 0;
     const char *ret; char fpty[256];
     closure_sig(c, clos, fpty, sizeof fpty, &ret); (void)fpty;
-    c->cur_fn_ret = ret; c->cur_fn_err[0] = '\0';
+    c->cur_fn_ret = ret; c->cur_fn_err[0] = '\0'; c->cur_fn_err_is_ok = 0;
     /* 127.276: a `T!$E` closure is a fallible function like any `f=`: its
      * error returns set @tk_current_error and its ok returns clear it, so a
      * call through the closure value can decide on the channel.  Without
      * this the error box's ADDRESS came back as the ok value. */
     for (int i = 0; i < clos->child_count; i++)
         if (clos->children[i]->kind == NODE_RETURN_SPEC &&
-            clos->children[i]->child_count > 1 && clos->children[i]->children[1])
+            clos->children[i]->child_count > 1 && clos->children[i]->children[1]) {
             tok_cp(c->src, clos->children[i]->children[1], c->cur_fn_err, NAME_BUF);
+            c->cur_fn_err_is_ok = fn_err_is_ok(c, clos->children[i]);   /* 127.700 */
+        }
     strncpy(c->cur_fn_name, "closure", NAME_BUF - 1); c->cur_fn_name[NAME_BUF - 1] = '\0';
     long fn_ir_off = ftell(c->out);   /* 127.276: re-read for the 127.185 check */
     fprintf(c->out, "\ndefine internal fastcc %s @__tk_closure_%d(i8* %%__env", ret, cid);
@@ -14367,6 +15064,10 @@ timeparts_done:
     { long nl = 0; char *nb = release_closure_envs(body_buf, body_len, &nl);
       if (nb) { free(body_buf); body_buf = nb; body_len = nl; } }
     hoist_allocas(body_buf, body_len);
+    if (ctx.debug) {   /* 127.667: a !dbg location on every instruction */
+        long nl = 0; char *nb = attach_debug_locs(body_buf, body_len, &nl, &ctx.dbg_next);
+        if (nb) { free(body_buf); body_buf = nb; body_len = nl; }
+    }
 
     /* Emit only the declarations whose symbols are referenced in the body
      * AND not already declared (e.g. via fwd_decls from resolve_stdlib_call) */

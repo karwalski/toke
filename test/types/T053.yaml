@@ -1,0 +1,12 @@
+id: T053
+series: T
+description: "valid: a std error re-raised into a record of the same layout, and a map miss into a record (127.631)"
+input: |
+  m=a;
+  i=toml:std.toml;
+  t=$r{msg:$str};
+  f=g(s:$str):i64!$r{let v=toml.load(s)!$r; <1};
+  f=h(m:@($str:i64)):i64!$r{let v=m.get("k")!$r; <v};
+  f=main():i64{<0};
+expected_exit_code: 0
+expected_error_codes: []

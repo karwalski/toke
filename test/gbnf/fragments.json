@@ -1,7 +1,7 @@
 {
  "story": "131.52",
  "generator": "scripts/gbnf_gate.py --write-fragments",
- "count": 2697,
+ "count": 2765,
  "fragments": [
   {
    "id": "19d7a1a4de0e",
@@ -3332,6 +3332,86 @@
    "id": "b0ada7db7c11",
    "src": "types/T044#0~ws",
    "text": "m=p;t=$e{$x:$str};\nf=g():$str!$e{<\"abc\"};\nf=a():$str{<mt g(){$ok:v v.upper();$err:e \"\"}};\nf=b():$str!$e{let y=g()!$e; <y.upper()};\n"
+  },
+  {
+   "id": "d1bdaa4ba1f6",
+   "src": "types/T050#0",
+   "text": "m=a;\nt=$w{$n:i32;$m:$str};\nf=g(e:$w):i32{<mt e{$n:n n;$m:m 0}};\nf=h(e:$w):i32{<mt e{$m:m -1;$n:n n}};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "f50eb490d766",
+   "src": "types/T050#0~del",
+   "text": "m=a;\nt=$w{$n:i32;$m:$str};\nf=g(e:$w):i32{<mt e{$n:n n;$m:m 0}};\nf=h(e:$w:i32{<mt e{$m:m -1;$n:n n}};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "44669a37e64f",
+   "src": "types/T050#0~ins",
+   "text": "m=a;\nt=$w{$n:i32;$m:$str};\nf=g(e:$w):i32{<mt e{$n:n n;$m}:m 0}};\nf=h(e:$w):i32{<mt e{$m:m -1;$n:n n}};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "46bc27955308",
+   "src": "types/T050#0~ws",
+   "text": "m=a;\nt=$w{$n:i32;$m:$str};\nf=g(e:$w):i32{<mt e{$n:n n;$m:m 0}};\nf=h(e:$w):i32{<mte{$m:m -1;$n:n n}};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "b6a2cd45ba1c",
+   "src": "types/T051#0",
+   "text": "m=a;\nt=$s{$a:i64;$b:i64};\nf=g(a:@($s)):i64{<mt a.get(0){$ok:e mt e{$a:n n;$b:n n};$err:q 0}};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "49884096386a",
+   "src": "types/T051#0~del",
+   "text": "m=a;\nt=$s{$a:i64;$b:i64};\nf=g(a:@($s)):i64{<mt a.get(0){$ok:e mt e{$a:n n;$b:n n};$err:q 0}};\nf=main():i64{<0}\n"
+  },
+  {
+   "id": "3be3b557f2ab",
+   "src": "types/T051#0~ins",
+   "text": "m=a;\nt=$s{$a:i64;$b:i64};\nf=g(a:@($s)):i{64{<mt a.get(0){$ok:e mt e{$a:n n;$b:n n};$err:q 0}};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "a0c54177d3c1",
+   "src": "types/T051#0~ws",
+   "text": "m=a;\nt=$s{$a:i64;$b:i64};\nf=g(a:@($s)):i64{<mt a.get(0){$ok:e mt e{$a:n n;$b:n n};$err:q 0}};f=main():i64{<0};\n"
+  },
+  {
+   "id": "b9c4726c09b5",
+   "src": "types/T052#0",
+   "text": "m=a;\nf=g(m:@($str:u8);n:@($str:i64)):i64{let p=m.set(\"k\";7); let q=n.set(\"k\";n.len); <0};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "963c0bffc038",
+   "src": "types/T052#0~del",
+   "text": "m=a;\nf=g(m:@($str:u8;n:@($str:i64)):i64{let p=m.set(\"k\";7); let q=n.set(\"k\";n.len); <0};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "63579b241f34",
+   "src": "types/T052#0~ins",
+   "text": "m=a;\nf=g(m:@($str:u8);n:@($str:i64)):i64{let p\"=m.set(\"k\";7); let q=n.set(\"k\";n.len); <0};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "7e7ff35d64e6",
+   "src": "types/T052#0~ws",
+   "text": "m=a;\nf=g(m:@($str:u8);n:@($str:i64)):i64{let p=m.set(\"k\";7); let q=n.set(\"k\";n.len); <0};\nf=main():i64{<0};"
+  },
+  {
+   "id": "48bff3478260",
+   "src": "types/T053#0",
+   "text": "m=a;\ni=toml:std.toml;\nt=$r{msg:$str};\nf=g(s:$str):i64!$r{let v=toml.load(s)!$r; <1};\nf=h(m:@($str:i64)):i64!$r{let v=m.get(\"k\")!$r; <v};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "833d1fd74d4b",
+   "src": "types/T053#0~del",
+   "text": "m=a;\ni=toml:std.toml;\nt=$r{msg:$str};\nf=g(s:$str):i64!$r{let v=toml.load(s)!$r; <1};\nf=h(m:@($str:i64)):i64!$r{lt v=m.get(\"k\")!$r; <v};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "5d494559020b",
+   "src": "types/T053#0~ins",
+   "text": "m=a;\ni=toml:std.toml;\nt=$r{msg:$str};\nf=g(s:$str):i64!$r{let v=toml.load(s)!$r; <;1};\nf=h(m:@($str:i64)):i64!$r{let v=m.get(\"k\")!$r; <v};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "4106edcdb91c",
+   "src": "types/T053#0~ws",
+   "text": "m=a;\ni=toml:std.toml;\nt=$r{msg:$str};\nf=g(s:$str):i64!$r{letv=toml.load(s)!$r; <1};\nf=h(m:@($str:i64)):i64!$r{let v=m.get(\"k\")!$r; <v};\nf=main():i64{<0};\n"
   },
   {
    "id": "2794e8b0c11f",
@@ -8359,6 +8439,266 @@
    "text": "m=p;\ni=str:std.str;\nf=a(s:$str):$str{<str.slice(s;0;3).upper()};\nf=b(s:$str):$str{letu=str.slice(s;0;3); <u.upper()};\n"
   },
   {
+   "id": "0f5940f6a3c6",
+   "src": "diagnostics/D820#0",
+   "text": "m=a;\nt=$s{$a:i64;$b:$str};\nf=g(m:@($str:i64)):i64!$s{let v=m.get(\"k\")!$s; <v};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "8f3eac8666c8",
+   "src": "diagnostics/D820#0~del",
+   "text": "m=;\nt=$s{$a:i64;$b:$str};\nf=g(m:@($str:i64)):i64!$s{let v=m.get(\"k\")!$s; <v};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "b0f6859be90f",
+   "src": "diagnostics/D820#0~ins",
+   "text": "m=a;\nt=$s*){$a:i64;$b:$str};\nf=g(m:@($str:i64)):i64!$s{let v=m.get(\"k\")!$s; <v};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "5458b0177787",
+   "src": "diagnostics/D820#0~ws",
+   "text": "m=a;\nt=$s{$a:i64;$b:$str};f=g(m:@($str:i64)):i64!$s{let v=m.get(\"k\")!$s; <v};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "f059575ec5dc",
+   "src": "diagnostics/D821#0",
+   "text": "m=a;\ni=toml:std.toml;\nt=$r{code:i64;why:$str};\nf=g(s:$str):i64!$r{let v=toml.load(s)!$r; <1};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "daf7c13df7a9",
+   "src": "diagnostics/D821#0~del",
+   "text": "m=a;\ni=tom:std.toml;\nt=$r{code:i64;why:$str};\nf=g(s:$str):i64!$r{let v=toml.load(s)!$r; <1};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "ac209c859758",
+   "src": "diagnostics/D821#0~ins",
+   "text": "m=a;\ni=toml:std.toml;\nt=$r{code:i64;why:$str};\nf=g(s:$str):i64!$r{let v=toml.load(s)!$r; =<1};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "f25d0e4d267e",
+   "src": "diagnostics/D821#0~ws",
+   "text": "m=a;\ni=toml:std.toml;\nt=$r{code:i64;why:$str};\nf=g(s:$str):i64!$r{let v=toml.load(s)!$r; <1};\nf=main():i64{<0};"
+  },
+  {
+   "id": "f4446dfe4efe",
+   "src": "diagnostics/D822#0",
+   "text": "m=a;\nf=g(m:@($str:i64)):i64{let n=m.set(\"b\";\"x\"); <0};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "9649e96eed93",
+   "src": "diagnostics/D822#0~del",
+   "text": "m=a;\nf=g(m:@($str:i64)):i64{let n=m.set(\"b\"\"x\"); <0};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "dc96b48ec6a5",
+   "src": "diagnostics/D822#0~ins",
+   "text": "m=a;\nf=g(m:@($str:i64)):i64({let n=m.set(\"b\";\"x\"); <0};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "c8fe22726cc1",
+   "src": "diagnostics/D822#0~ws",
+   "text": "m=a;\nf=g(m:@($str:i64)):i64{let n=m.set(\"b\";\"x\"); <0};\nf=main():i64{<0};"
+  },
+  {
+   "id": "aaebe39fc484",
+   "src": "diagnostics/D823#0",
+   "text": "m=a;\nf=g():i64{let q=mut.@(\"a\":1); q=q.set(2;3); <0};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "0e000ae8e5a7",
+   "src": "diagnostics/D823#0~del",
+   "text": "m=a;\nf=g(:i64{let q=mut.@(\"a\":1); q=q.set(2;3); <0};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "65be834eb2d1",
+   "src": "diagnostics/D823#0~ins",
+   "text": "m=a;\nf=g():i64{let q=mut.@(\"a\":1); q=q.set(2;3); <0};\nf=main()):i64{<0};\n"
+  },
+  {
+   "id": "f3aef1cfeb54",
+   "src": "diagnostics/D823#0~ws",
+   "text": "m=a;\nf=g():i64{let q=mut.@(\"a\":1);q=q.set(2;3); <0};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "290724069942",
+   "src": "diagnostics/D824#0",
+   "text": "m=a;\nf=g(a:@(i64)):i64{let x=a+1; <0};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "c3c12840f635",
+   "src": "diagnostics/D824#0~del",
+   "text": "m=a;\nf=g(a:@(i64)):i64{let x=a+1; 0};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "1e97a41c9266",
+   "src": "diagnostics/D824#0~ins",
+   "text": "m=a;\nf=g(a:@(i64)):i64{(*let x=a+1; <0};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "b69587e5ead4",
+   "src": "diagnostics/D824#0~ws",
+   "text": "m=a;f=g(a:@(i64)):i64{let x=a+1; <0};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "bc2f20b7eebd",
+   "src": "diagnostics/D825#0",
+   "text": "m=a;\nf=g(a:@(i64)):i64{let x=1+a; <0};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "eec593e7130e",
+   "src": "diagnostics/D825#0~del",
+   "text": "m=a;\nf=g(a:@(i64)):i64{let x1+a; <0};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "e629db47d01f",
+   "src": "diagnostics/D825#0~ins",
+   "text": "m=a;\nf=g(a:@(i64)):i64{let x=1+a; <0};\nf=main():i64{<0>};\n"
+  },
+  {
+   "id": "80b40de37447",
+   "src": "diagnostics/D825#0~ws",
+   "text": "m=a;\nf=g(a:@(i64)):i64{let x=1+a; <0};f=main():i64{<0};\n"
+  },
+  {
+   "id": "598934e8bdd6",
+   "src": "diagnostics/D826#0",
+   "text": "m=a;\nt=$w{$n:i32;$m:$str};\nf=g(e:$w):i32{<mt e{$n:n n;$m:m 3000000000}};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "cdf8e99dc1fe",
+   "src": "diagnostics/D826#0~del",
+   "text": "m=a;\nt=$w{$n:i32;$m:$str};\nf=g(e:$w):i32{<mt e{$n:n n$m:m 3000000000}};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "729eec2ec98d",
+   "src": "diagnostics/D826#0~ins",
+   "text": "m=a;\nt=$w{$n:i32;$m:$str};*)\nf=g(e:$w):i32{<mt e{$n:n n;$m:m 3000000000}};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "30f6c711d072",
+   "src": "diagnostics/D826#0~ws",
+   "text": "m=a;t=$w{$n:i32;$m:$str};\nf=g(e:$w):i32{<mt e{$n:n n;$m:m 3000000000}};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "7b978324d0d2",
+   "src": "diagnostics/D840#0",
+   "text": "m=t;\ni=io:std.io;\nf=main():i64{\n  let k=3;\n  io.println(\"v \\(k+(x:i64))\");\n  <0\n};\n"
+  },
+  {
+   "id": "08871ef2b7c1",
+   "src": "diagnostics/D840#0~del",
+   "text": "m=t;\ni=io:std.io;\nf=main():i64{\n  let k=3;\n  io.println(\"v \\(k+(x:64))\");\n  <0\n};\n"
+  },
+  {
+   "id": "a03b5ee5b1cc",
+   "src": "diagnostics/D840#0~ins",
+   "text": "m=t;\ni=io:std.io;\nf=main():i64{\n  let k=3;\n  io.prinxtln(\"v \\(k+(x:i64))\");\n  <0\n};\n"
+  },
+  {
+   "id": "776810ed559a",
+   "src": "diagnostics/D840#0~ws",
+   "text": "m=t;\ni=io:std.io;\nf=main():i64{\n  let k=3;\n  io.println(\"v\\(k+(x:i64))\");\n  <0\n};\n"
+  },
+  {
+   "id": "1dcc2eb10cc1",
+   "src": "diagnostics/D841#0",
+   "text": "m=t;\ni=io:std.io;\nf=main():i64{\n  let k=3;\n  io.println(\"v \\(k+x)\");\n  <0\n};\n"
+  },
+  {
+   "id": "9164503c8fa0",
+   "src": "diagnostics/D841#0~del",
+   "text": "m=t;\ni=io:std.io;\nf=main(:i64{\n  let k=3;\n  io.println(\"v \\(k+x)\");\n  <0\n};\n"
+  },
+  {
+   "id": "7665feeaf32f",
+   "src": "diagnostics/D841#0~ins",
+   "text": "m=t;\ni=io:std.io;\nf=main():i64{\n  let k=3;\n  i)o.println(\"v \\(k+x)\");\n  <0\n};\n"
+  },
+  {
+   "id": "b3f07c9c9eb4",
+   "src": "diagnostics/D841#0~ws",
+   "text": "m=t;\ni=io:std.io;\nf=main():i64{\n  let k=3;\n  io.println(\"v \\(k+x)\");\n  <0\n};"
+  },
+  {
+   "id": "cbb298a301b7",
+   "src": "diagnostics/D842#0",
+   "text": "m=t;\nf=main():i64{\n  let x=1;\n  let y=spawn;\n  <x\n};\n"
+  },
+  {
+   "id": "9c48c6d2322e",
+   "src": "diagnostics/D842#0~del",
+   "text": "m=t;\nf=main():i64{\n  let x=1;\n  le y=spawn;\n  <x\n};\n"
+  },
+  {
+   "id": "1a0514e788f9",
+   "src": "diagnostics/D842#0~ins",
+   "text": "m=t;\nf=main():i64{\n  let x=1;\n  let y=spawn;\n  <x\nel};\n"
+  },
+  {
+   "id": "def90178c7b5",
+   "src": "diagnostics/D842#0~ws",
+   "text": "m=t;\nf=main():i64{let x=1;\n  let y=spawn;\n  <x\n};\n"
+  },
+  {
+   "id": "8e1ecd46dd2d",
+   "src": "diagnostics/D843#0",
+   "text": "m=t;\nf=main():i64{\n  let counter=1;\n  <countr\n};\n"
+  },
+  {
+   "id": "460bc1925c86",
+   "src": "diagnostics/D843#0~del",
+   "text": "m=t;\nf=main():i64{\n let counter=1;\n  <countr\n};\n"
+  },
+  {
+   "id": "96567b586d1e",
+   "src": "diagnostics/D843#0~ins",
+   "text": "m=t;\nf=main():i64{\n  let counlet ter=1;\n  <countr\n};\n"
+  },
+  {
+   "id": "c3280f7a9b30",
+   "src": "diagnostics/D843#0~ws",
+   "text": "m=t;\nf=main():i64{\n  let counter=1;\n  <countr};\n"
+  },
+  {
+   "id": "e039ded6658d",
+   "src": "diagnostics/D844#0",
+   "text": "m=t;\ni=ty:d844.ty;\ni=mk:d844.mk;\nf=main():i64{<mk.mk(3).x};\n"
+  },
+  {
+   "id": "665e74c6bac3",
+   "src": "diagnostics/D844#0~del",
+   "text": "m=t;\ni=ty:d844.ty;\ni=mk:d844mk;\nf=main():i64{<mk.mk(3).x};\n"
+  },
+  {
+   "id": "20019a9da566",
+   "src": "diagnostics/D844#0~ins",
+   "text": "m=t;\ni=ty:d844.ty;\ni=mk:d844.mk;\nf=main():i64{<mk.\nmk(3).x};\n"
+  },
+  {
+   "id": "20709218828f",
+   "src": "diagnostics/D844#0~ws",
+   "text": "m=t;\ni=ty:d844.ty;\ni=mk:d844.mk;\nf=main():i64{<mk.mk(3).x};"
+  },
+  {
+   "id": "777d5c236963",
+   "src": "diagnostics/D845#0",
+   "text": "m=t;\ni=ty:d845.ty;\ni=mk:d845.mk;\nf=main():i64{<mk.num(3)};\n"
+  },
+  {
+   "id": "1ed587001fd4",
+   "src": "diagnostics/D845#0~del",
+   "text": "m=t;\ni=ty:d845.ty;\ni=mk:d84.mk;\nf=main():i64{<mk.num(3)};\n"
+  },
+  {
+   "id": "a09fb682b024",
+   "src": "diagnostics/D845#0~ins",
+   "text": "m=t;\ni=ty:d845.ty;\ni=mk:d845.mk;\nf=main():i6mt 4{<mk.num(3)};\n"
+  },
+  {
+   "id": "6c57ce5d894e",
+   "src": "diagnostics/D845#0~ws",
+   "text": "m=t;i=ty:d845.ty;\ni=mk:d845.mk;\nf=main():i64{<mk.num(3)};\n"
+  },
+  {
    "id": "6b6a46956827",
    "src": "standalone/test_127_10.tk",
    "text": "(* test_127_10.tk -- Epic 127.10: interpolated reads of an append-built\n * string array printed addresses. Nothing dangled: the mut.@() array was\n * never proven to hold strings when the element came through .append or\n * .push so .get(j) was typed i64. Covers interpolation-built concat-built\n * literal-built and push-built elements plus a seeded array and the array\n * concat form that already worked. *)\nm=test.m12710;\ni=io:std.io;\ni=s:std.str;\n\nf=cks(name:str;got:str;want:str):i64{\n  if(got==want){ io.println(s.concat(\"PASS \";name)) }\n  el{ io.println(s.concat(s.concat(s.concat(\"FAIL \";name);\" got=\");got)) };\n  <0\n};\n\nf=main():$i64{\n  let a=mut.@();\n  lp(let i=0;i<3;i=i+1){ let line=\"\\(i): item\"; a=a.append(line) };\n  cks(\"interp-let-append\";\"\\(a.get(0))|\\(a.get(2))\";\"0: item|2: item\");\n  let b=mut.@();\n  lp(let i=0;i<3;i=i+1){ b=b.append(\"\\(i)!\") };\n  cks(\"interp-direct-append\";\"\\(b.get(1))\";\"1!\");\n  let c=mut.@();\n  lp(let i=0;i<3;i=i+1){ let t=s.concat(s.fromint(i);\": c\"); c=c.append(t) };\n  cks(\"concat-let-append\";\"\\(c.get(2))\";\"2: c\");\n  let d=mut.@();\n  lp(let i=0;i<2;i=i+1){ d=d.append(s.concat(\"d\";s.fromint(i))) };\n  cks(\"concat-direct-append\";\"\\(d.get(1))\";\"d1\");\n  let e=mut.@();\n  lp(let i=0;i<2;i=i+1){ e=e.append(\"lit\") };\n  cks(\"literal-append\";\"\\(e.get(0))\\(e.get(1))\";\"litlit\");\n  let f=mut.@();\n  f=f.push(\"p0\"); f=f.push(\"p1\");\n  cks(\"push\";\"\\(f.get(1))\";\"p1\");\n  let g=mut.@(\"seed\");\n  g=g.append(\"\\(g.len)\");\n  cks(\"seeded\";\"\\(g.get(0)) \\(g.get(1))\";\"seed 1\");\n  let h=mut.@();\n  lp(let i=0;i<2;i=i+1){ h=h+@(\"\\(i): h\") };\n  cks(\"plus-at\";\"\\(h.get(1))\";\"1: h\");\n  let src=\"x y z\";\n  let w=mut.@();\n  lp(let i=0;i<3;i=i+1){ let piece=s.fields(src).get(i); w=w.append(\"[\\(piece)]\") };\n  cks(\"loop-join\";s.join(\"\";w);\"[x][y][z]\");\n  let joined=mut.@();\n  lp(let i=0;i<a.len;i=i+1){ joined=joined.append(\"\\(i)=\\(a.get(i))\") };\n  cks(\"read-then-append\";\"\\(joined.get(2))\";\"2=2: item\");\n  io.println(\"RESULT done\");\n  <0\n};\n"
@@ -13149,24 +13489,24 @@
    "text": "m=a;(*a((b*c**((d(((*a((b*c**((d(((*a((b*c**((d(((*a((b*c**((d(((*a((b*c**((d(((*a((b*c**((d(((*a((b*c**((d(((*a((b*c**((d***)a((b*c**((d**)a((b*c**((d**)a((b*c**((d**)a((b*c**((d**)a((b*c**((d**)a((b*c**((d**)a((b*c**((d**)f=g():i64{<1};"
   },
   {
-   "id": "694f78244959",
+   "id": "90f21bb8372d",
    "src": "extra/x80.tk",
-   "text": "m=a;f=g():str{<\"\\\"\\\\\\n\\t\\r\\0\\x41 \\(a(a(a(a(a(a(a(x)b)b)b)b)b)b)b)\"};\n"
+   "text": "m=a;f=g():str{<\"\\\"\\\\\\n\\t\\r\\0\\x41 \\(a(a(a(a(a(a(a(x)+b)+b)+b)+b)+b)+b)+b)\"};\n"
   },
   {
-   "id": "5cd006d449b5",
+   "id": "30257e768895",
    "src": "extra/x80.tk~del",
-   "text": "m=a;f=g():str{<\"\\\"\\\\\\n\\t\\r\\0\\x41 \\(a(a(a(a(a(a(a(x)b)bb)b)b)b)b)\"};\n"
+   "text": "m=a;f=g():str{<\"\\\"\\\\\\n\\t\\r\\0\\x41 (a(a(a(a(a(a(a(x)+b)+b)+b)+b)+b)+b)+b)\"};\n"
   },
   {
-   "id": "0006b4ec65f9",
+   "id": "9631a567b72d",
    "src": "extra/x80.tk~ins",
-   "text": "m=a;f=g():str{<\"\\\"\\\\\\n\\t\\r\\0>\\x41 \\(a(a(a(a(a(a(a(x)b)b)b)b)b)b)b)\"};\n"
+   "text": "m=a;f=(*g():str{<\"\\\"\\\\\\n\\t\\r\\0\\x41 \\(a(a(a(a(a(a(a(x)+b)+b)+b)+b)+b)+b)+b)\"};\n"
   },
   {
-   "id": "4c0186676cf3",
+   "id": "a132a113fcf3",
    "src": "extra/x80.tk~ws",
-   "text": "m=a;f=g():str{<\"\\\"\\\\\\n\\t\\r\\0\\x41 \\(a(a(a(a(a(a(a(x)b)b)b)b)b)b)b)\"};"
+   "text": "m=a;f=g():str{<\"\\\"\\\\\\n\\t\\r\\0\\x41\\(a(a(a(a(a(a(a(x)+b)+b)+b)+b)+b)+b)+b)\"};\n"
   },
   {
    "id": "0b37301e4a1c",

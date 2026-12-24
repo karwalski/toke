@@ -162,8 +162,8 @@ typedef enum {
 
 /*
  * zip_lasterr / zip_lasterr_kind — why, and in which $ziperr variant, the
- * most recent zip_* call in this process failed ("" / ZIP_E_NONE when it did
- * not).  The message is always a string literal, so it never dangles.
+ * most recent zip_* call on the calling thread failed ("" / ZIP_E_NONE when it
+ * did not); a call on another thread never changes them (127.645).  The message is always a string literal, so it never dangles.
  *
  * These are the C side only.  toke code reads the same two facts from the
  * `$err` arm's payload: zip_glue.c raises a {tag, msg} box from them, and the

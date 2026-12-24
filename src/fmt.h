@@ -10,9 +10,10 @@
  * canonical toke source text.  The result is a malloc'd string; the caller
  * must free() it.
  *
- * tkc_format_pretty() adds human-readable whitespace, optional type
- * annotations, and heuristic identifier expansion for readability.
- * NOT intended for round-tripping back through the compiler.
+ * tkc_format_pretty() adds human-readable whitespace (--pretty) and,
+ * optionally, identifier-expansion notes (--expand).  131.160: it is the same
+ * walker as tkc_format, so --pretty output is the source's tokens in another
+ * layout, and 131.164: so is --expand output, whose notes are (* comments *).
  *
  * Stories: 10.8.1, 10.8.2
  */
@@ -54,5 +55,15 @@ char *tkc_minify(const char *src, int src_len);
  */
 int tkc_fmt_changed_at(const char *src, int src_len, const char *out, int out_len,
                        Profile profile);
+
+/*
+ * tkc_fmt_unkeepable_comment_at — 131.161: --fmt and --pretty keep every
+ * comment, writing a `#` / `//` line comment (W1020) as `(* text *)`, W1020's
+ * own fix.  That rewrite is wrong when the text holds `(*` or `*)` (it would
+ * nest or end early), so the driver declines (E9038) instead.  Returns the
+ * byte offset of the first such line comment, else -1 (0 on allocation
+ * failure, so the caller declines rather than lose text).
+ */
+int tkc_fmt_unkeepable_comment_at(const char *src, int src_len);
 
 #endif /* TKC_FMT_H */

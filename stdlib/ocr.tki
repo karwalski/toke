@@ -19,6 +19,15 @@
     },
     {
       "kind": "type",
+      "name": "ocropts",
+      "comment": "One call's settings (127.646), so concurrent recognitions cannot see each other's; ocr.setlanguages and ocr.setfast wrote them process-wide. langs: comma-separated BCP-47 tags, most preferred first, '' for the engine's default; a tag the engine does not have is $nolanguage. fast: false is the accurate level.",
+      "fields": [
+        {"name": "langs", "type": "str"},
+        {"name": "fast",  "type": "bool"}
+      ]
+    },
+    {
+      "kind": "type",
       "name": "ocrerr",
       "is_sum": true,
       "comment": "$noengine is the one requirement 5 of story 135.6 turns on: on a platform with no recogniser this module fails, and never returns empty text. Empty text reads as 'no content', which is a different and wrong answer -- the same defect std.pdf refuses with a distinct $encrypted.",
@@ -34,12 +43,10 @@
     {"kind": "func", "name": "ocr.isavailable",   "params": [],                                 "return": "bool"},
     {"kind": "func", "name": "ocr.engine",        "params": [],                                 "return": "str"},
     {"kind": "func", "name": "ocr.languages",     "params": [],                                 "return": "str"},
-    {"kind": "func", "name": "ocr.setlanguages",  "params": ["str"],                            "return": "bool"},
-    {"kind": "func", "name": "ocr.setfast",       "params": ["bool"],                           "return": "void"},
-    {"kind": "func", "name": "ocr.runs",          "params": ["@(byte)"],                        "return": "@(ocrrun)!ocrerr"},
-    {"kind": "func", "name": "ocr.runsfile",      "params": ["str"],                            "return": "@(ocrrun)!ocrerr"},
-    {"kind": "func", "name": "ocr.runsraw",       "params": ["@(byte)", "i64", "i64", "i64"],   "return": "@(ocrrun)!ocrerr"},
-    {"kind": "func", "name": "ocr.text",          "params": ["@(byte)"],                        "return": "str!ocrerr"},
-    {"kind": "func", "name": "ocr.textfile",      "params": ["str"],                            "return": "str!ocrerr"}
+    {"kind": "func", "name": "ocr.runs",          "params": ["@(byte)", "ocropts"],             "return": "@(ocrrun)!ocrerr"},
+    {"kind": "func", "name": "ocr.runsfile",      "params": ["str", "ocropts"],                 "return": "@(ocrrun)!ocrerr"},
+    {"kind": "func", "name": "ocr.runsraw",       "params": ["@(byte)", "i64", "i64", "i64", "ocropts"], "return": "@(ocrrun)!ocrerr"},
+    {"kind": "func", "name": "ocr.text",          "params": ["@(byte)", "ocropts"],             "return": "str!ocrerr"},
+    {"kind": "func", "name": "ocr.textfile",      "params": ["str", "ocropts"],                 "return": "str!ocrerr"}
   ]
 }

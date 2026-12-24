@@ -49,6 +49,7 @@
 #include "pdf.h"
 #include "pdfobj.h"
 #include "tk_strhdr.h"  /* 127.295: tk_strlen */
+#include "tk_runtime.h" /* 127.645: TK_TLS */
 
 #include <ctype.h>
 #include <stdarg.h>
@@ -65,9 +66,14 @@
  * closed set for a program.  Story 135.3 wants "encrypted" to be a distinct
  * answer, and distinguishing it by substring match on prose is exactly the
  * fragility this module exists to remove.
+ *
+ * THREAD-LOCAL (127.645, the 127.598 rule).  They were process-wide: two
+ * tasks in std.pdf at once wrote one message buffer, and one task's $err arm
+ * could bind the other's kind, or a message torn between the two.  pdf_glue.c
+ * copies them into the error box in the same C frame as the call that failed.
  */
-static char s_errmsg[512];
-static const char *s_errkind = TK_PDF_E_NONE;
+static TK_TLS char s_errmsg[512];
+static TK_TLS const char *s_errkind = TK_PDF_E_NONE;
 
 void pdf_fail(const char *kind, const char *fmt, ...)
 {

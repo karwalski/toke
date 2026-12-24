@@ -55,6 +55,10 @@ build on 3.3.0; stay on toke 3.2.0 until the matching ooke is out if you use ook
 | 29 | **The result of a receiver `.set(i;v)` / `.pop()` on an array, and of `.set(k;v)` on a map, of known type is that array or map type** (127.650, the members 127.530 left). They were left unresolved and judged nowhere: `{arena g=g.set(0;2)}`, `{arena g=g.pop()}` and, on a module-level map, `{arena g=g.set("b";2)}` were not E5001 while `{arena g=@(3)}` was, and `a.pop()+1` added an integer to an array's address. `tk_array_set_w` returns a new array with the element replaced, `tk_array_pop_w` a new array without its last element (the array, not the element), `tk_map_set_w` the map itself. Newly reported: E5001 and E4031 in those positions, and a `.get` on a `let m2=m.set(k;v)` binding is a map lookup `V!$err` (semantics.md 10.1) like one on `m`, so reading it as its value is E4031. A `mut` binding reassigned by `x=x.set(..)` / `x=x.pop()` stays untyped (127.371). Measured with `--check` against `ebde33c0`+127.625 over 4,353 sources (the toke tree, ooke, the website, toke-test-programs): 3 changed, the toke tree's `test/standalone/test_127_46.tk` and `test/codegen/cg_recv_dispatch.tk` (a `.get` on a `.set` result read as its value; migrated to `mt`, output identical) and toke-test-programs `results/solutions/games/GAM-118/solution.tk` (already E4031, one more; not edited); in the YAML conformance inputs T009 and T011 (the same `.get`, migrated). Emitted IR byte-identical for the 1,273 that compile except those 2 and `patterns/probe/pop_method.tk`, `test/codegen/cg_map_field_set.tk`, whose `.len` of the typed result now interpolates through the `u64` printer; their output is identical. | 127.650 | Store the result in a binding declared inside the `{arena}` block, or move the store out of it; unwrap a `.get` on the result with `mt` or use `getor`. |
 | 30 | **An error union as the receiver of a method call is E4031** (127.611, the position 127.602 left open). `let y=g(); let u=y.split("b")` with `g():$str!$e` checked clean and split the zero filler on a failure, and so did `g().upper()`, `str.slice(s;0;3).upper()` and `let u=str.slice(s;0;3); u.upper()`. Each is now **E4031** through the 127.323 rule and message, naming `the receiver of the method '.upper'`, `expected` the value type and `got` the union; **no `fix`**. **Not yet judged:** a map lookup as the receiver (`m.get(k).upper()`; story 127.610, with the map lookup as a field-read base). | 127.611 | Unwrap first: `mt g(){$ok:v v.upper();$err:e ..}`, or `g()!$e` in a fallible function. Measured with `--check` against `ebde33c0`+127.625+127.650 over 4,353 sources: 0 changed results in the toke tree, ooke and the website; toke-test-programs 15 `results/` files, each already failing with E4031 and now drawing more (DAT-104, CRY-108, CRY-025, CRY-022, AIA-100, AIA-124, SYS-011, SYS-027, SYS-035, SYS-079, SYS-014, SYS-007 x2, SYS-030, MSG-083; not edited here). Emitted IR byte-identical for the 1,273 that compile. |
 | 31 | **An empty answer from std.analytics is `$ok` with zero elements, not `$dferr`** (127.635, design.md: errors are values for failures). The C cores return no array for an empty result and the glue read that as failure: `analytics.anomalies` with no row past the threshold, on a constant column (standard deviation 0) or on an empty column was `$dferr` (`no row reaches the threshold in column: v`, `empty column: v`); `analytics.describe` of a frame with no numeric column was `$dferr` (`no numeric column`); `analytics.groupstats` and `analytics.timeseries` on a frame with no rows were `$dferr` (`empty dataframe`). So a program could not tell "nothing matched" from "the call failed". Each is now `$ok @()`. `$dferr` is kept for a null dataframe, an absent column, a column of the wrong type, a `window` that is not positive and allocation failure; the anomalies core flags its allocation failure (`AnomalyResult.oom`), which it returned as the same empty result before. docs/stdlib/analytics.md said `anomalies` fails only for an absent or non-numeric column and `describe` only when allocation fails, and now says what an empty answer is. Measured: no source in the toke tree, ooke (127.599 branch), the website or toke-test-programs calls std.analytics; the corpus was not measured. Tests: C2597, C2588 case 1. | 127.635 | Read an empty result in the `$ok` arm (`r.len==0`); the `$err` arm now means the call failed. |
+| 32 | **`!` re-raising a map lookup's miss into a sum, or a std error into a record it is not laid out as, is E4076** (127.631, the gaps 127.587 left). `m.get(k)!$myerr` with `$myerr` a sum checked clean and the caller's variant match trapped RT012: a miss carries no error value, so there is no variant to re-raise. `t=$myerr{code:i64;why:$str}` over `toml.load`'s `$tomlerr{msg:$str}`, or over a `str` error, checked clean and `e.code` trapped RT005. Each is now **E4076**, no `fix`, directly or through a `let`. A record of the same layout still passes through. The error type counts even when only the callee's interface imports its module (`std.llmtool`'s `$llmerr` without `std.llm`), and the message then names the module to import. **Not yet judged (127.696):** a std *sum* (`file.read(p)!$configerr`) or a map miss into a record, which arrive with no payload. Measured with `--check` against `a48914e2` (10,963 sources: the toke tree, ooke `main`, the website, toke-test-programs, toke-corpus): 0 new E4076. | 127.631 | Match the error and return a value of the function's own type: `let v=mt m.get(k){$ok:v v;$err:e <$myerr{$bad:0}}`; or declare the function with the std error type. |
+| 33 | **`m.set(k;v)` is judged against the map's `@(K:V)`: a wrong key or value type is E4031** (127.670). `a.set(0;"x")` on an `@i64` was E4031 and the same store on a map checked clean: `@("a":1)` then `.set("b";"x")` stored a string's address where readers load an integer, and `.set(2;3)` handed an integer key to the string-key reader (RT006). The rules are the array store's: an integer literal narrows, `u64` widens to `i64`, no int-to-float promotion, and an empty `@()` is an array, never a map. One E4031 per call, the key first, no `fix`; a map of unknown type is left alone. Measured as row 32: 0 programs newly refused (one corpus audit file, already refused, reports the key instead of the argument). | 127.670 | Store a value of the map's value type, or build the map with the type meant. |
+| 34 | **Every std.ocr recognition takes its settings as an argument; `ocr.setlanguages` and `ocr.setfast` are gone** (127.646, design.md: no hidden state, no global mutable state). The setters wrote process-wide statics that every recognition read, so one `sc` task could change the language or the level another task was recognising with, and two at once were a data race (a supported language was refused while another thread refilled the list). `ocr.runs`, `runsfile`, `runsraw`, `text` and `textfile` take a last argument `$ocropts{langs:$str;fast:bool}`; `langs:""` is the engine's default, as before. A tag the engine does not have is that call's `$ocrerr.$nolanguage`, naming the tag; `setlanguages` answered `false` and dropped the reason. A call without the argument is **E4026**, a setter **E4027**, no `fix`. In C, `ocr_recognize_*` take a `const TkOcrOpts *` (NULL: the defaults) and `ocr_languages` writes to the caller's buffer. | 127.646 | `ocr.text(b)` -> `ocr.text(b;$ocropts{langs:"";fast:false})`; put what was passed to `ocr.setlanguages` in `langs` and to `ocr.setfast` in `fast` of each call. No use in ooke, the website, toke-ocr or toke-mcp; loke is not checked out here. Tests: C2673, C033. |
+| 35 | **A value bound with `!`, or from a call of a closure or function value, has its type** (127.632, design.md: no silent wrong answers). `let q=r!$e` left `q` untyped, so what was done with it was not judged: `q+z` with `z` still an `i64!$e` checked clean and added 0 when `z` had failed. It is **E4031**, as `r!$e+z` already was; so is any other misuse of the value, and a field its record does not have is **E4025**. A narrow integer or record from another module's function, and an element of a std byte array, are typed the same way. No `fix`. | 127.632 | Unwrap the other operand too: `let q=r!$e;let y=z!$e;<q+y`, or `mt z{$ok:v v;$err:e ..}`. No use in the 4,345 `.tk` files of toke, ooke, the website, toke-mcp and toke-test-programs. Test: C2655. |
 
 Measured before the flip with this checker against main `685aa852` (rows 127.319, 127.323
 and 127.462, batch Z211): 92 of 695 toke-tree sources and 15 of 509 documentation programs;
@@ -303,6 +307,15 @@ programs only, never a recommendation, a `--fix` rule or a diagnostic `fix`.
 
 ### Security fixes
 
+- **`sse.emit` refuses a CR, LF or NUL in `id` and `event`, and splits `data`
+  at CR as well as LF** (127.684). A value from a user could put fields, or a
+  whole second event, on the stream: `id:"1\ndata: forged\n\ndata: second"`
+  did both, and `data:"a\revent: forged"` forged an event field, because a
+  client ends a line at a lone CR too. The refusal is a `$sseerr` and writes
+  nothing; `sse.emitdata` shares the split. A CR LF in `data` is now one line
+  ending (`data: a` then LF, not CR LF; a client reads the same text). In C,
+  `TkSseEvent.retry` is a `uint64_t` with a `has_retry` flag, and
+  `sse_event_error` says why an event is refused. Test: C2671.
 - **`tpl.render` no longer turns 64 KB of data into hundreds of megabytes**
   (127.579). An `{{#each}}` writes its body once per item, so the output grows
   with (body + values) x items while the input grows with body + items:
@@ -926,6 +939,91 @@ Tests: `C1860`–`C1866`, `D605`–`D608` (`6055e9ca`, `c79119a7`, `e5678505`, `
   with `--check` against base `ebde33c0`: 0 changed results over 4,353
   sources (the toke tree, ooke, the website, toke-test-programs); emitted IR
   byte-identical for the 1,273 that compile. Tests: T041, T042, T043.
+- **A `$ok`/`$err` match on `.get` of an array of sums is accepted**
+  (127.633). `mt a.get(0){$ok:e mt e{$a:n n;$b:n n};$err:q 0}` with
+  `a:@($s)` drew a false E4010 naming the element's variants, on the outer
+  match; 127.424 and 127.426 had exempted record elements only. The inner
+  match still covers every variant, and a `$ok`/`$err` match on a plain sum
+  value is still E4010. Tests: C2651, T051.
+- **An integer literal match arm adopts its siblings' narrow integer type**
+  (127.632). `mt e{$signaled:n n;$badhandle:m 0}` with `n:i32` was E4011
+  `'i32' vs 'i64'`, although a `let`, an argument and an expression-`if` tail
+  let the same literal narrow. It is accepted in either arm order when the
+  literal fits; `3000000000` there, and the constant expression `0-1`, are
+  still E4011 (write `-1`). Tests: C2652, D826, T050.
+- **Arithmetic on a sized integer is done at its width wherever the value came
+  from** (127.632). The sized types wrap (memory-model.md §6), but a value a
+  cast, a match or an expression-`if` yielded was held in 64 bits and stayed
+  there: `let r=n as u8; r+100` with `n` 200 was 300, not 44, `r-201` trapped
+  RT002, and an `i8` of -128 divided by -1 gave -128 instead of RT004. A
+  binding of a match or `if` with one integer literal arm also had no type, so
+  its arithmetic was not judged at the other arm's width. A literal or such a
+  value on the *left* of a `u8` (`100+y`) failed to build (E9003). The same
+  64-bit result came from a value or record field taken out with `!`, a
+  closure's or another module's result, a map's `.getor`, an element of a std
+  byte array (`str.bytes(s).get(0)+100`), a bound record field and a negation
+  (`-128 as i8` printed 128). Those are now at their width as well. Arithmetic
+  on an `$err:e` binding is not yet (127.721). Test: C2655.
+- **An unsigned narrow value is no longer read as negative** (127.632). A `u8`
+  of 200 bound from `!` or a closure call printed -56, `v/3` was -18, and a
+  `u8` passed, returned or stored where an `i64` is wanted became -56. Tests:
+  C2655 cases 10 to 13.
+- **A record taken with `!` from another module's call is type-checked** as
+  the `$ok` binding of a match on the same call is (127.632): a field the
+  record does not have is E4025 at `--check`. Test: C2655.
+- **An integer literal that does not fit a narrow operand makes the operation
+  `i64`** (127.632). It took the narrow type, so with `y:u8` 200 `y<300` was
+  false and `y+300` was 244; they are true and 500, `b.get(i)*65536` is the
+  64-bit product, and `let v:u8=y+300` is E4031. An `i64` *value* beside a
+  narrow one was cut to 8 bits as well (`y+w` with two 200s was -112, now 400),
+  and `y<<1` on a real `u8` is 400. `~y` on one failed to build (E9003).
+  Test: C2655.
+- **Arithmetic on an array names the array as the bad operand** (127.671).
+  `a+1` on an `@i64` said "expected '@(i64)', got 'i64'", which blames the
+  integer; it now says "'+' requires numeric operands: the left side is
+  '@(i64)'", as for a `str`. `%` and the bitwise operators do the same for
+  every operand that is not a number (or an integer). Still E4031, still no
+  `fix`. Tests: C2654, D824, D825.
+
+### Fixed — `tkc --compress` keeps every CSV value (127.691)
+
+- It split on commas inside quotes and stopped at the header's column count,
+  so `"Smith, J",Oslo` under `name,city` lost Oslo, columns past 32 vanished
+  and a row longer than its header was cut, exit 0. Fields are now read by the
+  RFC 4180 rules `std.csv` uses, with any number of columns; `""` is one `"`
+  and spaces are part of a value. **Output change:** CSV the `TK:CSV` form
+  cannot hold (a row longer than the header, a value with a tab or line break,
+  a column name with a comma, malformed quoting) comes back unchanged, without
+  the magic, and `--decompress` returns it byte for byte. When such input
+  itself begins with `TK:`, and so could be read as a compressed form, it comes
+  back after the prefix `TK:RAW:`, which `--decompress` now removes.
+  Test: C2693.
+
+### Fixed — `tkc --expand` prints the program (131.164)
+
+- Its notes were `/* index */`, which toke does not read as a comment, so the
+  output failed `--check`. They are now `(* index *)`, `--expand` checks its
+  output and declines with E9037 as `--fmt` and `--pretty` do, and `make
+  check-min-fmt` holds it to the same properties (not idempotence: a second
+  run keeps the first run's notes as comments). **Output change:** `--legacy
+  --expand` declines. Tests: C2694, F002.
+
+### Fixed — `tkc --pretty` keeps the program; `--fmt` keeps line comments (131.160, 131.161)
+
+- **`--pretty` changes layout, never tokens** (131.160). It had its own copy
+  of the formatter, so it still printed another program where `--fmt` no
+  longer did (131.157): a top-level `let` dropped, `&idx.handler` as `&idx`,
+  `a.0` as `a.get(0)`, and every optional `;` dropped or added. The two now
+  share one walker, `--pretty` checks its output and declines with E9037 as
+  `--fmt` does, and `make check-min-fmt` holds it to the same properties over
+  every tracked `.tk`. **Output change:** `--pretty` writes an optional `;`
+  exactly when the source did, and `--legacy --pretty` declines.
+- **`--fmt`, `--pretty` and `--expand` keep `#` and `//` comments** (131.161).
+  They deleted them, exit 0. Each is now written `(* text *)`, the rewrite
+  W1020 already offers as its `fix`. Where W1020 offers none, because the text
+  holds `(*` or `*)`, the run declines: source echoed, one E9038 record (new)
+  at the comment, exit 4. The playground's `tkc_format_source` does the same.
+- Conformance: C2636 (`--pretty`), C2637 (line comments, E9038).
 
 ### Fixed — parser
 
@@ -944,6 +1042,15 @@ Tests: `C1860`–`C1866`, `D605`–`D608` (`6055e9ca`, `c79119a7`, `e5678505`, `
 
 ### Fixed — code generation
 
+- **`!` in a function whose result is a narrow integer builds** (127.722). In
+  `f=g(x:i64):u8!$e{let q=r(x)!$e;<q}` (and `i8` to `i32`) the failure path returned a
+  null pointer, so the build stopped with E9003. It returns 0 at the result's width, beside
+  the error, as the `i64`, `bool` and float results do. Test: C2655 case 9.
+- **A returned match can fail in a function with a narrow result** (127.722).
+  `<mt r(x){$ok:v v;$err:e e}` in a `u8!$rec` function (any of `u8` to `i32`)
+  cut the error's address to the result's width, and the caller crashed; an
+  error literal in that arm stopped the build with E9003. The arm now returns
+  the failure itself. Test: C2661.
 - **`!` on a `void!E` std call propagates the failure** (127.637).
   `sse.emit`, `sse.emitdata`, `ws.send`, `ws.sendbytes`, `router.serve` and
   `dashboard.serve` return a status word (0 for success, -1 for failure,
@@ -960,9 +1067,58 @@ Tests: `C1860`–`C1866`, `D605`–`D608` (`6055e9ca`, `c79119a7`, `e5678505`, `
   succeeding, so `f=go(n:i64):i64!$e{chk(n)!$e;<n}` returned `$ok` when
   `chk` failed. It now reads the error slot, as for any `T!$E` callee.
   Tests: C2595.
+- **An error keeps its own payload** (127.630, 127.683). Every raise on a
+  thread reuses one error box, and two things read it too late. An error
+  literal took the box before its fields were computed, so
+  `$err:e <$serr{$bad:e.msg}` returned `""`, and a field value that called a
+  failing function overwrote the fields already stored. And `$err:e` bound the
+  box itself, so the next failure anywhere changed `e`: three errors appended
+  to an array read `3 3 3`, a closure over `e` answered for a later error, and
+  a message kept from a std error became another error's text after eight more
+  failures. An error literal now computes its fields first, and an arm gives
+  `e` a copy of its own when its body needs one. An arm that ignores `e`,
+  reads its scalar fields or re-raises it still allocates nothing.
+  Tests: C2660.
+- **Re-raising a bound error fails at the caller** (127.700, 127.701).
+  `<mt f(n){$ok:v v;$err:e e}` returned the error's address as an ok value,
+  and `$err:e <e` turned a failure with no payload (a map miss through `!`)
+  into an ok `0`. In a function whose ok and error types are the same scalar
+  or `$str` (`$str!$str`), a bound name is still an ok value, and only
+  `$err(x)` fails. `$err:e <e` of a scalar or `$str` error (`i64!$str`) also
+  returned the payload as an ok value; it now fails. Tests: C2661.
 
 ### Fixed — standard library
 
+- **A `std.zip`, `std.xlsx` or `std.pdf` failure belongs to the task whose
+  call failed** (127.645, the 127.598 rule for `std.csv` and `std.ocr`). Each
+  module kept one process-wide last-error record that its glue read back to
+  build the `$err` box, so with two `sc` tasks failing at once one task's arm
+  could bind the other's variant and message, or an empty one. The records are
+  thread-local. Test: C2672 (8 threads, and under ThreadSanitizer).
+- **`sse.emit` writes `retry` in full** (127.685). The `u64` went through a C
+  int: `5000000000` was sent as `retry: 705032704`, and `4294967295` sent no
+  `retry` line. Test: C2671.
+- **`yaml.enc` escapes what it quotes, and quotes what YAML would not read as a
+  string** (127.703). It put quotes round `C:\new\table` and left the
+  backslashes bare, so the text meant a line break and a tab; `a "b": c` gave
+  `"a "b": c"`, which is not YAML; and `true`, `42` and `- x` were written
+  plain. It now uses `yaml.fromjson`'s writer, and every string comes back from
+  `yaml.str`, `yaml.arr` and the key lookup as itself. A program that used
+  `yaml.enc` to write a number or a bool gets a quoted string: write the number
+  or bool without it. Test: C2674.
+- **`yaml.fromjson` writes every string so that YAML reads the same string
+  back, and std.yaml's readers decode it** (127.640). The converter copied the
+  bytes between a JSON string's quotes: a key holding `\"` lost the rest of
+  the document (`{"a\"b":1,"c":2}` gave `a\: `), `["\u00e9"]` gave the text
+  `\u00e9`, and `"true"`, `"42"`, `""`, `"#x"` and `"a: b"` were written plain,
+  where YAML reads a bool, a number, null, a comment and an error. Escapes are
+  now decoded, and a key or string whose plain form would not read back as
+  itself is double-quoted; other strings are written as before. The readers
+  follow: `yaml.str` and `yaml.arr` decode a quoted scalar's escapes
+  (`"a\nb"` came back with a backslash in it), every accessor finds a quoted
+  key, and `yaml.tojson` keeps a quoted `"42"` a string and always writes JSON
+  (a plain `1.2.3`, or a string holding a quote, did not). Test: C2670, which
+  round-trips about 2,000 strings and checks them with PyYAML when present.
 - **A std module's declared std imports are registered with it, so their
   records read** (127.636). std.llmtool's interface imports std.llm and
   declares `llmtool.parsetoolcalls(str):toolcall!llm.llmerr`, but record
@@ -1319,6 +1475,47 @@ Tests: `C1860`–`C1866`, `D605`–`D608` (`6055e9ca`, `c79119a7`, `e5678505`, `
   `docs/runtime-abi.md` §5.1. Tests: C2610 (which sites get a slot), C2611
   (every call form at `-O0`/`-O2`, across modules, under ASan+UBSan with
   `detect_stack_use_after_return`, and the allocation count).
+
+### Fixed — diagnostics (127.690, 127.642, 127.709, 139.15)
+
+- **A `\(..)` segment that does not parse is reported as a parse error**
+  (127.690), before names are resolved. `"v \(k+(x:i64))"` was only E3011 on
+  `x`. `--fmt` and `--lint` now refuse such a file, as they do for a parse
+  error outside a string. Test: C2685.
+- **E3011 no longer offers a similar name as its `fix`** (127.642): it is a
+  guess, and `spawn` was offered `main`. When one declared name is close, the
+  message says so. A renamed stdlib type keeps its `fix`. Test: C2686.
+- **Every segment of a string literal is type-checked** (127.709). A literal
+  over 1024 bytes was skipped, so `\(s.len(5))` in one was accepted and
+  crashed; so were the segments after a string ending in an escaped
+  backslash, and names in segments after the 128th. A program with such an
+  error is now refused. Tests: C2688, C2690.
+- **A string literal keeps all its segments** (127.709). Past 128 parts the
+  remaining values and text were dropped from the string with no diagnostic.
+  Test: C2690.
+- **An `mt` that needs the layout of an unimported module's type is E4034**
+  (139.15): a match on such a sum, and an `$err:e` whose arm uses `e`. These
+  passed `--check`, and some built a program that crashed or gave a wrong
+  value. Import the module that declares the type. Test: C2689.
+- **`unused-import` is reported only in a file that type-checks** (139.15).
+  Run without the modules' interfaces, `tkc --lint` advised deleting imports
+  the program needs, and `--fix` did so. Pass `-I` to have it decide. Test:
+  C2687.
+
+### Fixed — `tkc -g` and `tkc --compress` (127.667, 127.675)
+
+- **A `tkc -g` binary now carries debug info** (127.667). Each function had a
+  DWARF subprogram but no instruction had a source location, so clang printed
+  "ignoring invalid debug info" and dropped all of it for any program that
+  called one of its own functions. Every instruction of a user function now
+  carries the line and column of its statement. Local variables are not
+  described yet, and a closure body has no line table of its own. Builds
+  without `-g` are unchanged. Test: C2638.
+- **`--compress` on CSV input writes the real column count and no longer
+  overruns its buffer** (127.675). The parser re-read each line end as empty
+  fields up to the 32-column cap, so every header said `TK:CSV:32`, every row
+  was padded with tabs, and an input of many short rows was written past the
+  end of the output buffer. Test: `test/compress/compress_schema.sh`.
 
 ### Changed — code generation: interpolation frees its number conversions (127.299)
 

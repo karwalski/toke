@@ -129,9 +129,8 @@ void *tk_err_box(int64_t nbytes)
  * on the thread rewrote the box, and `let a=f(0); let b=f(-1); mt a{…}` read
  * b's payload.  The binding now copies the box into a buffer of its own at
  * the `let` (tk_err_keep), and the `$err` arm copies it back into the thread
- * box (tk_err_rebox) so the bound `e` has exactly the lifetime the direct
- * spelling's has — valid until the next raise — and never points into a
- * frame.  0 (ok) and 1 (payload-less) are not pointers and pass through. */
+ * box (tk_err_rebox), where the arm binds it exactly as the direct spelling
+ * does (127.683).  0 (ok) and 1 (payload-less) are not pointers and pass through. */
 int64_t tk_err_keep(int64_t v, void *keep, int64_t nbytes)
 {
     if (v == 0 || v == 1 || !keep || nbytes <= 0) return v;
@@ -173,6 +172,50 @@ const char *tk_err_msg(const char *fmt, ...)
     vsnprintf(m, TK_ERR_MSG_LEN, fmt, ap);
     va_end(ap);
     return m;
+}
+
+/* ── 127.683: an $err binding that outlives the next raise ────────────────
+ * `e` in an `$err:e` arm is the thread's one reused box, and a std error's
+ * message may be in the ring above.  Both are overwritten by later raises, so
+ * `es=es.append(e)` in a loop held one error N times.  The compiler calls
+ * these where the arm's body needs them (llvm.c, emit_err_bind).
+ *
+ * tk_err_own_str: a message in the ring becomes a string of its own, never
+ * freed, like every other runtime string; any other pointer is returned as it
+ * is.  tk_err_own does that to the str slots of a box in place: bit i of
+ * `mask` is record field i, or, in a {tag, payload} sum box, variant i.
+ * tk_err_copy: the box as a heap record, for a binding that is stored, passed
+ * on or captured.  0 (nil) and 1 (payload-less) pass through all three. */
+int64_t tk_err_own_str(int64_t v)
+{
+    uintptr_t r = (uintptr_t)err_msg_ring, p = (uintptr_t)v;
+    if (p < r || p >= r + sizeof err_msg_ring) return v;
+    char *s = strdup((const char *)p);
+    if (!s) { fprintf(stderr, "out of memory copying an error message\n"); exit(1); }
+    return (int64_t)(intptr_t)s;
+}
+
+void tk_err_own(int64_t v, int64_t mask, int64_t is_sum)
+{
+    if (v == 0 || v == 1) return;
+    int64_t *b = (int64_t *)(intptr_t)v;
+    uint64_t m = (uint64_t)mask;
+    if (is_sum) {
+        /* tag -1: `!` synthesised a box with no variant (127.56) */
+        if (b[0] >= 0 && b[0] < 64 && ((m >> b[0]) & 1)) b[1] = tk_err_own_str(b[1]);
+        return;
+    }
+    for (int i = 0; m; i++, m >>= 1)
+        if (m & 1) b[i] = tk_err_own_str(b[i]);
+}
+
+int64_t tk_err_copy(int64_t v, int64_t nbytes)
+{
+    if (v == 0 || v == 1 || nbytes <= 0) return v;
+    void *b = malloc((size_t)nbytes);
+    if (!b) { fprintf(stderr, "out of memory copying an error\n"); exit(1); }
+    memcpy(b, (const void *)(intptr_t)v, (size_t)nbytes);
+    return (int64_t)(intptr_t)b;
 }
 
 /* ── Global argv storage ─────────────────────────────────────────── */

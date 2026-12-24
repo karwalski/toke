@@ -1,0 +1,11 @@
+id: T050
+series: T
+description: "valid: an integer literal match arm adopts its sibling's narrow width, in either arm order (127.632)"
+input: |
+  m=a;
+  t=$w{$n:i32;$m:$str};
+  f=g(e:$w):i32{<mt e{$n:n n;$m:m 0}};
+  f=h(e:$w):i32{<mt e{$m:m -1;$n:n n}};
+  f=main():i64{<0};
+expected_exit_code: 0
+expected_error_codes: []

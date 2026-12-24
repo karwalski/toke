@@ -407,9 +407,10 @@ source line or a caret pointing to the error location.
 
 ### 3. Limited "did you mean?" suggestions
 
-Unresolved name errors (E3011) do not suggest similar names via fuzzy matching.
-
-**Planned fix:** Story 84.1.3 (Levenshtein-based suggestions) is backlogged.
+An unresolved name (E3011) carries no "did you mean" `fix`: a similar name is a
+guess, not a deterministic repair (story 127.642). When exactly one declared
+name is close (edit distance 1 or 2, names of four characters or more), the
+message states it.
 
 ---
 

@@ -1,0 +1,12 @@
+id: D821
+series: D
+description: "127.631: '!' on a std call whose record error has another layout than the declared record is E4076 with no fix"
+input: |
+  m=a;
+  i=toml:std.toml;
+  t=$r{code:i64;why:$str};
+  f=g(s:$str):i64!$r{let v=toml.load(s)!$r; <1};
+  f=main():i64{<0};
+expected_exit_code: 1
+expected_error_codes: ["E4076"]
+expected_fix_absent: true

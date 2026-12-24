@@ -50,7 +50,7 @@ The full measurement is in [the 135.6 route note](/docs/decisions/135.6-platform
 **The engine refuses cleanly, and a refusal is information.** Zero runs from a page you can see is covered in text means the recogniser would not commit, and that is a far better flag than a confidence that is always full:
 
 - text too small, too rotated or too degraded returns **no observation at all** rather than a guess;
-- `ocr.setfast(true)` refuses much more readily than the default -- in the conformance suite it returns nothing for the confusable fixture that the default level reads confidently and wrongly. Recognising a page at **both** levels and comparing is a real signal that costs one extra pass.
+- the fast level (`$ocropts{langs:"";fast:true}`) refuses much more readily than the default -- in the conformance suite it returns nothing for the confusable fixture that the default level reads confidently and wrongly. Recognising a page at **both** levels and comparing is a real signal that costs one extra pass.
 
 ## Coordinates
 
@@ -82,6 +82,21 @@ The divergence is the honest one: **a PDF knows the font size and not the confid
 
 A run is **one observation** -- the engine's own unit, typically a line. It is not a word and not a paragraph.
 
+### $ocropts
+
+The settings of **one call**. Every recognition takes one as its last argument.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `langs` | `$str` | Comma-separated BCP-47 tags, most preferred first; `""` is the engine's default |
+| `fast` | `bool` | `false` is the accurate level; `true` is roughly an order of magnitude faster and **refuses far more readily** -- see "What you can use instead" above |
+
+`$ocropts{langs:"";fast:false}` is the plain call.
+
+**A tag the engine does not have fails the call with `$nolanguage`**, and the message names it. That check is not paranoia: Vision silently ignores a tag it does not know and recognises in its default language instead, which produces confident output in the wrong language. Note that a prefix is not a tag -- `"en"` is refused even though `"en-US"` is supported. `ocr.languages()` lists the tags.
+
+The settings are an argument, not state, so two tasks that recognise at once cannot see each other's (127.646). Until then `ocr.setlanguages` and `ocr.setfast` wrote them process-wide; both are gone. `ocr.setlanguages(l)` answered `false` for an unknown tag and dropped the reason.
+
 ### $ocrerr
 
 The error side of every fallible call:
@@ -91,7 +106,7 @@ The error side of every fallible call:
 | `$noengine` | No recogniser on this platform. **Not** "no text" |
 | `$badimage` | The bytes are not a decodable image |
 | `$toosmall` | Below the engine's usable size; it would return a guess at full confidence |
-| `$nolanguage` | A requested language the engine does not have |
+| `$nolanguage` | `opts.langs` holds a language the engine does not have |
 | `$failed` | The engine itself returned an error |
 | `$io` | The file could not be read |
 
@@ -113,34 +128,24 @@ Whether a recogniser is actually usable here. **A real probe, not a compile-time
 
 Comma-separated BCP-47 tags the engine supports, **queried live**. `""` when there is no engine. On macOS 26.5.1 this returns 30 tags beginning `en-US,fr-FR,it-IT,de-DE,...`.
 
-### ocr.setlanguages(langs: $str): bool
-
-Set the recognition languages, comma-separated, most-preferred first. `""` restores the default.
-
-Returns `false` if **any** tag is one the engine does not have, and changes nothing. That check is not paranoia: Vision silently ignores a tag it does not know and recognises in its default language instead, which produces confident output in the wrong language. Note that a prefix is not a tag -- `"en"` is refused even though `"en-US"` is supported. It also returns `false` when there is no engine at all; `ocr.isavailable()` tells the two apart.
-
-### ocr.setfast(fast: bool): void
-
-`false` (the default) is the accurate level. `true` is roughly an order of magnitude faster and **refuses far more readily** -- see "What you can use instead" above.
-
-### ocr.runs(data: @(byte)): @($ocrrun)!$ocrerr
+### ocr.runs(data: @(byte); opts: $ocropts): @($ocrrun)!$ocrerr
 
 Recognise an encoded image held in memory: PNG, JPEG, TIFF, BMP, GIF, HEIC -- whatever the host can decode.
 
-### ocr.runsfile(path: $str): @($ocrrun)!$ocrerr
+### ocr.runsfile(path: $str; opts: $ocropts): @($ocrrun)!$ocrerr
 
 Read `path` and recognise it. Requires the `fs.read` capability (`--allow-read`).
 
 **This is the route a large scan must take.** A toke `@(byte)` stores one byte per `i64` slot, so routing a 20 MB TIFF through `ocr.runs` costs 160 MB of toke array before a pixel is decoded.
 
-### ocr.runsraw(px: @(byte); width: i64; height: i64; channels: i64): @($ocrrun)!$ocrerr
+### ocr.runsraw(px: @(byte); width: i64; height: i64; channels: i64; opts: $ocropts): @($ocrrun)!$ocrerr
 
 Recognise raw pixels. **This is the composition point with [`std.image`](/docs/stdlib/image)**: greyscale, crop, rotate and adaptive-threshold there, then recognise here with no re-encode in between.
 
 Rows are tightly packed, **top row first** (std.image's layout); `channels` is 1, 3 or 4. A buffer too small for the stated geometry is refused rather than read off the end of.
 
-### ocr.text(data: @(byte)): $str!$ocrerr
-### ocr.textfile(path: $str): $str!$ocrerr
+### ocr.text(data: @(byte); opts: $ocropts): $str!$ocrerr
+### ocr.textfile(path: $str; opts: $ocropts): $str!$ocrerr
 
 Every run joined with `\n`, **in the engine's order**.
 
@@ -177,7 +182,7 @@ f=viapdf(doc:$pdfdoc;pageno:i64):i64{
 
 (* A scanned page. Rasterise it to PNG however you like, then: *)
 f=viaocr(path:str):i64{
-  let t=o.textfile(path);
+  let t=o.textfile(path;$ocropts{langs:"";fast:false});
   mt t {
     $ok:txt io.println(s.concat("recognised: ";txt));
     $err:e io.println(s.concat("ocr rejected: ";ocrkind(e)))
@@ -216,7 +221,7 @@ f=main():i64{
 | Constant (`src/stdlib/ocr.h`, `ocr.c`) | Value | What it bounds |
 |---|---|---|
 | `OCR_MIN_DIMENSION` | 20 px | Either dimension below this is refused `$toosmall` rather than guessed at |
-| `OCR_MAX_LANGS` | 16 | Language tags accepted by `ocr.setlanguages` |
+| `OCR_MAX_LANGS` | 16 | Language tags in one `$ocropts.langs` |
 
 The recognition **revision is pinned** to the newest the host's engine supports, rather than left to the default. Revision is not cosmetic: the same image scores confidence `1.0` at revision 3 and `0.5` at revision 2. An unpinned request silently follows whatever the next OS update ships, so a suite that passes today fails later for a reason nothing in the diff explains.
 
@@ -226,8 +231,9 @@ Language correction is **off**. It rewrites recognised text toward dictionary wo
 result: two `sc` tasks that recognise at once each get their own `$ocrerr`.
 Until 127.598 the C runtime kept one process-wide last-error record, so one
 task's `$err` arm could bind the other's kind and message. The record now
-belongs to the calling thread. The settings (`ocr.setlanguages`,
-`ocr.setfast`) are still process-wide: set them before starting tasks.
+belongs to the calling thread, and each call's settings are its own argument
+(127.646), so tasks can recognise in different languages or at different
+levels at once.
 
 ## See Also
 

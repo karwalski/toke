@@ -36,6 +36,7 @@
 
 #include "zip.h"
 #include "tk_strhdr.h"  /* 127.295: tk_strlen */
+#include "tk_runtime.h" /* 127.645: TK_TLS */
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -47,9 +48,14 @@
  * See the zip_lasterr() comment in zip.h for why this exists at all.  Every
  * message is a string literal with static storage, so there is nothing to own
  * and nothing to free; the pointer stays valid until the next failure.
+ *
+ * THREAD-LOCAL (127.645, the 127.598 rule).  It was one process-wide record:
+ * two tasks in std.zip at once raced on it, and one task's $err arm could bind
+ * the other's variant and message.  zip_glue.c (and xlsx.c) read it in the
+ * same C frame as the call that set it, and a C call never yields.
  */
-static const char *g_zip_err = "";
-static TkZipErrKind g_zip_kind = ZIP_E_NONE;
+static TK_TLS const char *g_zip_err = "";
+static TK_TLS TkZipErrKind g_zip_kind = ZIP_E_NONE;
 
 /* 127.102c: every failure names its $ziperr variant as well as its reason,
  * so the glue can raise a real {tag, msg} box and zip.lasterr can retire. */

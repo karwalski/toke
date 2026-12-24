@@ -101,6 +101,17 @@ static int64_t ocr_ok(int64_t v)
     return v;
 }
 
+/* $ocropts{langs:$str; fast:bool}: a block of two i64 slots, in the .tki's
+ * field order.  Returns 0 for a null block. */
+static int read_ocropts(int64_t opts, TkOcrOpts *out)
+{
+    const int64_t *o = (const int64_t *)(intptr_t)opts;
+    if (!o) return 0;
+    out->langs = (const char *)(intptr_t)o[0];
+    out->fast  = o[1] ? 1 : 0;
+    return 1;
+}
+
 /* Number of i64 slots in an $ocrrun — keep in sync with stdlib/ocr.tki. */
 #define TK_OCRRUN_SLOTS 7
 
@@ -190,48 +201,40 @@ int64_t tk_ocr_engine_w(void)
     return (int64_t)(intptr_t)ocr_engine();
 }
 
-/* ocr.languages() -> str — comma-separated BCP-47, queried live.
- *
- * A sealed copy (127.295): ocr_languages() returns ocr.c's static buffer,
- * which it clears and refills on every call (ocr.setlanguages calls it
- * too), so handing the buffer itself to toke let a later call rewrite a
- * string the program still held.  "" when the copy cannot be made. */
+/* ocr.languages() -> str — comma-separated BCP-47, queried live, as a sealed
+ * string (127.295); "" when the copy cannot be made. */
 int64_t tk_ocr_languages_w(void)
 {
-    int64_t s = dup_str(ocr_languages());
+    char buf[OCR_LANGUAGES_SIZE];
+    int64_t s;
+    ocr_languages(buf, sizeof buf);
+    s = dup_str(buf);
     return s ? s : (int64_t)(intptr_t)"";
 }
 
-/* ocr.setlanguages(langs:str) -> bool
- *
- * false if any tag is one the engine does not have, or if there is no
- * engine at all (ocr.isavailable() tells those two apart).  Vision silently ignores an unknown tag and recognises in its
- * default language, so accepting one would produce confident output in a
- * language the caller never asked for. */
-int64_t tk_ocr_setlanguages_w(int64_t langs)
-{
-    return ocr_set_languages(langs ? (const char *)(intptr_t)langs : NULL) ? 1 : 0;
-}
+/* 127.646: every recognition takes its settings as an $ocropts argument.
+ * ocr.setlanguages and ocr.setfast, which wrote process-wide statics another
+ * task's recognition read, are gone; a language the engine does not have is
+ * now the call's own $nolanguage, where setlanguages answered false and
+ * dropped the reason. */
 
-/* ocr.setfast(fast:bool) -> void — 0 accurate (default), 1 fast. */
-int64_t tk_ocr_setfast_w(int64_t fast)
-{
-    ocr_set_fast(fast ? 1 : 0);
-    return 0;
-}
-
-/* ocr.runs(data:@(byte)) -> @($ocrrun)!$ocrerr
+/* ocr.runs(data:@(byte); opts:$ocropts) -> @($ocrrun)!$ocrerr
  *
  * Encoded image bytes — PNG, JPEG, TIFF, BMP, GIF, HEIC, whatever ImageIO
  * on the host decodes. */
-int64_t tk_ocr_runs_w(int64_t data)
+int64_t tk_ocr_runs_w(int64_t data, int64_t opts)
 {
     uint8_t *buf = NULL;
     uint64_t n = tk_bytes_unpack(data, &buf);
     TkOcrPage *page;
+    TkOcrOpts o;
 
     if (!buf) return ocr_raise(OCR_ERR_BADIMAGE, "ocr.runs: empty image data");
-    page = ocr_recognize_mem(buf, n);
+    if (!read_ocropts(opts, &o)) {
+        free(buf);
+        return ocr_raise(OCR_ERR_FAILED, "ocr.runs: null options");
+    }
+    page = ocr_recognize_mem(buf, n, &o);
     free(buf);
     if (!page) return ocr_raise_last();
     {
@@ -241,17 +244,19 @@ int64_t tk_ocr_runs_w(int64_t data)
     }
 }
 
-/* ocr.runsfile(path:str) -> @($ocrrun)!$ocrerr
+/* ocr.runsfile(path:str; opts:$ocropts) -> @($ocrrun)!$ocrerr
  *
  * The route a large scan must take: a toke `@(byte)` costs eight bytes per
  * byte, so a 20 MB TIFF wants 160 MB of toke array before a pixel is
  * decoded.  Gated on fs.read like every other filesystem sink (124.4c). */
-int64_t tk_ocr_runsfile_w(int64_t path)
+int64_t tk_ocr_runsfile_w(int64_t path, int64_t opts)
 {
+    TkOcrOpts o;
     TK_REQUIRE_PATH(TK_CAP_FS_READ, (const char *)(intptr_t)path);   /* 138.19 */
     if (!path) return ocr_raise(OCR_ERR_IO, "ocr.runsfile: null path");
+    if (!read_ocropts(opts, &o)) return ocr_raise(OCR_ERR_FAILED, "ocr.runsfile: null options");
     {
-        TkOcrPage *page = ocr_recognize_file((const char *)(intptr_t)path);
+        TkOcrPage *page = ocr_recognize_file((const char *)(intptr_t)path, &o);
         int64_t arr;
         if (!page) return ocr_raise_last();
         arr = build_runs(page);
@@ -260,7 +265,8 @@ int64_t tk_ocr_runsfile_w(int64_t path)
     }
 }
 
-/* ocr.runsraw(px:@(byte); width:i64; height:i64; channels:i64)
+/* ocr.runsraw(px:@(byte); width:i64; height:i64; channels:i64;
+ *             opts:$ocropts)
  *     -> @($ocrrun)!$ocrerr
  *
  * The composition point with std.image: greyscale, crop, rotate and
@@ -268,11 +274,12 @@ int64_t tk_ocr_runsfile_w(int64_t path)
  * are tightly packed, TOP row first, which is std.image's layout;
  * `channels` is 1, 3 or 4. */
 int64_t tk_ocr_runsraw_w(int64_t px, int64_t width, int64_t height,
-                         int64_t channels)
+                         int64_t channels, int64_t opts)
 {
     uint8_t *buf = NULL;
     uint64_t n = tk_bytes_unpack(px, &buf);
     TkOcrPage *page;
+    TkOcrOpts o;
 
     if (!buf) return ocr_raise(OCR_ERR_BADIMAGE, "ocr.runsraw: empty pixel data");
     /* Refuse a buffer that cannot hold the stated geometry rather than
@@ -283,8 +290,12 @@ int64_t tk_ocr_runsraw_w(int64_t px, int64_t width, int64_t height,
         return ocr_raise(OCR_ERR_BADIMAGE,
                          "ocr.runsraw: the pixel buffer does not hold width x height x channels bytes");
     }
+    if (!read_ocropts(opts, &o)) {
+        free(buf);
+        return ocr_raise(OCR_ERR_FAILED, "ocr.runsraw: null options");
+    }
     page = ocr_recognize_raw(buf, (uint32_t)width, (uint32_t)height,
-                             (uint32_t)channels);
+                             (uint32_t)channels, &o);
     free(buf);
     if (!page) return ocr_raise_last();
     {
@@ -294,21 +305,26 @@ int64_t tk_ocr_runsraw_w(int64_t px, int64_t width, int64_t height,
     }
 }
 
-/* ocr.text(data:@(byte)) -> str!$ocrerr
+/* ocr.text(data:@(byte); opts:$ocropts) -> str!$ocrerr
  *
  * Runs joined with '\n' in the engine's own order.  An image with no text
  * yields "" — a real, non-zero pointer — and a platform with no recogniser
  * yields the `$err` arm.  Those are different answers on purpose. */
-int64_t tk_ocr_text_w(int64_t data)
+int64_t tk_ocr_text_w(int64_t data, int64_t opts)
 {
     uint8_t *buf = NULL;
     uint64_t n = tk_bytes_unpack(data, &buf);
     TkOcrPage *page;
+    TkOcrOpts o;
     char *t;
     int64_t out;
 
     if (!buf) return ocr_raise(OCR_ERR_BADIMAGE, "ocr.text: empty image data");
-    page = ocr_recognize_mem(buf, n);
+    if (!read_ocropts(opts, &o)) {
+        free(buf);
+        return ocr_raise(OCR_ERR_FAILED, "ocr.text: null options");
+    }
+    page = ocr_recognize_mem(buf, n, &o);
     free(buf);
     if (!page) return ocr_raise_last();
     t = ocr_page_text(page);
@@ -320,13 +336,15 @@ int64_t tk_ocr_text_w(int64_t data)
     return ocr_ok(out);
 }
 
-/* ocr.textfile(path:str) -> str!$ocrerr */
-int64_t tk_ocr_textfile_w(int64_t path)
+/* ocr.textfile(path:str; opts:$ocropts) -> str!$ocrerr */
+int64_t tk_ocr_textfile_w(int64_t path, int64_t opts)
 {
+    TkOcrOpts o;
     TK_REQUIRE_PATH(TK_CAP_FS_READ, (const char *)(intptr_t)path);   /* 138.19 */
     if (!path) return ocr_raise(OCR_ERR_IO, "ocr.textfile: null path");
+    if (!read_ocropts(opts, &o)) return ocr_raise(OCR_ERR_FAILED, "ocr.textfile: null options");
     {
-        TkOcrPage *page = ocr_recognize_file((const char *)(intptr_t)path);
+        TkOcrPage *page = ocr_recognize_file((const char *)(intptr_t)path, &o);
         char *t;
         int64_t out;
         if (!page) return ocr_raise_last();

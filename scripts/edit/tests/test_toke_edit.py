@@ -6,6 +6,7 @@ compiler's own canonicalisation on in-tree programs.
 """
 import json
 import os
+import random
 import subprocess
 import sys
 
@@ -35,6 +36,13 @@ def test_scan_covers_text_and_keeps_literals_whole():
     assert ("str", '"x (* not a comment *) \\(h(")"))"') in kinds
     assert ("comment", "(* c (* nested *) *)") in kinds
     assert ("word", "ab12") in kinds
+
+
+def test_scan_cuts_operators_and_floats_as_the_lexer_does():
+    assert te._sig("a<<1<=b>>=c==d!=e&&f||!g>=1.5")[0] == [
+        "a", "<<", "1", "<=", "b", ">>", "=", "c", "==", "d", "!=", "e", "&&", "f", "||", "!", "g", ">=", "1.5"]
+    assert te._sig("x.0.y a1.5 0x1f.5 2.")[0] == [
+        "x", ".", "0", ".", "y", "a1", ".", "5", "0x1f", ".", "5", "2", "."]
 
 
 def test_nl_lines_splits_only_on_newline():
@@ -162,6 +170,51 @@ def test_block_framing_refuses_a_marker_line():
     assert te.parse_blocks(te.render_blocks("f.tk", blocks, "json"), "json") == blocks
 
 
+@pytest.mark.parametrize("line", ["======= ", "=====", "<<<<<<< SEARCH\r", ">>>>>>>REPLACE"])
+def test_render_moves_near_markers_to_json(line):
+    """What parse_blocks refuses, the generator must not write."""
+    old, new = f'x("\n{line}\n");y=1;', f'x("\n{line}\n");y=1;x("\n{line}\n");'
+    p = te.Patch("srw", old, new)
+    assert p.framing == "json"
+    assert p.apply(old) == new and p.anti_apply(new) == old
+
+
+def test_random_edits_reverse_or_refuse():
+    """Undoing an edit that applied gives the old tokens back or is refused:
+    never another program. And no splice makes or breaks a token."""
+    rnd = random.Random(13157)
+    atoms = ["a", "b", "1", "2", ".", "=", "<", ">", "!", "&", "|", "(", ")", ";", "/", "+"]
+    done = refused = 0
+    for _ in range(6000):
+        src = "".join(rnd.choice(atoms) for _ in range(rnd.randint(4, 14)))
+        text, blocks = src, []
+        for _ in range(rnd.randint(1, 3)):
+            t = _toks(text)
+            if not t:
+                break
+            i = rnd.randrange(len(t))
+            j = min(len(t), i + rnd.randint(1, 3))
+            search = " ".join(t[i:j])
+            repl = "".join(rnd.choice(atoms) for _ in range(rnd.randint(0, 3)))
+            try:
+                out = te.apply_block_tokens(text, search, repl)
+            except te.ApplyError:
+                continue
+            assert _toks(out) == t[:i] + _toks(repl) + t[j:], (text, search, repl)
+            text = out
+            blocks.append((search, repl))
+        if not blocks:
+            continue
+        try:
+            back = te.apply_blocks(text, blocks, "tokens", reverse=True)
+        except te.ApplyError:
+            refused += 1
+            continue
+        done += 1
+        assert _toks(back) == _toks(src), (src, blocks)
+    assert done > 1000 and refused > 100
+
+
 def test_udiff_no_newline_at_eof():
     p = te.Patch("udiff3", "a\nb", "a\nc")
     assert "\\ No newline at end of file" in p.text
@@ -204,12 +257,13 @@ def _vectors():
 
 @pytest.mark.parametrize("v", _vectors(), ids=lambda v: v["name"])
 def test_vectors(v):
-    blocks = te.parse_blocks(v["patch"])
+    def run():
+        return te.apply_blocks(v["text"], te.parse_blocks(v["patch"]), "tokens", v.get("reverse", False))
     if v.get("error"):
         with pytest.raises(te.ApplyError):
-            te.apply_blocks(v["text"], blocks, "tokens")
+            run()
     else:
-        assert te.apply_blocks(v["text"], blocks, "tokens") == v["expect"]
+        assert run() == v["expect"]
 
 
 # --- CLI ---------------------------------------------------------------------
@@ -229,6 +283,9 @@ def test_cli_diff_apply_reverse(tmp_path):
     m.write_text(NEW)
     r = subprocess.run(cli + ["apply", "--reverse", str(m), str(pf)], capture_output=True, text=True, check=True)
     assert r.stdout == OLD
+    (tmp_path / "e.txt").write_text("no block here\n")
+    r = subprocess.run(cli + ["apply", str(m), str(tmp_path / "e.txt")], capture_output=True, text=True)
+    assert r.returncode == 1 and "no SEARCH/REPLACE block" in r.stderr and r.stdout == ""
     m.write_text("m=other;")
     r = subprocess.run(cli + ["apply", str(m), str(pf)], capture_output=True, text=True)
     assert r.returncode == 1 and "block 1" in r.stderr

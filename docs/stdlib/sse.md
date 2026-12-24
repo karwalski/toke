@@ -22,10 +22,31 @@ The `std.sse` module provides Server-Sent Events (SSE) support. Emit structured 
 
 | Field | Type | Meaning |
 |-------|------|---------|
-| id | $str | Event ID for client-side tracking |
-| event | $str | Event type name |
-| data | $str | Event payload |
-| retry | u64 | Reconnection interval in milliseconds |
+| id | $str | Event ID for client-side tracking, one line; `""` means not set |
+| event | $str | Event type name, one line; `""` means not set |
+| data | $str | Event payload, any number of lines |
+| retry | u64 | Reconnection interval in milliseconds; `0` means not set |
+
+A field that is not set writes no line (127.666; until then `id:""` and
+`event:""` wrote empty `id: ` and `event: ` lines). For `id` this matters: a
+client that receives an empty `id` line forgets its last event ID, and sends no
+`Last-Event-ID` when it reconnects. `data` is always written: `data:""` is one
+empty `data: ` line, which is an event with an empty payload.
+
+No field's value can add a field or an event of its own (127.684):
+
+- **`id` and `event` are one line.** A value holding a CR, an LF or a NUL is
+  refused: `sse.emit` returns `$err`, its message `sse.emit: id contains a line
+  break or NUL` (or `event ...`), and nothing is written. Until 127.684 the
+  value went out as it was, so `id:"1\ndata: x\n\n"` sent a data line and ended
+  the event.
+- **`data` is one `data: ` line per line of text.** A line ends at CR LF, LF or
+  CR, the three endings a client reads, so each arrives as one newline in the
+  client's `event.data`. Until 127.684 a CR alone was sent inside the line,
+  and the client read the text after it as a field.
+
+`retry` is written in full, up to 18446744073709551615 (127.685; it went
+through a 32-bit integer, so `5000000000` was sent as `705032704`).
 
 ### $sseerr
 

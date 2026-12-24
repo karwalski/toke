@@ -55,11 +55,11 @@ sheet, `--probe` to re-derive the character set against the built compiler).
 | `keywords` | **14** | `sed -n '/KEYWORDS_DEFAULT/,/};/p' src/lexer.c` — 10 reserved words (`if el lp br let mut as rt sc mt`) plus the 4 declaration heads `m= i= t= f=` |
 | `grammar_productions` | **56** | `grep -cE '^[A-Za-z][A-Za-z0-9_]*[[:space:]]*=' docs/spec/grammar.ebnf` |
 | `stdlib_modules` | **67** | `ls stdlib/*.tki \| wc -l` |
-| `conformance_cases_yaml` | **459** | `find test -name '*.yaml' \| wc -l` (grammar 108, diagnostics 271, lexical 37) |
-| `conformance_cases_shell` | **726** | `ls test/conform/*.sh \| wc -l` |
-| `conformance_cases_total` | **1,185** | the two rows above; `make conform` runs both |
-| `diagnostic_codes_documented` | **100** | `grep -cE '^### [EW][0-9]{4}' docs/reference/errors.md` |
-| `diagnostic_codes_in_src` | **100** | `python3 scripts/check_error_codes.py --list` — codes `src/` defines or emits; the gate fails on any divergence from the documented set |
+| `conformance_cases_yaml` | **476** | `find test -name '*.yaml' \| wc -l` (grammar 108, diagnostics 284, lexical 37) |
+| `conformance_cases_shell` | **753** | `ls test/conform/*.sh \| wc -l` |
+| `conformance_cases_total` | **1,229** | the two rows above; `make conform` runs both |
+| `diagnostic_codes_documented` | **101** | `grep -cE '^### [EW][0-9]{4}' docs/reference/errors.md` |
+| `diagnostic_codes_in_src` | **101** | `python3 scripts/check_error_codes.py --list` — codes `src/` defines or emits; the gate fails on any divergence from the documented set |
 | `corpus_records_v04_frozen` | **23,382** | `jq .total ../toke-corpus/regen/freeze/freeze_129_summary.json` — freeze `129-freeze-2026-08-19`, reopened by Epic 131 |
 | `corpus_records_v02_2026_04` | **46,754** | `jq .total_entries ../toke-corpus/corpus/manifest.json` — the **v0.2-era** corpus of 2026-04-01, historical |
 | `patterns_catalogue_entries` | **47** | `jq '.entries \| length' patterns/catalogue.json` — the pattern catalogue the canonical paragraph names ("a 47-pattern catalogue"; story 131.145) |
@@ -68,7 +68,7 @@ sheet, `--probe` to re-derive the character set against the built compiler).
 | `patterns_blocked` | **1** | `jq '[.entries[] \| select(.verdict.status == "blocked")] \| length' patterns/catalogue.json` |
 | `patterns_hot_path` | **9** | `jq '[.entries[] \| select(.verdict.hot_path != null)] \| length' patterns/catalogue.json` — entries that carry a distinct hot-path form |
 | `epics` | **139** | `grep -oE '^#{2,3} Epic [0-9]+' docs/progress.md \| awk '{print $3}' \| sort -u \| wc -l` — *live, not gated: re-derive before citing* |
-| `stories` | **3,624** | `grep -oE '^\| [0-9]+\.[0-9]+[a-z0-9.]* \|' docs/progress.md \| sort -u \| wc -l` — *live, not gated: moves with every tracker commit, re-derive before citing* |
+| `stories` | **3,660** | `grep -oE '^\| [0-9]+\.[0-9]+[a-z0-9.]* \|' docs/progress.md \| sort -u \| wc -l` — *live, not gated: moves with every tracker commit, re-derive before citing* |
 
 <!-- PROJECT-FACTS END -->
 
@@ -237,7 +237,7 @@ baseline, and N.
 
 | Claim | Why it cannot be requalified | Replacement |
 |---|---|---|
-| "42% reduction vs Python" (and "56% vs Java") | Applies a **toke-trained** tokenizer to the toke side and cl100k to the Python/Java side — it measures tokenizer training bias, not the language | The §2.3 density ratios above (1.30×/1.34×), stated as toke costing *more* |
+| "42% reduction vs Python" (and "56% vs Java") | Applies a **toke-trained** tokenizer to the toke side and cl100k to the Python/Java side — it measures tokenizer training bias, not the language | The §2.3 density ratios above (1.34× on the 60 Gate-1 tasks; 1.28× cl100k_base and 1.30× o200k on the four v0.4 sample pairs), stated as toke costing *more* |
 | "*N* toke BPE tokens vs *M* for Python on cl100k" (fibonacci 14 vs 27, 24 vs 41, …) | Same two-tokenizer error in per-example form | `docs/about/samples-v04.md`, which reports every lane side by side |
 | "52% average token reduction vs cl100k" with no metric type / tokenizer / N | Reads as "52% fewer than Python", which is false by a factor of ~2 | The long or short form above, verbatim |
 
@@ -510,23 +510,24 @@ fields. The review's note that the 3,565 denominator is a constant copied into t
 measuring script stands for that script; the same figure is also the sum of the 60
 committed per-task rows of the 133.1 reproduction, which tokenized the programs itself.
 
-## 2026-12-23 — edit-format survival and patch size (story 131.57)
+## 2026-12-24 — edit-format survival and patch size (story 131.57)
 
-Deterministic: no model was run. Source: `bench/edit/results/20261223.json`, produced by
-`bench/edit/run_edit_bench.py` (sha256 recorded in the file) on toke main `11b12292`,
-tkc 3.2.0. N = 2,636 edit pairs from 689 git-tracked `.tk` files of this repository
-(625 literal, 592 insertion, 566 deletion, 507 rename, 257 `--lint --fix`, 74 pattern
-rewrites, 15 `--migrate`); 2,621 of them have a `--min` layout and 225 an `--fmt` layout
+Deterministic: no model was run. Source: `bench/edit/results/20261224.json`, produced by
+`bench/edit/run_edit_bench.py` (sha256 recorded in the file) with tkc 3.2.0
+built at toke main `11b12292`. It replaces the 2026-12-23 run, whose applier split two-character
+operators and float literals. N = 2,634 edit pairs from 689 git-tracked `.tk` files of this repository
+(623 literal, 592 insertion, 566 deletion, 507 rename, 257 `--lint --fix`, 74 pattern
+rewrites, 15 `--migrate`); 2,619 of them have a `--min` layout and 225 an `--fmt` layout
 (story 131.157). Tokenizers informational; no verdict depends on them.
 
 | Metric | Tokenizer | Baseline | N | Result |
 |---|---|---|---|---|
-| Patch applied to another layout gives the intended program (`tkc --min` equal), `srw` | none | — | 6,142 crossings | 6,138 ok, 4 refused, 0 wrong |
-| Same, byte spans (`span`, the lint fix shape), readable to `--min` | none | — | 2,621 | 395 ok, 528 refused, 1,698 wrong |
-| Same, unified diff 3 context (`udiff3`), readable to `--min` | none | — | 2,621 | 80 ok, 2,541 refused, 0 wrong |
-| Median patch size, `srw`, as written / `--min` | cl100k_base | — | 2,636 / 2,621 | 26 / 25 tokens |
-| Median patch size, `srw`, as written / `--min` | o200k_base | — | 2,636 / 2,621 | 27 / 26 tokens |
-| Median patch size, whole file, as written / `--min` | cl100k_base | — | 2,636 / 2,621 | 156 / 143 tokens |
+| Patch applied to another layout gives the intended program (`tkc --min` equal), `srw` | none | — | 6,138 crossings | 6,128 ok, 10 refused, 0 wrong |
+| Same, byte spans (`span`, the lint fix shape), readable to `--min` | none | — | 2,619 | 395 ok, 536 refused, 1,688 wrong |
+| Same, unified diff 3 context (`udiff3`), readable to `--min` | none | — | 2,619 | 80 ok, 2,539 refused, 0 wrong |
+| Median patch size, `srw`, as written / `--min` | cl100k_base | — | 2,634 / 2,619 | 26 / 25 tokens |
+| Median patch size, `srw`, as written / `--min` | o200k_base | — | 2,634 / 2,619 | 27 / 26 tokens |
+| Median patch size, whole file, as written / `--min` | cl100k_base | — | 2,634 / 2,619 | 156 / 143 tokens |
 
 Caveat: these measure what a dialect does once written. Whether a model writes it correctly
 is not measured (story 131.156); no claim about model edit accuracy may cite this section.

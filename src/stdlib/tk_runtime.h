@@ -72,9 +72,10 @@ extern TK_TLS TkErrTls tk_current_error;
  *
  * OWNERSHIP RULE (127.109).  Each thread owns exactly ONE error-box buffer,
  * grown on demand and REUSED by every raise on that thread.  A box is valid
- * until the next raise on the same thread, and so is the `$err` arm's binding
- * of it.  A `let`-bound fallible value, which must outlive later raises, keeps
- * its own copy (tk_err_keep / tk_err_rebox, 127.103).
+ * until the next raise on the same thread.  Whatever must outlive that keeps
+ * its own copy: a `let`-bound fallible value (tk_err_keep / tk_err_rebox,
+ * 127.103), and an `$err` arm's binding when the arm reads it after a possible
+ * raise (tk_err_keep) or lets it go anywhere else (tk_err_copy, 127.683).
  *
  * Before this, every error return and every `!` propagation called malloc()
  * and the emitted code contained no free at all: 16 bytes per error EVER
@@ -123,6 +124,13 @@ void    tk_err_release(void);
  * into the thread box for the $err arm.  See tk_runtime.c. */
 int64_t tk_err_keep(int64_t v, void *keep, int64_t nbytes);
 int64_t tk_err_rebox(int64_t v, int64_t nbytes);
+
+/* 127.683: an $err binding that outlives the next raise.  tk_err_copy moves
+ * the box to the heap; tk_err_own / tk_err_own_str give it its own copy of a
+ * message still in tk_err_msg's ring.  See tk_runtime.c. */
+int64_t tk_err_copy(int64_t v, int64_t nbytes);
+void    tk_err_own(int64_t v, int64_t mask, int64_t is_sum);
+int64_t tk_err_own_str(int64_t v);
 
 /* 127.102/127.241: format a raised error's message into a per-thread ring
  * slot that stays valid across the next 7 raises on the thread (tk_runtime.c).

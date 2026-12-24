@@ -48,6 +48,11 @@ typedef struct {
      * exit_code = -signal, which collided with wait's -1 "no handle". */
     int32_t exit_code;
     int32_t term_signal;
+    /* 127.615: 1 when the child was given up on by a wait that failed (the
+     * waitpid after process_timeout's SIGKILL): the handle is done with, but
+     * how the child ended is unknown, so every later wait answers $io rather
+     * than the exit_code 0 the record would otherwise hold. */
+    int     wait_failed;
     /* 121.29 (REL-03): output drained while waiting or writing stdin, kept
      * until process_stdout / process_stderr return it.  *_done: that stream
      * has been returned; later calls return "". */

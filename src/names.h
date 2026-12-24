@@ -163,6 +163,8 @@ typedef struct {
     int          field_count;
     const char **field_names;   /* arena array of interned names          */
     const char **field_types;   /* arena array of interned toke types     */
+    const char  *via_module;    /* 127.631: in NameEnv.dtypes, the std module
+                                 * to import for the type; else NULL       */
 } ImportedType;
 
 /*
@@ -220,6 +222,12 @@ typedef struct {
     ImportedType *itypes;        /* arena-allocated array */
     int           itype_count;
     int           itype_cap;
+    /* 127.631: the types of the std modules that the program's std imports
+     * name under their own "imports" but the program does not import (std.llm
+     * behind std.llmtool).  Not visible by name: imported_type_lookup() does
+     * not search them. */
+    ImportedType *dtypes;        /* arena-allocated array */
+    int           dtype_count;
     ImportedFunc *ifuncs;        /* arena-allocated array */
     int           ifunc_count;
     int           ifunc_cap;
@@ -227,6 +235,10 @@ typedef struct {
 
 /* Look up an imported .tki type layout by name; NULL when not imported. */
 const ImportedType *imported_type_lookup(const NameEnv *env, const char *name);
+/* 127.631: as imported_type_lookup, then the types reached only through an
+ * imported std interface's own "imports".  For judging a std call's error type
+ * (E4076); a name the program writes resolves through imported_type_lookup. */
+const ImportedType *interface_type_lookup(const NameEnv *env, const char *name);
 /* Look up the declared return type of `alias.fn`; NULL when not known. */
 const char *imported_func_ret(const NameEnv *env, const char *alias,
                               const char *fn);
@@ -244,7 +256,7 @@ const ImportedFunc *imported_func_lookup(const NameEnv *env, const char *alias,
 int imported_alias_has_funcs(const NameEnv *env, const char *alias);
 
 /* 127.122 — case-insensitive Levenshtein distance, the compiler's single
- * edit-distance routine.  It backs E3011's "did you mean 'io'?" and E4027's
+ * edit-distance routine.  It backs the closest name in E3011's message and E4027's
  * member suggestion; a second copy in types.c would drift from this one.
  * Returns 99 when either operand is too long to score. */
 int tk_edit_distance(const char *a, const char *b);

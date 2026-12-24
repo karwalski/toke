@@ -1,0 +1,10 @@
+id: D823
+series: D
+description: "127.670: a map .set whose key is not the map's key type is E4031 with no fix"
+input: |
+  m=a;
+  f=g():i64{let q=mut.@("a":1); q=q.set(2;3); <0};
+  f=main():i64{<0};
+expected_exit_code: 1
+expected_error_codes: ["E4031"]
+expected_fix_absent: true

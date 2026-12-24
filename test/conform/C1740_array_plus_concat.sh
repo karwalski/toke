@@ -65,8 +65,9 @@ expect "8 no int-to-float narrowing: @f64 + @(1) is E4031" \
     "$(diag1 'm=q;f=main():i64{let a=@(1.5)+@(1);<0};')" "E4031|@(i64)"
 expect "9 nested element mismatch: @@i64 + @i64 is E4031" \
     "$(diag1 'm=q;f=g(x:@@i64;y:@i64):@@i64{<x+y};f=main():i64{<0};')" "E4031|@(i64)"
+# 127.671: `got` is the array (the bad operand of a scalar `+`), not the i64.
 expect "10 array + scalar: E4031" \
-    "$(diag1 'm=q;f=main():i64{let a=@(1;2)+3;<0};')" "E4031|i64"
+    "$(diag1 'm=q;f=main():i64{let a=@(1;2)+3;<0};')" "E4031|@(i64)"
 expect "11 scalar + array: E4031" \
     "$(diag1 'm=q;f=main():i64{let a=3+@(1;2);<0};')" "E4031|@(i64)"
 expect "12 '-' on arrays: E4031" \

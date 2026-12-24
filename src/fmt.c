@@ -79,7 +79,10 @@ static char *tok_text(const Node *n, const char *src)
  * the statement/declaration walkers hoist every comment to the nearest
  * following statement boundary, or to the end of its block.
  */
-typedef struct { int start, len; } FmtComment;
+/* is_line: 131.161, a `#` / `//` line comment (W1020); it is written as
+ * `(* text *)`, W1020's own fix, since the formatter moves comments to their
+ * own lines (a line comment would swallow the code after it otherwise). */
+typedef struct { int start, len, is_line; } FmtComment;
 
 typedef struct {
     const char    *src;
@@ -95,6 +98,10 @@ typedef struct {
 } FmtSrc;
 
 static FmtSrc *g_fs = NULL;    /* live for the duration of tkc_format[_pretty] */
+
+/* 131.160: --fmt, --pretty and --expand share one walker; these say which
+ * layout it writes ({0,0} for --fmt).  Set for the duration of one call. */
+static FmtOptions g_opts = { 0, 0 };
 
 static int fs_is_word(char c)
 {
@@ -117,6 +124,23 @@ static void fs_free(FmtSrc *fs)
     free(fs->incmt);
     free(fs->comments);
     free(fs);
+}
+
+/* fs_add_comment — record one comment; 0 on allocation failure. */
+static int fs_add_comment(FmtSrc *fs, int start, int len, int is_line)
+{
+    if (fs->ncomments == fs->ccap) {
+        int nc = fs->ccap ? fs->ccap * 2 : 16;
+        FmtComment *nb = realloc(fs->comments, sizeof(FmtComment) * (size_t)nc);
+        if (!nb) return 0;
+        fs->comments = nb;
+        fs->ccap = nc;
+    }
+    fs->comments[fs->ncomments].start = start;
+    fs->comments[fs->ncomments].len = len;
+    fs->comments[fs->ncomments].is_line = is_line;
+    fs->ncomments++;
+    return 1;
 }
 
 static FmtSrc *fs_build(const char *src, int len)
@@ -149,26 +173,19 @@ static FmtSrc *fs_build(const char *src, int len)
                 else if (j + 1 < len && src[j] == '*' && src[j + 1] == ')') { j += 2; depth--; }
                 else j++;
             }
-            if (fs->ncomments == fs->ccap) {
-                int nc = fs->ccap ? fs->ccap * 2 : 16;
-                FmtComment *nb = realloc(fs->comments, sizeof(FmtComment) * (size_t)nc);
-                if (!nb) break;
-                fs->comments = nb;
-                fs->ccap = nc;
-            }
-            fs->comments[fs->ncomments].start = i;
-            fs->comments[fs->ncomments].len = j - i;
-            fs->ncomments++;
+            if (!fs_add_comment(fs, i, j - i, 0)) break;
             for (int k = i; k < j; k++) { fs->incmt[k] = 1; fs->encl[k] = sp > 0 ? stack[sp - 1] : -1; }
             i = j - 1;
             continue;
         }
         /* 131.157: `#` and `//` line comments (W1020): the lexer drops them
          * to the end of the line, so they are comment bytes here too -- not
-         * code to match brackets in, not the byte before a `;` question. */
+         * code to match brackets in, not the byte before a `;` question.
+         * 131.161: and they are kept, like a block comment (fs_put_comment). */
         if (c == '#' || (c == '/' && i + 1 < len && src[i + 1] == '/')) {
             int j = i;
             while (j < len && src[j] != '\n') { fs->incmt[j] = 1; fs->encl[j] = sp > 0 ? stack[sp - 1] : -1; j++; }
+            if (!fs_add_comment(fs, i, j - i, 1)) break;
             i = j - 1;
             continue;
         }
@@ -303,6 +320,30 @@ static void buf_put_span(Buf *b, const char *src, int start, int len)
     if (len > 0) strbuf_appendn(b, src + start, (size_t)len);
 }
 
+/* fmt_line_comment_text — 131.161: the text of the `#` / `//` comment at
+ * src[start, start+len), blanks trimmed, as `--migrate` writes it. */
+static void fmt_line_comment_text(const char *src, int start, int len, int *t, int *e)
+{
+    *t = start + (src[start] == '#' ? 1 : 2);
+    *e = start + len;
+    while (*t < *e && (src[*t] == ' ' || src[*t] == '\t' || src[*t] == '\r')) (*t)++;
+    while (*e > *t && (src[*e - 1] == ' ' || src[*e - 1] == '\t' || src[*e - 1] == '\r')) (*e)--;
+}
+
+/* fs_put_comment — 131.161: a block comment as written; a `#` / `//` line
+ * comment as `(* text *)` (W1020's fix).  The driver declines (E9038) before
+ * formatting when a line comment's text holds `(*` or `*)`, where that
+ * rewrite would nest or end early (tkc_fmt_unkeepable_comment_at). */
+static void fs_put_comment(Buf *b, const FmtComment *c)
+{
+    if (!c->is_line) { buf_put_span(b, g_fs->src, c->start, c->len); return; }
+    int t, e;
+    fmt_line_comment_text(g_fs->src, c->start, c->len, &t, &e);
+    strbuf_append(b, "(* ");
+    buf_put_span(b, g_fs->src, t, e - t);
+    strbuf_append(b, e > t ? " *)" : "*)");
+}
+
 /* fs_emit_comments_before — every not-yet-emitted comment that starts before
  * `pos`, each on its own line at `depth` (newline-terminated, so the statement
  * that follows starts on a fresh, indented line). */
@@ -312,7 +353,7 @@ static void fs_emit_comments_before(Buf *b, int pos, int depth)
     while (g_fs->next < g_fs->ncomments && g_fs->comments[g_fs->next].start < pos) {
         const FmtComment *c = &g_fs->comments[g_fs->next++];
         buf_indent(b, depth);
-        buf_put_span(b, g_fs->src, c->start, c->len);
+        fs_put_comment(b, c);
         strbuf_putc(b, '\n');
     }
 }
@@ -327,7 +368,7 @@ static void fs_emit_trailing_comments(Buf *b, int end, int depth)
         const FmtComment *c = &g_fs->comments[g_fs->next++];
         strbuf_putc(b, '\n');
         buf_indent(b, depth);
-        buf_put_span(b, g_fs->src, c->start, c->len);
+        fs_put_comment(b, c);
     }
 }
 
@@ -343,6 +384,10 @@ static int fs_block_end(const Node *last)
     int q = hi, ci = g_fs->next;
     while (q < g_fs->len) {
         if (fs_is_space(s[q]) || s[q] == ';') { q++; continue; }
+        if (g_fs->incmt[q] && s[q] != '(') {      /* 131.161: a `#` / `//` comment */
+            while (q < g_fs->len && g_fs->incmt[q]) q++;
+            continue;
+        }
         if (s[q] == '(' && q + 1 < g_fs->len && s[q + 1] == '*') {
             while (ci < g_fs->ncomments && g_fs->comments[ci].start < q) ci++;
             if (ci < g_fs->ncomments && g_fs->comments[ci].start == q) { q += g_fs->comments[ci].len; continue; }
@@ -452,6 +497,9 @@ static int has_sigil(const Node *n, const char *src)
 }
 
 /* ── Forward declarations ─────────────────────────────────────────── */
+
+static void fmt_expand_note(Buf *b, const Node *n, const char *src);
+static void fmt_bind_note(Buf *b, const Node *n, const char *src);
 
 static void fmt_expr(Buf *b, const Node *n, const char *src);
 static void fmt_type_expr(Buf *b, const Node *n, const char *src);
@@ -633,6 +681,7 @@ static void fmt_expr_inner(Buf *b, const Node *n, const char *src)
         char *t = tok_text(n, src);
         strbuf_append(b, t);
         free(t);
+        if (n->kind == NODE_IDENT) fmt_expand_note(b, n, src);   /* --expand */
         break;
     }
     case NODE_TYPE_IDENT:
@@ -672,7 +721,9 @@ static void fmt_expr_inner(Buf *b, const Node *n, const char *src)
             if (pl) strbuf_putc(b, '(');
             fmt_expr(b, n->children[0], src);
             if (pl) strbuf_putc(b, ')');
+            if (g_opts.pretty) strbuf_putc(b, ' ');   /* --pretty: `a + b` */
             strbuf_append(b, op_str(n->op));
+            if (g_opts.pretty) strbuf_putc(b, ' ');
             if (pr) strbuf_putc(b, '(');
             fmt_expr(b, n->children[1], src);
             if (pr) strbuf_putc(b, ')');
@@ -899,21 +950,22 @@ static void fmt_expr_inner(Buf *b, const Node *n, const char *src)
     case NODE_IF_STMT: {
         /* 131.37 / A1: `if` in expression position (bind, return, argument).
          * Inline, `;`-separated bodies; `el` / `el if` chain walked flat. */
+        int p = g_opts.pretty;   /* --pretty: `if (a) { x } el { y }` */
         for (const Node *c = n;;) {
-            strbuf_append(b, "if(");
+            strbuf_append(b, p ? "if (" : "if(");
             if (c->child_count > 0) fmt_expr(b, c->children[0], src);
-            strbuf_append(b, "){");
+            strbuf_append(b, p ? ") { " : "){");
             if (c->child_count > 1) fmt_inline_stmts(b, c->children[1], src);
-            strbuf_putc(b, '}');
+            strbuf_append(b, p ? " }" : "}");
             if (c->child_count <= 2) break;
             if (c->children[2]->kind == NODE_IF_STMT) {
-                strbuf_append(b, "el ");
+                strbuf_append(b, p ? " el " : "el ");
                 c = c->children[2];
                 continue;
             }
-            strbuf_append(b, "el{");
+            strbuf_append(b, p ? " el { " : "el{");
             fmt_inline_stmts(b, c->children[2], src);
-            strbuf_putc(b, '}');
+            strbuf_append(b, p ? " }" : "}");
             break;
         }
         break;
@@ -946,6 +998,10 @@ static void fmt_stmt_list(Buf *b, const Node *n, const char *src, int depth)
         if (i > 0) {
             if (fs_semi_before(node_lo(n->children[i]))) strbuf_putc(b, ';');
             strbuf_putc(b, '\n');
+            /* --pretty: a blank line before a loop or a return */
+            NodeKind k = n->children[i]->kind;
+            if (g_opts.pretty && (k == NODE_LOOP_STMT || k == NODE_RETURN_STMT))
+                strbuf_putc(b, '\n');
         }
         fs_emit_comments_before(b, node_lo(n->children[i]), depth);   /* 131.46 */
         fmt_stmt(b, n->children[i], src, depth);
@@ -961,7 +1017,11 @@ static void fmt_inline_stmts(Buf *b, const Node *n, const char *src)
 {
     if (!n || n->kind != NODE_STMT_LIST) return;
     for (int i = 0; i < n->child_count; i++) {
-        if (i > 0) strbuf_putc(b, fs_semi_before(node_lo(n->children[i])) ? ';' : ' ');
+        if (i > 0) {
+            int semi = fs_semi_before(node_lo(n->children[i]));
+            if (semi) strbuf_putc(b, ';');
+            if (!semi || g_opts.pretty) strbuf_putc(b, ' ');
+        }
         if (n->children[i] && n->children[i]->kind == NODE_IF_STMT)
             fmt_expr(b, n->children[i], src);     /* nested if-expr: stay inline */
         else
@@ -1013,6 +1073,7 @@ static void fmt_stmt(Buf *b, const Node *n, const char *src, int depth)
         }
         if (n->child_count > 1)
             fmt_expr(b, n->children[n->child_count - 1], src);
+        fmt_bind_note(b, n, src);   /* --expand */
         break;
     case NODE_ASSIGN_STMT:
         /* name = expr */
@@ -1021,8 +1082,9 @@ static void fmt_stmt(Buf *b, const Node *n, const char *src, int depth)
             char *name = tok_text(n->children[0], src);
             strbuf_append(b, name);
             free(name);
+            fmt_expand_note(b, n->children[0], src);
         }
-        strbuf_append(b, "=");
+        strbuf_append(b, g_opts.pretty ? " = " : "=");
         if (n->child_count > 1)
             fmt_expr(b, n->children[1], src);
         break;
@@ -1105,7 +1167,7 @@ static void fmt_stmt(Buf *b, const Node *n, const char *src, int depth)
                         strbuf_append(b, name);
                         free(name);
                     }
-                    strbuf_putc(b, '=');
+                    strbuf_append(b, g_opts.pretty ? " = " : "=");
                     if (init->child_count > 1)
                         fmt_expr(b, init->children[1], src);
                 }
@@ -1123,7 +1185,7 @@ static void fmt_stmt(Buf *b, const Node *n, const char *src, int depth)
                     strbuf_append(b, name);
                     free(name);
                 }
-                strbuf_putc(b, '=');
+                strbuf_append(b, g_opts.pretty ? " = " : "=");
                 if (step->child_count > 1)
                     fmt_expr(b, step->children[1], src);
             }
@@ -1355,7 +1417,7 @@ static void fmt_decl(Buf *b, const Node *n, const char *src)
  * on error.  Declarations are semicolon-separated with blank lines
  * between non-module top-level items.  The caller must free() the result.
  */
-char *tkc_format(const Node *root, const char *src)
+static char *fmt_program(const Node *root, const char *src)
 {
     if (!root || root->kind != NODE_PROGRAM || !src) return NULL;
 
@@ -1399,6 +1461,12 @@ char *tkc_format(const Node *root, const char *src)
     fs_free(g_fs);
     g_fs = NULL;
     return strbuf_take(&b);
+}
+
+char *tkc_format(const Node *root, const char *src)
+{
+    g_opts.pretty = g_opts.expand = 0;
+    return fmt_program(root, src);
 }
 
 /* fmt_is_word — is `c` an identifier/word char (letters, digits, underscore)? */
@@ -1563,6 +1631,27 @@ int tkc_fmt_changed_at(const char *src, int src_len, const char *out, int out_le
     return at;
 }
 
+int tkc_fmt_unkeepable_comment_at(const char *src, int src_len)
+{
+    if (!src) return -1;
+    FmtSrc *fs = fs_build(src, src_len);
+    if (!fs) return 0;
+    int at = -1;
+    for (int k = 0; k < fs->ncomments && at < 0; k++) {
+        const FmtComment *c = &fs->comments[k];
+        if (!c->is_line) continue;
+        int t, e;
+        fmt_line_comment_text(src, c->start, c->len, &t, &e);
+        for (int q = t; q + 1 < e; q++)
+            if ((src[q] == '(' && src[q + 1] == '*') || (src[q] == '*' && src[q + 1] == ')')) {
+                at = c->start;
+                break;
+            }
+    }
+    fs_free(fs);
+    return at;
+}
+
 /* ══════════════════════════════════════════════════════════════════════
  * Pretty-print / expand mode (story 10.8.2)
  *
@@ -1608,10 +1697,8 @@ static const char *expand_ident(const char *name)
 }
 
 /* Check if a node is a loop counter variable (used in loop init). */
-static int is_loop_counter(const Node *n, const char *src,
-                           const Node *root)
+static int is_loop_counter(const Node *n, const char *src)
 {
-    (void)root;
     /* Simple heuristic: single-letter ident used anywhere is a potential
        counter, but we check the name matches common loop vars. */
     if (!n || n->tok_len <= 0) return 0;
@@ -1623,706 +1710,47 @@ static int is_loop_counter(const Node *n, const char *src,
             strcmp(name, "k") == 0);
 }
 
-/* ── Pretty forward declarations ─────────────────────────────────── */
+/* ── --expand notes (131.160: hooks in the one walker) ──────────── */
 
-static void pfmt_expr(Buf *b, const Node *n, const char *src,
-                       FmtOptions opts, const Node *root);
-static void pfmt_type_expr(Buf *b, const Node *n, const char *src);
-static void pfmt_stmt(Buf *b, const Node *n, const char *src,
-                       int depth, FmtOptions opts, const Node *root);
-static void pfmt_stmt_list(Buf *b, const Node *n, const char *src,
-                            int depth, FmtOptions opts, const Node *root);
-
-/* ── Pretty type expression (same as canonical — types don't expand) */
-
-static void pfmt_type_expr(Buf *b, const Node *n, const char *src)
+/* fmt_expand_note — --expand: after an identifier, its expansion as an
+ * inline (* note *), so the output is still the program (story 131.164). */
+static void fmt_expand_note(Buf *b, const Node *n, const char *src)
 {
-    fmt_type_expr(b, n, src);
-}
-
-/* ── Pretty expression formatting ────────────────────────────────── */
-
-/* Emit an identifier with optional expansion comment. */
-static void pfmt_ident(Buf *b, const Node *n, const char *src,
-                        FmtOptions opts, const Node *root)
-{
+    if (!g_opts.expand || !n) return;
     char *name = tok_text(n, src);
-    strbuf_append(b, name);
-    if (opts.expand) {
-        const char *exp = expand_ident(name);
-        /* Context-aware: loop counters expand to "index" variants */
-        if (!exp && is_loop_counter(n, src, root)) {
-            exp = "index";
-        }
-        if (exp) {
-            strbuf_append(b, " /* ");
-            strbuf_append(b, exp);
-            strbuf_append(b, " */");
-        }
+    const char *exp = expand_ident(name);
+    if (!exp && is_loop_counter(n, src)) exp = "index";
+    if (exp) {
+        strbuf_append(b, " (* ");
+        strbuf_append(b, exp);
+        strbuf_append(b, " *)");
     }
     free(name);
 }
 
-static void pfmt_expr_inner(Buf *b, const Node *n, const char *src,
-                             FmtOptions opts, const Node *root);
-
-/* pfmt_inline_stmts — one-line body of an expression-form `if` (131.46). */
-static void pfmt_inline_stmts(Buf *b, const Node *n, const char *src,
-                              FmtOptions opts, const Node *root)
+/* fmt_bind_note — --expand: after `let x=v`, the name's expansion and the
+ * type a literal value has. */
+static void fmt_bind_note(Buf *b, const Node *n, const char *src)
 {
-    if (!n || n->kind != NODE_STMT_LIST) return;
-    for (int i = 0; i < n->child_count; i++) {
-        if (i > 0) { strbuf_putc(b, ';'); if (opts.pretty) strbuf_putc(b, ' '); }
-        if (n->children[i] && n->children[i]->kind == NODE_IF_STMT)
-            pfmt_expr(b, n->children[i], src, opts, root);
-        else
-            pfmt_stmt(b, n->children[i], src, 0, opts, root);
+    if (!g_opts.expand || n->child_count < 1) return;
+    char *name = tok_text(n->children[0], src);
+    const char *exp = expand_ident(name);
+    const char *type_hint = NULL;
+    if (n->child_count > 1) {
+        const Node *rhs = n->children[n->child_count - 1];
+        if (rhs->kind == NODE_INT_LIT) type_hint = "i64";
+        else if (rhs->kind == NODE_FLOAT_LIT) type_hint = "f64";
+        else if (rhs->kind == NODE_STR_LIT) type_hint = "str";
+        else if (rhs->kind == NODE_BOOL_LIT) type_hint = "bool";
     }
-}
-
-/* pfmt_expr — 131.46: re-emit the grouping parens the source had around `n`. */
-static void pfmt_expr(Buf *b, const Node *n, const char *src,
-                       FmtOptions opts, const Node *root)
-{
-    if (!n) return;
-    int layers = src_paren_layers(n);
-    for (int i = 0; i < layers; i++) strbuf_putc(b, '(');
-    pfmt_expr_inner(b, n, src, opts, root);
-    for (int i = 0; i < layers; i++) strbuf_putc(b, ')');
-}
-
-static void pfmt_expr_inner(Buf *b, const Node *n, const char *src,
-                             FmtOptions opts, const Node *root)
-{
-    if (!n) return;
-    switch (n->kind) {
-    case NODE_INT_LIT:
-    case NODE_FLOAT_LIT:
-    case NODE_STR_LIT:
-    case NODE_BOOL_LIT: {
-        char *t = tok_text(n, src);
-        strbuf_append(b, t);
-        free(t);
-        break;
+    if (exp || type_hint) {
+        strbuf_append(b, " (* ");
+        if (exp) strbuf_append(b, exp);
+        if (exp && type_hint) strbuf_putc(b, ':');
+        if (type_hint) strbuf_append(b, type_hint);
+        strbuf_append(b, " *)");
     }
-    case NODE_IDENT:
-        pfmt_ident(b, n, src, opts, root);
-        break;
-    case NODE_TYPE_IDENT:
-        emit_type_ident(b, n, src);
-        break;
-    case NODE_FUNC_REF: {
-        strbuf_putc(b, '&');
-        char *t = tok_text(n, src);
-        strbuf_append(b, t);
-        free(t);
-        break;
-    }
-    case NODE_SPAWN_EXPR:
-        strbuf_append(b, "spawn ");
-        if (n->child_count > 0) pfmt_expr(b, n->children[0], src, opts, root);
-        break;
-    case NODE_SC_TASK_EXPR:   /* 127.569: `sc E` */
-        strbuf_append(b, "sc ");
-        if (n->child_count > 0) pfmt_expr(b, n->children[0], src, opts, root);
-        break;
-    case NODE_SC_TYPE:        /* 127.569 */
-        pfmt_type_expr(b, n, src);
-        break;
-    case NODE_BINARY_EXPR:
-        if (n->child_count >= 2) {
-            int pl = needs_paren(n->children[0], n->op, 0) && !src_paren_layers(n->children[0]);
-            int pr = needs_paren(n->children[1], n->op, 1) && !src_paren_layers(n->children[1]);
-            if (pl) strbuf_putc(b, '(');
-            pfmt_expr(b, n->children[0], src, opts, root);
-            if (pl) strbuf_putc(b, ')');
-            if (opts.pretty) {
-                strbuf_putc(b, ' ');
-                strbuf_append(b, op_str(n->op));
-                strbuf_putc(b, ' ');
-            } else {
-                strbuf_append(b, op_str(n->op));
-            }
-            if (pr) strbuf_putc(b, '(');
-            pfmt_expr(b, n->children[1], src, opts, root);
-            if (pr) strbuf_putc(b, ')');
-        }
-        break;
-    case NODE_UNARY_EXPR:
-        strbuf_append(b, op_str(n->op));
-        if (n->child_count > 0) {
-            int pc = needs_paren(n->children[0], TK_ERROR, 0) && !src_paren_layers(n->children[0]);
-            if (pc) strbuf_putc(b, '(');
-            pfmt_expr(b, n->children[0], src, opts, root);
-            if (pc) strbuf_putc(b, ')');
-        }
-        break;
-    case NODE_CALL_EXPR:
-        if (n->child_count > 0)
-            pfmt_expr(b, n->children[0], src, opts, root);
-        strbuf_putc(b, '(');
-        for (int i = 1; i < n->child_count; i++) {
-            if (i > 1) {
-                strbuf_putc(b, ';');
-                if (opts.pretty) strbuf_putc(b, ' ');
-            }
-            pfmt_expr(b, n->children[i], src, opts, root);
-        }
-        strbuf_putc(b, ')');
-        break;
-    case NODE_CAST_EXPR:
-        if (n->child_count > 0) {
-            const Node *c = n->children[0];
-            int pc = (c->kind == NODE_BINARY_EXPR || c->kind == NODE_UNARY_EXPR) && !src_paren_layers(c);
-            if (pc) strbuf_putc(b, '(');
-            pfmt_expr(b, c, src, opts, root);
-            if (pc) strbuf_putc(b, ')');
-        }
-        strbuf_append(b, " as ");
-        if (n->child_count > 1)
-            pfmt_type_expr(b, n->children[1], src);
-        break;
-    case NODE_PROPAGATE_EXPR:
-        if (n->child_count > 0)
-            pfmt_expr(b, n->children[0], src, opts, root);
-        strbuf_putc(b, '!');
-        if (n->child_count > 1)
-            pfmt_type_expr(b, n->children[1], src);
-        break;
-    case NODE_INDEX_EXPR:
-        if (n->child_count > 0)
-            pfmt_expr(b, n->children[0], src, opts, root);
-        strbuf_append(b, ".get(");
-        if (n->child_count > 1)
-            pfmt_expr(b, n->children[1], src, opts, root);
-        strbuf_putc(b, ')');
-        break;
-    case NODE_FIELD_EXPR:
-        if (n->child_count > 0)
-            pfmt_expr(b, n->children[0], src, opts, root);
-        strbuf_putc(b, '.');
-        if (n->child_count > 1) {
-            char *t = tok_text(n->children[1], src);
-            strbuf_append(b, t);
-            free(t);
-        }
-        break;
-    case NODE_ARRAY_LIT:
-        strbuf_append(b, "@(");
-        for (int i = 0; i < n->child_count; i++) {
-            if (i > 0) {
-                strbuf_putc(b, ';');
-                if (opts.pretty) strbuf_putc(b, ' ');
-            }
-            pfmt_expr(b, n->children[i], src, opts, root);
-        }
-        strbuf_putc(b, ')');
-        break;
-    case NODE_MAP_LIT:
-        strbuf_append(b, "@(");
-        for (int i = 0; i < n->child_count; i++) {
-            if (i > 0) {
-                strbuf_putc(b, ';');
-                if (opts.pretty) strbuf_putc(b, ' ');
-            }
-            const Node *entry = n->children[i];
-            if (entry->kind == NODE_MAP_ENTRY && entry->child_count >= 2) {
-                pfmt_expr(b, entry->children[0], src, opts, root);
-                strbuf_putc(b, ':');
-                pfmt_expr(b, entry->children[1], src, opts, root);
-            }
-        }
-        strbuf_putc(b, ')');
-        break;
-    case NODE_STRUCT_LIT: {
-        int sigil = has_sigil(n, src);
-        if (sigil) strbuf_putc(b, '$');
-        char *t = tok_text(n, src);
-        strbuf_append(b, t);
-        free(t);
-        strbuf_append(b, sigil ? "{" : " {");
-        for (int i = 0; i < n->child_count; i++) {
-            if (i > 0) {
-                strbuf_putc(b, ';');
-                if (opts.pretty) strbuf_putc(b, ' ');
-            }
-            const Node *fi = n->children[i];
-            if (fi->kind == NODE_FIELD_INIT) {
-                if (has_sigil(fi, src)) strbuf_putc(b, '$');
-                char *fn = tok_text(fi, src);
-                strbuf_append(b, fn);
-                free(fn);
-                strbuf_putc(b, ':');
-                if (fi->child_count > 0)
-                    pfmt_expr(b, fi->children[0], src, opts, root);
-            }
-        }
-        strbuf_putc(b, '}');
-        break;
-    }
-    case NODE_MATCH_STMT: {
-        strbuf_append(b, "mt ");
-        if (n->child_count > 0)
-            pfmt_expr(b, n->children[0], src, opts, root);
-        strbuf_append(b, " {");
-        for (int i = 1; i < n->child_count; i++) {
-            if (i > 1) {
-                strbuf_putc(b, ';');
-                if (opts.pretty) strbuf_putc(b, ' ');
-            }
-            const Node *arm = n->children[i];
-            if (arm->kind == NODE_MATCH_ARM) {
-                if (arm->child_count > 0)
-                    emit_type_ident(b, arm->children[0], src);
-                strbuf_putc(b, ':');
-                if (arm->child_count > 1) {
-                    char *bt = tok_text(arm->children[1], src);
-                    strbuf_append(b, bt);
-                    free(bt);
-                }
-                if (arm->child_count > 2) {
-                    strbuf_putc(b, ' ');
-                    const Node *body = arm->children[2];
-                    if (body->kind == NODE_RETURN_STMT) {
-                        strbuf_putc(b, '<');
-                        if (body->child_count > 0) pfmt_expr(b, body->children[0], src, opts, root);
-                    } else {
-                        pfmt_expr(b, body, src, opts, root);
-                    }
-                }
-            }
-        }
-        strbuf_putc(b, '}');
-        break;
-    }
-    case NODE_CLOSURE: {
-        strbuf_append(b, "fn(");
-        int ci = 0;
-        int first_param = 1;
-        while (ci < n->child_count && n->children[ci]->kind == NODE_PARAM) {
-            if (!first_param) {
-                strbuf_putc(b, ';');
-                if (opts.pretty) strbuf_putc(b, ' ');
-            }
-            first_param = 0;
-            const Node *pm = n->children[ci];
-            if (pm->child_count > 0) {
-                char *pn = tok_text(pm->children[0], src);
-                strbuf_append(b, pn);
-                free(pn);
-            }
-            strbuf_putc(b, ':');
-            if (pm->child_count > 1)
-                pfmt_type_expr(b, pm->children[1], src);
-            ci++;
-        }
-        strbuf_putc(b, ')');
-        if (ci < n->child_count && n->children[ci]->kind == NODE_RETURN_SPEC) {
-            strbuf_putc(b, ':');
-            fmt_return_spec(b, n->children[ci], src);
-            ci++;
-        }
-        if (ci < n->child_count && n->children[ci]->kind == NODE_STMT_LIST) {
-            strbuf_putc(b, '{');
-            const Node *body = n->children[ci];
-            if (body->child_count > 0) {
-                strbuf_putc(b, '\n');
-                pfmt_stmt_list(b, body, src, 1, opts, root);
-                strbuf_putc(b, '\n');
-            }
-            strbuf_putc(b, '}');
-        }
-        break;
-    }
-    case NODE_IF_STMT: {
-        /* 131.46: `if` in expression position (bind, return, argument) —
-         * inline bodies, `el` / `el if` chain walked flat (see fmt_expr). */
-        for (const Node *c = n;;) {
-            strbuf_append(b, opts.pretty ? "if (" : "if(");
-            if (c->child_count > 0) pfmt_expr(b, c->children[0], src, opts, root);
-            strbuf_append(b, opts.pretty ? ") { " : "){");
-            if (c->child_count > 1) pfmt_inline_stmts(b, c->children[1], src, opts, root);
-            strbuf_append(b, opts.pretty ? " }" : "}");
-            if (c->child_count <= 2) break;
-            if (c->children[2]->kind == NODE_IF_STMT) {
-                strbuf_append(b, opts.pretty ? " el " : "el ");
-                c = c->children[2];
-                continue;
-            }
-            strbuf_append(b, opts.pretty ? " el { " : "el{");
-            pfmt_inline_stmts(b, c->children[2], src, opts, root);
-            strbuf_append(b, opts.pretty ? " }" : "}");
-            break;
-        }
-        break;
-    }
-    case NODE_EXPR_STMT:
-        if (n->child_count > 0)
-            pfmt_expr(b, n->children[0], src, opts, root);
-        break;
-    default: {
-        char *t = tok_text(n, src);
-        strbuf_append(b, t);
-        free(t);
-        break;
-    }
-    }
-}
-
-/* ── Pretty statement formatting ─────────────────────────────────── */
-
-static void pfmt_stmt_list(Buf *b, const Node *n, const char *src,
-                            int depth, FmtOptions opts, const Node *root)
-{
-    if (!n || n->kind != NODE_STMT_LIST) return;
-    for (int i = 0; i < n->child_count; i++) {
-        if (i > 0) strbuf_append(b, ";\n");   /* 131.37: statements are ';'-separated */
-        /* Pretty: blank line before loops and returns (except first stmt) */
-        if (opts.pretty && i > 0) {
-            NodeKind k = n->children[i]->kind;
-            if (k == NODE_LOOP_STMT || k == NODE_RETURN_STMT)
-                strbuf_putc(b, '\n');
-        }
-        fs_emit_comments_before(b, node_lo(n->children[i]), depth);   /* 131.46 */
-        pfmt_stmt(b, n->children[i], src, depth, opts, root);
-    }
-    if (n->child_count > 0)
-        fs_emit_trailing_comments(b, fs_block_end(n->children[n->child_count - 1]), depth);
-}
-
-/* Emit a bind/mut_bind with optional expand comment showing type info. */
-static void pfmt_bind(Buf *b, const Node *n, const char *src,
-                       int depth, FmtOptions opts, int is_mut,
-                       const Node *root)
-{
-    buf_indent(b, depth);
-    strbuf_append(b, "let ");
-    if (n->child_count > 0) {
-        char *name = tok_text(n->children[0], src);
-        strbuf_append(b, name);
-        free(name);
-    }
-    if (n->child_count > 2) {                 /* 131.46: `let x:T=…` */
-        strbuf_putc(b, ':');
-        pfmt_type_expr(b, n->children[1], src);
-    }
-    strbuf_putc(b, '=');
-    if (is_mut) strbuf_append(b, "mut.");
-    if (n->child_count > 1)
-        pfmt_expr(b, n->children[n->child_count - 1], src, opts, root);
-
-    /* --expand: show identifier expansion and/or inferred type as comment */
-    if (opts.expand && n->child_count > 0) {
-        char *name = tok_text(n->children[0], src);
-        const char *exp = expand_ident(name);
-
-        /* Detect simple type from RHS: integer literal -> i64 */
-        const char *type_hint = NULL;
-        if (n->child_count > 1) {
-            const Node *rhs = n->children[n->child_count - 1];
-            if (rhs->kind == NODE_INT_LIT) type_hint = "i64";
-            else if (rhs->kind == NODE_FLOAT_LIT) type_hint = "f64";
-            else if (rhs->kind == NODE_STR_LIT) type_hint = "str";
-            else if (rhs->kind == NODE_BOOL_LIT) type_hint = "bool";
-        }
-
-        if (exp || type_hint) {
-            strbuf_append(b, " /* ");
-            if (exp) strbuf_append(b, exp);
-            if (exp && type_hint) strbuf_putc(b, ':');
-            if (type_hint) strbuf_append(b, type_hint);
-            strbuf_append(b, " */");
-        }
-        free(name);
-    }
-}
-
-static void pfmt_stmt(Buf *b, const Node *n, const char *src,
-                       int depth, FmtOptions opts, const Node *root)
-{
-    if (!n) return;
-    switch (n->kind) {
-    case NODE_BIND_STMT:
-        pfmt_bind(b, n, src, depth, opts, 0, root);
-        break;
-    case NODE_MUT_BIND_STMT:
-        pfmt_bind(b, n, src, depth, opts, 1, root);
-        break;
-    case NODE_ASSIGN_STMT:
-        buf_indent(b, depth);
-        if (n->child_count > 0)
-            pfmt_ident(b, n->children[0], src, opts, root);
-        if (opts.pretty)
-            strbuf_append(b, " = ");
-        else
-            strbuf_putc(b, '=');
-        if (n->child_count > 1)
-            pfmt_expr(b, n->children[1], src, opts, root);
-        break;
-    case NODE_RETURN_STMT:
-        buf_indent(b, depth);
-        if (src[n->tok_start] == 'r') strbuf_append(b, n->child_count > 0 ? "rt " : "rt");
-        else strbuf_putc(b, '<');
-        if (n->child_count > 0)
-            pfmt_expr(b, n->children[0], src, opts, root);
-        break;
-    case NODE_BREAK_STMT:
-        buf_indent(b, depth);
-        strbuf_append(b, "br");
-        break;
-    case NODE_IF_STMT: {
-        buf_indent(b, depth);
-        /* 127.23: `el if` chains — see fmt_stmt. */
-        for (const Node *c = n;;) {
-            strbuf_append(b, "if (");
-            if (c->child_count > 0)
-                pfmt_expr(b, c->children[0], src, opts, root);
-            strbuf_append(b, ") {");
-            if (c->child_count > 1) {
-                strbuf_putc(b, '\n');
-                pfmt_stmt_list(b, c->children[1], src, depth + 1, opts, root);
-                strbuf_putc(b, '\n');
-            }
-            buf_indent(b, depth);
-            strbuf_putc(b, '}');
-            if (c->child_count <= 2) break;
-            if (c->children[2]->kind == NODE_IF_STMT) {
-                strbuf_append(b, " el ");
-                c = c->children[2];
-                continue;
-            }
-            strbuf_append(b, " el {");
-            strbuf_putc(b, '\n');
-            pfmt_stmt_list(b, c->children[2], src, depth + 1, opts, root);
-            strbuf_putc(b, '\n');
-            buf_indent(b, depth);
-            strbuf_putc(b, '}');
-            break;
-        }
-        break;
-    }
-    case NODE_LOOP_STMT: {
-        buf_indent(b, depth);
-        int is_while = (n->child_count >= 1 &&
-                        n->children[0]->kind != NODE_LOOP_INIT);
-        if (is_while) {
-            /* while-loop form: lp(expr){body} */
-            strbuf_append(b, "lp (");
-            pfmt_expr(b, n->children[0], src, opts, root);
-            strbuf_append(b, ") {");
-            if (n->child_count > 1) {
-                strbuf_putc(b, '\n');
-                pfmt_stmt_list(b, n->children[1], src, depth + 1, opts, root);
-                strbuf_putc(b, '\n');
-            }
-        } else {
-            strbuf_append(b, "lp (");
-            if (n->child_count > 0) {
-                const Node *init = n->children[0];
-                if (init->kind == NODE_LOOP_INIT) {
-                    if (init->op == TK_KW_LET)
-                        strbuf_append(b, "let ");
-                    if (init->child_count > 0) {
-                        char *name = tok_text(init->children[0], src);
-                        strbuf_append(b, name);
-                        free(name);
-                    }
-                    if (opts.pretty)
-                        strbuf_append(b, " = ");
-                    else
-                        strbuf_putc(b, '=');
-                    if (init->child_count > 1)
-                        pfmt_expr(b, init->children[1], src, opts, root);
-                }
-            }
-            strbuf_append(b, "; ");
-            if (n->child_count > 1)
-                pfmt_expr(b, n->children[1], src, opts, root);
-            strbuf_append(b, "; ");
-            if (n->child_count > 2) {
-                const Node *step = n->children[2];
-                if (step->child_count > 0) {
-                    char *name = tok_text(step->children[0], src);
-                    strbuf_append(b, name);
-                    free(name);
-                }
-                if (opts.pretty)
-                    strbuf_append(b, " = ");
-                else
-                    strbuf_putc(b, '=');
-                if (step->child_count > 1)
-                    pfmt_expr(b, step->children[1], src, opts, root);
-            }
-            strbuf_append(b, ") {");
-            if (n->child_count > 3) {
-                strbuf_putc(b, '\n');
-                pfmt_stmt_list(b, n->children[3], src, depth + 1, opts, root);
-                strbuf_putc(b, '\n');
-            }
-        }
-        buf_indent(b, depth);
-        strbuf_putc(b, '}');
-        break;
-    }
-    case NODE_ARENA_STMT: {
-        buf_indent(b, depth);
-        strbuf_append(b, "{arena");
-        if (n->child_count > 0) {
-            strbuf_putc(b, '\n');
-            pfmt_stmt_list(b, n->children[0], src, depth + 1, opts, root);
-            strbuf_putc(b, '\n');
-        }
-        buf_indent(b, depth);
-        strbuf_putc(b, '}');
-        break;
-    }
-    case NODE_SCOPE_STMT: {
-        buf_indent(b, depth);
-        strbuf_append(b, "sc {");
-        if (n->child_count > 0) {
-            strbuf_putc(b, '\n');
-            pfmt_stmt_list(b, n->children[0], src, depth + 1, opts, root);
-            strbuf_putc(b, '\n');
-        }
-        buf_indent(b, depth);
-        strbuf_putc(b, '}');
-        break;
-    }
-    case NODE_EXPR_STMT:
-        buf_indent(b, depth);
-        if (n->child_count > 0)
-            pfmt_expr(b, n->children[0], src, opts, root);
-        break;
-    default:
-        break;
-    }
-}
-
-/* ── Pretty module path / return spec (reuse canonical versions) ── */
-
-/* ── Pretty top-level declaration formatting ──────────────────────── */
-
-static void pfmt_decl(Buf *b, const Node *n, const char *src,
-                       FmtOptions opts, const Node *root)
-{
-    if (!n) return;
-    switch (n->kind) {
-    case NODE_MODULE:
-        strbuf_append(b, "m=");
-        if (n->child_count > 0)
-            fmt_module_path(b, n->children[0], src);
-        break;
-    case NODE_IMPORT: {
-        strbuf_append(b, "i=");
-        if (n->child_count > 0) {
-            char *alias = tok_text(n->children[0], src);
-            strbuf_append(b, alias);
-            free(alias);
-        }
-        strbuf_putc(b, ':');
-        if (n->child_count > 1)
-            fmt_module_path(b, n->children[1], src);
-        if (n->child_count > 2) {
-            strbuf_putc(b, ' ');
-            char *ver = tok_text(n->children[2], src);
-            strbuf_append(b, ver);
-            free(ver);
-        }
-        break;
-    }
-    case NODE_TYPE_DECL: {
-        strbuf_append(b, "t=");
-        int sigil = n->child_count > 0 && has_sigil(n->children[0], src);
-        if (n->child_count > 0) {
-            if (sigil) strbuf_putc(b, '$');
-            char *name = tok_text(n->children[0], src);
-            strbuf_append(b, name);
-            free(name);
-        }
-        strbuf_append(b, sigil ? "{" : " {");
-        if (n->child_count > 1) {
-            const Node *fields = n->children[1];
-            for (int i = 0; i < fields->child_count; i++) {
-                if (i > 0) strbuf_putc(b, ';');
-                strbuf_putc(b, '\n');
-                buf_indent(b, 1);
-                const Node *f = fields->children[i];
-                if (f->op == TK_DOLLAR) strbuf_putc(b, '$');
-                char *fname = tok_text(f, src);
-                strbuf_append(b, fname);
-                free(fname);
-                strbuf_putc(b, ':');
-                if (f->child_count > 0)
-                    pfmt_type_expr(b, f->children[0], src);
-            }
-        }
-        strbuf_putc(b, '\n');
-        strbuf_putc(b, '}');
-        break;
-    }
-    case NODE_CONST_DECL: {
-        if (n->child_count > 0) {
-            char *name = tok_text(n->children[0], src);
-            strbuf_append(b, name);
-            free(name);
-        }
-        strbuf_putc(b, '=');
-        if (n->child_count > 1)
-            pfmt_expr(b, n->children[1], src, opts, root);
-        strbuf_putc(b, ':');
-        if (n->child_count > 2)
-            pfmt_type_expr(b, n->children[2], src);
-        break;
-    }
-    case NODE_FUNC_DECL: {
-        strbuf_append(b, "f=");
-        if (n->child_count < 1) break;
-        char *name = tok_text(n->children[0], src);
-        strbuf_append(b, name);
-        free(name);
-        strbuf_putc(b, '(');
-
-        int pi = 1;
-        int first_param = 1;
-        while (pi < n->child_count && n->children[pi]->kind == NODE_PARAM) {
-            if (!first_param) {
-                strbuf_putc(b, ';');
-                strbuf_putc(b, ' ');
-            }
-            first_param = 0;
-            const Node *pm = n->children[pi];
-            if (pm->child_count > 0) {
-                char *pn = tok_text(pm->children[0], src);
-                strbuf_append(b, pn);
-                free(pn);
-            }
-            strbuf_putc(b, ':');
-            if (pm->child_count > 1)
-                pfmt_type_expr(b, pm->children[1], src);
-            pi++;
-        }
-        strbuf_append(b, "):");
-
-        if (pi < n->child_count && n->children[pi]->kind == NODE_RETURN_SPEC) {
-            fmt_return_spec(b, n->children[pi], src);
-            pi++;
-        }
-
-        if (pi < n->child_count && n->children[pi]->kind == NODE_STMT_LIST) {
-            strbuf_append(b, " {");
-            const Node *body = n->children[pi];
-            if (body->child_count > 0) {
-                strbuf_putc(b, '\n');
-                pfmt_stmt_list(b, body, src, 1, opts, root);
-                strbuf_putc(b, '\n');
-            }
-            strbuf_putc(b, '}');
-        }
-        break;
-    }
-    default:
-        break;
-    }
+    free(name);
 }
 
 /* ── Public API — pretty format ──────────────────────────────────── */
@@ -2330,43 +1758,18 @@ static void pfmt_decl(Buf *b, const Node *n, const char *src,
 /*
  * tkc_format_pretty — Format a program AST with optional pretty/expand modes.
  *
- * When opts.pretty is set, spaces are added around binary operators and
- * blank lines inserted before loops and returns.  When opts.expand is
- * set, abbreviated identifiers receive inline expansion comments
- * (e.g. abbreviated "i" gets an inline comment showing "index").
+ * 131.160: the same walker as tkc_format, so --pretty, like --fmt, changes
+ * layout and never tokens (the driver declines with E9037 otherwise).
+ * opts.pretty adds spaces around binary operators and `=` of an assignment
+ * or loop clause, spaces inside an expression-`if`'s braces, and a blank line
+ * before a loop or a return.  opts.expand adds identifier-expansion notes as
+ * (* comments *), which are not tokens (131.164).
  * Returns a malloc'd string; caller must free().
  */
 char *tkc_format_pretty(const Node *root, const char *src, FmtOptions opts)
 {
-    if (!root || root->kind != NODE_PROGRAM || !src) return NULL;
-
-    Buf b = TK_STRBUF_INIT;
-    g_fs = fs_build(src, (int)strlen(src));   /* 131.46: parens + comments */
-
-    int first_decl = 1;
-    int prev_was_module = 0;
-
-    for (int i = 0; i < root->child_count; i++) {
-        const Node *child = root->children[i];
-        if (!child) continue;
-
-        if (!first_decl) {
-            strbuf_append(&b, ";\n");
-            if (!prev_was_module)
-                strbuf_putc(&b, '\n');
-        }
-
-        fs_emit_comments_before(&b, node_lo(child), 0);
-        pfmt_decl(&b, child, src, opts, root);
-        first_decl = 0;
-        prev_was_module = (child->kind == NODE_MODULE);
-    }
-
-    if (b.len > 0)
-        strbuf_putc(&b, '\n');
-    fs_emit_comments_before(&b, INT_MAX, 0);
-
-    fs_free(g_fs);
-    g_fs = NULL;
-    return strbuf_take(&b);
+    g_opts = opts;
+    char *out = fmt_program(root, src);
+    g_opts.pretty = g_opts.expand = 0;
+    return out;
 }

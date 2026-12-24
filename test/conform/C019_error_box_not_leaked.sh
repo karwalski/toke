@@ -128,18 +128,20 @@ ir_hasnt "a record-typed error box does not call malloc" \
 
 # The `!` propagation path synthesised its own 16-byte box (127.56) and leaked
 # it exactly like the returned one.  127.587 made `!` from a std call into a
-# user sum E4076, so the box is reached here through a map lookup's miss,
-# which that check does not judge yet (127.631).
+# user sum E4076, and 127.631 a map lookup's miss, so the box is reached here
+# through an operand the checker leaves untyped (an element of `@()`); the
+# program is only lowered, never run.
 PROP='
 m=t;
 i=io:std.io;
 t=$myerr{$bad:bool};
-f=rd(m:@($str:$str);k:$str):$str!$myerr{
-  let s=m.get(k)!$myerr;
+f=rd(k:i64):$str!$myerr{
+  let a=@();
+  let s=a.get(k)!$myerr;
   <s
 };
 f=main():i64{
-  let r=mt rd(@("a":"x");"c019"){$ok:v v;$err:e "ERR"};
+  let r=mt rd(0){$ok:v v;$err:e "ERR"};
   io.println(r);
   <0
 };'
