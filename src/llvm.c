@@ -223,7 +223,7 @@ typedef struct SctInfo { const Node *task; int nslot; SctSlot *slot; } SctInfo;
  *            failure (C375 check 6), so the box passes through like a slot
  *            wrapper's. */
 typedef struct { int cur_err, reraise, trap, zok; char from[NAME_BUF], to[NAME_BUF]; } PropClass;
-typedef struct { FILE *out; const char *src; Arena *arena; int tmp, str_idx, lbl; int term; int break_lbl; FnSig *fns; int fn_count; int fn_cap; PtrLocal *ptrs; int ptr_count; int ptr_cap; StructInfo *structs; int struct_count; int struct_cap; const char *cur_fn_ret; ImportAlias *imports; int import_count; int import_cap; LocalType *locals; int local_count; int local_cap; GlobalVar *globals; int global_count; int global_cap; NameAlias *aliases; int alias_count; int alias_cap; int name_scope; char *str_globals; int str_globals_len; int str_globals_cap; /* 138.14: grown on demand — a fixed 64 KB buffer cut the IR inside a constant and toke exited 0 */ int str_globals_oom; char cur_fn_name[NAME_BUF]; char cur_fn_err[NAME_BUF]; /* 114.41: current fn's T!$E error type name, or "" */ int cur_fn_err_is_ok; /* 127.700: the current fn is `T!T` with T a scalar or str (fn_err_is_ok) */ int err_box_pending; /* 127.109: the next struct/sum box emitted is THIS fn's error box -> allocate it from the per-thread error buffer, not malloc */ char fwd_decls[TKC_FWD_DECL_SIZE]; int fwd_decls_len; int max_iters; int loop_guard_idx; /* Debug metadata (Story 76.1.5) */ int debug; int dbg_next; int dbg_file; int dbg_cu; int cur_fn_dbg; int dbg_line, dbg_col; /* 127.667: the location the last marker set */ char dbg_source_file[256]; char dbg_source_dir[512]; /* Closure support (Story 76.1.9c) */ NameEnv *names; int closure_idx; char lifted_buf[TKC_LIFTED_BUF_SIZE]; int lifted_len; /* FFI diagnostic (Story 76.1.2d) */ const char *source_file; /* Symbol mangling: module path prefix for function names */ char module_prefix[256]; /* -I search paths for .tki lookup (Story 81b.8) */ const char **search_paths; int search_path_count; /* 114.18/ADR-0006: per-function set of linearly-owned array locals eligible for in-place mutation */ char linear_arr[64][NAME_BUF]; int linear_arr_count; /* 127.108: the module's AST root and the function under analysis, so la_bad_use can consult a user callee's body */ const Node *la_prog; const Node *la_fn; /* 126.8: mut array locals proven to hold strings (mut.@() + string append/assign) → tag @str */ char str_arr[64][NAME_BUF]; int str_arr_count; /* 127.10: let-bound locals proven (by RHS shape) to hold a str; feeds rhs_proves_str_array */ char str_loc[64][NAME_BUF]; int str_loc_count; /* 124.0a: closure lowering — deferred lifted-fn defs + closure-bound-local signatures */ const Node *pend_clos[512]; int pend_clos_count; char (*clos_lname)[NAME_BUF]; const Node **clos_lnode; int *clos_lser; int clos_lcount; int clos_lcap; /* 127.224 item 8: grown on demand — a fixed 64 dropped the 65th closure-bound local in a module, whose call then lowered as its argument (silent wrong value) */ /* 135.16: let-bound fallible values.  The gates that decide whether an ok/err match discriminates on the error channel (114.53/54/55), on the void status word (127.95), or on the value sentinel only ever inspected the `mt` scrutinee WHEN IT WAS A CALL, so `let r=f(); mt r` silently fell back to the sentinel and reported an ok value of 0 as a failure.  A fallible initialiser now records its convention here AND snapshots @tk_current_error into `fall_slot` at the binding, because the global is live state: any later fallible call would overwrite it before the `mt` ran. */ char fall_name[TKC_MAX_FALLIBLE_LOCALS][NAME_BUF]; char fall_slot[TKC_MAX_FALLIBLE_LOCALS][NAME_BUF]; char fall_errty[TKC_MAX_FALLIBLE_LOCALS][NAME_BUF]; unsigned char fall_uce[TKC_MAX_FALLIBLE_LOCALS]; unsigned char fall_zok[TKC_MAX_FALLIBLE_LOCALS]; /* 135.16a: 1 = the slot was minted at a non-fallible `let` because a later assignment is fallible; only an error-channel (uce) assignment may activate it */ unsigned char fall_pre[TKC_MAX_FALLIBLE_LOCALS]; /* 127.665: the binding's `!` classification (classify_propagate on the RHS, at the binding), so `let r=f(); r!$e` decides as `f()!$e` does */ PropClass fall_prop[TKC_MAX_FALLIBLE_LOCALS]; int fall_count; /* 124.0c: locals bound to a function reference (`let g=&add`), per function, so `g(args)` lowers as an indirect call through the stored pointer rather than a call of a global named @g */ char (*fref_lname)[NAME_BUF]; const Node **fref_lnode; int fref_lcount; int fref_lcap; /* closure-bound locals are keyed by the f= they were bound in: clos_lser[i] is that function's serial, fn_serial the current one, in_lifted set while a lifted closure body is emitted */ int fn_serial; int in_lifted; /* 124.0c item 3: closure-bound lets of the current f= whose env is released at its exits (see compute_closure_releases) */ const Node *crel_init[TKC_CREL_MAX]; int crel_count; /* 124.0c item 3: the LLVM name each slot's binding got, so an assignment finds its slot */ char crel_lname[TKC_CREL_MAX][NAME_BUF]; /* 124.0c item 3: locals of the current function that hold a function value (LLVM names), and the one name read in a borrowing position (emit_borrowed) */ char (*fnv_name)[NAME_BUF]; int fnv_count; int fnv_cap; const Node *fnv_borrow; /* 127.245: `<mt ..` in a T!$E fn whose arms yield the error value: that match, and the type its result slot got */ const Node *mt_ret_match; const char *mt_ret_ty; int ret_is_err; /* 127.722: the next `<x` emitted is a failure, x its payload (mt_err_return) */ /* 127.252 (1): demand past the max_locals caps (pointer locals, local types, name aliases) in the current function, reported ONCE at its end by locals_cap_flush -- previously one unlocated E9010 per overflowing local. lov_name dedupes overflowing local-type names so a re-set name is not counted twice; past TKC_LOV_NAMES distinct names the count stops growing, so the reported need stays a lower bound. */ int ptr_over, local_over, alias_over; char lov_name[TKC_LOV_NAMES][NAME_BUF]; int lov_count; /* 127.310: the module's own source, which a constant's literal lives in (c->src is swapped while a string interpolation is lowered) */ const char *mod_src; /* 127.548: the C-ABI adapters (__tk_fvc_<key>) the array combinators (and the task thunks, 127.571) were handed in this module, emitted once each at the module tail */ char (*fvc_key)[32]; int fvc_count; int fvc_cap; /* 127.236: the return slot (runtime-abi.md §5.1).  rs_on: the function being emitted is the body of a @<name>.rs entry point, whose %__rs.arg is the caller's slot (or null); rs_si: its return type; rs_lit: the `<$T{..}` literal about to be built into the slot; rs_nodes/rs_fwd: the call sites of this function proven to own a slot (rs_fwd 1 = forward %__rs.arg); rs_used: emit @__tk_rs_box at the module tail */ int rs_on; const StructInfo *rs_si; const Node *rs_lit; const Node **rs_nodes; unsigned char *rs_fwd; int rs_n; int rs_cap; int rs_used; /* 127.632: uns_tmp[t] is 1 when temporary t holds an unsigned narrow value (emit_expr); grown on the arena */ unsigned char *uns_tmp; int uns_cap; /* 127.571 (ADR-0017): the scope registers (%tN of tk_sc_open) of the sc blocks open at the emission point, innermost last; how many were open where the innermost enclosing loop began (a `br` closes the ones above); the task thunks pending emission; and, while a thunk body is emitted, the thunk, whose env_* operands are read from its environment instead of evaluated */ int *sc_stack; int sc_depth; int sc_cap; int sc_loop_base; struct SctInfo **sct; int sct_count; int sct_cap; const struct SctInfo *sct_cur; int *sct_reg; } Ctx;
+typedef struct { FILE *out; const char *src; Arena *arena; int tmp, str_idx, lbl; int term; int break_lbl; FnSig *fns; int fn_count; int fn_cap; PtrLocal *ptrs; int ptr_count; int ptr_cap; StructInfo *structs; int struct_count; int struct_cap; const char *cur_fn_ret; ImportAlias *imports; int import_count; int import_cap; LocalType *locals; int local_count; int local_cap; GlobalVar *globals; int global_count; int global_cap; NameAlias *aliases; int alias_count; int alias_cap; int name_scope; char *str_globals; int str_globals_len; int str_globals_cap; /* 138.14: grown on demand — a fixed 64 KB buffer cut the IR inside a constant and toke exited 0 */ int str_globals_oom; char cur_fn_name[NAME_BUF]; char cur_fn_err[NAME_BUF]; /* 114.41: current fn's T!$E error type name, or "" */ int cur_fn_err_is_ok; /* 127.700: the current fn is `T!T` with T a scalar or str (fn_err_is_ok) */ int err_box_pending; /* 127.109: the next struct/sum box emitted is THIS fn's error box -> allocate it from the per-thread error buffer, not malloc */ char fwd_decls[TKC_FWD_DECL_SIZE]; int fwd_decls_len; int max_iters; int loop_guard_idx; /* Debug metadata (Story 76.1.5) */ int debug; int dbg_next; int dbg_file; int dbg_cu; int cur_fn_dbg; int dbg_line, dbg_col; /* 127.667: the location the last marker set */ char dbg_source_file[256]; char dbg_source_dir[512]; /* Closure support (Story 76.1.9c) */ NameEnv *names; int closure_idx; char lifted_buf[TKC_LIFTED_BUF_SIZE]; int lifted_len; /* FFI diagnostic (Story 76.1.2d) */ const char *source_file; /* Symbol mangling: module path prefix for function names */ char module_prefix[256]; /* -I search paths for .tki lookup (Story 81b.8) */ const char **search_paths; int search_path_count; /* 114.18/ADR-0006: per-function set of linearly-owned array locals eligible for in-place mutation */ char linear_arr[64][NAME_BUF]; int linear_arr_count; /* 127.108: the module's AST root and the function under analysis, so la_bad_use can consult a user callee's body */ const Node *la_prog; const Node *la_fn; /* 126.8: mut array locals proven to hold strings (mut.@() + string append/assign) → tag @str */ char str_arr[64][NAME_BUF]; int str_arr_count; /* 127.10: let-bound locals proven (by RHS shape) to hold a str; feeds rhs_proves_str_array */ char str_loc[64][NAME_BUF]; int str_loc_count; /* 124.0a: closure lowering — deferred lifted-fn defs + closure-bound-local signatures */ const Node *pend_clos[512]; int pend_clos_count; char (*clos_lname)[NAME_BUF]; const Node **clos_lnode; int *clos_lser; int clos_lcount; int clos_lcap; /* 127.224 item 8: grown on demand — a fixed 64 dropped the 65th closure-bound local in a module, whose call then lowered as its argument (silent wrong value) */ /* 135.16: let-bound fallible values.  The gates that decide whether an ok/err match discriminates on the error channel (114.53/54/55), on the void status word (127.95), or on the value sentinel only ever inspected the `mt` scrutinee WHEN IT WAS A CALL, so `let r=f(); mt r` silently fell back to the sentinel and reported an ok value of 0 as a failure.  A fallible initialiser now records its convention here AND snapshots @tk_current_error into `fall_slot` at the binding, because the global is live state: any later fallible call would overwrite it before the `mt` ran. */ char (*fall_name)[NAME_BUF]; char (*fall_slot)[NAME_BUF]; char (*fall_errty)[NAME_BUF]; unsigned char *fall_uce; /* 127.665: the binding's `!` classification (classify_propagate on the RHS, at the binding), so `let r=f(); r!$e` decides as `f()!$e` does */ PropClass *fall_prop; int fall_count; int fall_cap; /* 127.725: grown on the arena; past a fixed 128 a binding fell back to the value sentinel and lost its error */ /* 124.0c: locals bound to a function reference (`let g=&add`), per function, so `g(args)` lowers as an indirect call through the stored pointer rather than a call of a global named @g */ char (*fref_lname)[NAME_BUF]; const Node **fref_lnode; int fref_lcount; int fref_lcap; /* closure-bound locals are keyed by the f= they were bound in: clos_lser[i] is that function's serial, fn_serial the current one, in_lifted set while a lifted closure body is emitted */ int fn_serial; int in_lifted; /* 124.0c item 3: closure-bound lets of the current f= whose env is released at its exits (see compute_closure_releases) */ const Node *crel_init[TKC_CREL_MAX]; int crel_count; /* 124.0c item 3: the LLVM name each slot's binding got, so an assignment finds its slot */ char crel_lname[TKC_CREL_MAX][NAME_BUF]; /* 124.0c item 3: locals of the current function that hold a function value (LLVM names), and the one name read in a borrowing position (emit_borrowed) */ char (*fnv_name)[NAME_BUF]; int fnv_count; int fnv_cap; const Node *fnv_borrow; /* 127.245: `<mt ..` in a T!$E fn whose arms yield the error value: that match, and the type its result slot got */ const Node *mt_ret_match; const char *mt_ret_ty; int ret_is_err; /* 127.722: the next `<x` emitted is a failure, x its payload (mt_err_return) */ /* 127.252 (1): demand past the max_locals caps (pointer locals, local types, name aliases) in the current function, reported ONCE at its end by locals_cap_flush -- previously one unlocated E9010 per overflowing local. lov_name dedupes overflowing local-type names so a re-set name is not counted twice; past TKC_LOV_NAMES distinct names the count stops growing, so the reported need stays a lower bound. */ int ptr_over, local_over, alias_over; char lov_name[TKC_LOV_NAMES][NAME_BUF]; int lov_count; /* 127.310: the module's own source, which a constant's literal lives in (c->src is swapped while a string interpolation is lowered) */ const char *mod_src; /* 127.548: the C-ABI adapters (__tk_fvc_<key>) the array combinators (and the task thunks, 127.571) were handed in this module, emitted once each at the module tail */ char (*fvc_key)[32]; int fvc_count; int fvc_cap; /* 127.236: the return slot (runtime-abi.md §5.1).  rs_on: the function being emitted is the body of a @<name>.rs entry point, whose %__rs.arg is the caller's slot (or null); rs_si: its return type; rs_lit: the `<$T{..}` literal about to be built into the slot; rs_nodes/rs_fwd: the call sites of this function proven to own a slot (rs_fwd 1 = forward %__rs.arg); rs_used: emit @__tk_rs_box at the module tail */ int rs_on; const StructInfo *rs_si; const Node *rs_lit; const Node **rs_nodes; unsigned char *rs_fwd; int rs_n; int rs_cap; int rs_used; /* 127.632: uns_tmp[t] is 1 when temporary t holds an unsigned narrow value (emit_expr); grown on the arena */ unsigned char *uns_tmp; int uns_cap; /* 127.571 (ADR-0017): the scope registers (%tN of tk_sc_open) of the sc blocks open at the emission point, innermost last; how many were open where the innermost enclosing loop began (a `br` closes the ones above); the task thunks pending emission; and, while a thunk body is emitted, the thunk, whose env_* operands are read from its environment instead of evaluated */ int *sc_stack; int sc_depth; int sc_cap; int sc_loop_base; struct SctInfo **sct; int sct_count; int sct_cap; const struct SctInfo *sct_cur; int *sct_reg; } Ctx;
 
 /*
  * box_alloc (127.109) — which allocator the box about to be emitted comes
@@ -2943,12 +2943,23 @@ static int coerce_value(Ctx *c, int v, const char *src_ty, const char *dst_ty);
 static int emit_expr(Ctx *c, const Node *n);
 static void emit_stmt(Ctx *c, const Node *n);
 static int rs_member(Ctx *c, const Node *call);   /* 127.236 */
+/* 127.725: an `if` or `mt` whose value is an error union, and its error type:
+ * each branch leaves the live channel saying what it yields. */
+typedef struct { int is; const char *ety; } UnionOf;
+static void classify_fallible_call(Ctx *c, const Node *call, int *out_uce,
+                                   int *out_zok, const char **out_err_type);
+static UnionOf union_of(Ctx *c, const Node *n) {
+    UnionOf r = { 0, NULL }; int u = 0, z = 0;
+    classify_fallible_call(c, n, &u, &z, &r.ety);
+    r.is = u || z;
+    return r;
+}
 static void emit_match_arm_body(Ctx *c, const Node *body, const char *res_ty,
-                                int res_slot, int merge_lbl);
+                                int res_slot, int merge_lbl, const UnionOf *un);
 /* A1: expression-`if` helpers (defined after emit_stmt). */
 static const Node *block_tail_expr(const Node *blk);
 static void emit_if_branch_value(Ctx *c, const Node *blk, const char *res_ty,
-                                 int res_slot, int end_lbl);
+                                 int res_slot, int end_lbl, const UnionOf *un);
 /* 127.80: "is this interpolation operand of a type the compiler cannot
  * establish?" — see the definition below expr_struct_type. */
 static int interp_operand_type_unknown(Ctx *c, const Node *e,
@@ -3319,6 +3330,8 @@ static const char *get_llvm_name(Ctx *c, const char *toke_name);
 static int fallible_local_index(Ctx *c, const char *lname);
 static void classify_fallible_call(Ctx *c, const Node *call, int *out_uce,
                                    int *out_zok, const char **out_err_type);
+static int  expr_is_union(Ctx *c, const Node *e);                     /* 127.725 */
+static void publish_union(Ctx *c, const Node *e, int v, const char *whole);
 
 static int la_same_ident(Ctx *c, const Node *a, const Node *b) {
     return a && b && a->tok_len == b->tok_len &&
@@ -3388,6 +3401,25 @@ static int mt_body_is_err_value(Ctx *c, const Node *m, const Node *arm) {
     else { const char *est = expr_struct_type(c, b); if (est) snprintf(rsn, sizeof rsn, "%s", est); }
     return rsn[0] && !strcmp(rsn, c->cur_fn_err);
 }
+/* A node of kind `k` over `b`, at b's place. */
+static Node *node_over(Ctx *c, NodeKind k, const Node *b) {
+    Node *r = (Node *)arena_alloc(c->arena, (int)sizeof *r);
+    Node **kid = (Node **)arena_alloc(c->arena, (int)sizeof *kid);
+    if (!r || !kid) return NULL;
+    memset(r, 0, sizeof *r);
+    kid[0] = (Node *)b;
+    r->kind = k;
+    r->start = b->start; r->line = b->line; r->col = b->col;
+    r->tok_start = b->tok_start; r->tok_len = b->tok_len;
+    r->children = kid; r->child_count = r->child_cap = 1;
+    return r;
+}
+/* 127.725: `u!$E`, the propagation a returned union reads as. */
+static const Node *propagate_of(Ctx *c, const Node *u) {
+    Node *p = node_over(c, NODE_PROPAGATE_EXPR, u);
+    if (p && u->rtype) p->rtype = u->rtype->kind == TY_ERROR_TYPE ? u->rtype->elem : u->rtype;
+    return p;
+}
 /* 127.245 / 127.722: an error-valued arm of a returned match is `<body` with
  * the body as this function's failure: the statement to emit in its place, or
  * NULL for any other arm.  Asked before the arm binds its name.  The arm
@@ -3395,17 +3427,7 @@ static int mt_body_is_err_value(Ctx *c, const Node *m, const Node *arm) {
  * their type (an error box stored in a u8 result was cut to 8 bits). */
 static const Node *mt_err_return(Ctx *c, const Node *m, const Node *arm) {
     if (!mt_body_is_err_value(c, m, arm)) return NULL;
-    Node *b = arm->children[2];
-    Node *r = (Node *)arena_alloc(c->arena, (int)sizeof *r);
-    Node **kid = (Node **)arena_alloc(c->arena, (int)sizeof *kid);
-    if (!r || !kid) return NULL;
-    memset(r, 0, sizeof *r);
-    kid[0] = b;
-    r->kind = NODE_RETURN_STMT;
-    r->start = b->start; r->line = b->line; r->col = b->col;
-    r->tok_start = b->tok_start; r->tok_len = b->tok_len;
-    r->children = kid; r->child_count = r->child_cap = 1;
-    return r;
+    return node_over(c, NODE_RETURN_STMT, arm->children[2]);
 }
 static void set_local_type(Ctx *c, const char *name, const char *ty);
 static const char *get_local_type(Ctx *c, const char *name);
@@ -4612,9 +4634,8 @@ static int index_as_qualified_get(Ctx *c, const Node *n, char *al, size_t alsz,
     return 0;
 }
 
-static void classify_fallible_call(Ctx *c, const Node *call,
-                                   int *out_uce, int *out_zok,
-                                   const char **out_err_type)
+static void classify_call(Ctx *c, const Node *call,
+                          int *out_uce, int *out_zok, const char **out_err_type)
 {
     *out_uce = 0;
     *out_zok = 0;
@@ -4626,7 +4647,11 @@ static void classify_fallible_call(Ctx *c, const Node *call,
     const Node *qbase = NULL;
     /* 127.30: `m.get(k)` is a fallible lookup on the error channel. */
     if (call && call->kind == NODE_INDEX_EXPR) {
-        if (index_is_map_get(c, call)) { *out_uce = 1; return; }
+        if (index_is_map_get(c, call)) {
+            *out_uce = 1;
+            *out_err_type = "none";       /* 127.725: a miss has no payload */
+            return;
+        }
         if (!index_as_qualified_get(c, call, qal, sizeof qal, qme, sizeof qme)) return;
         qual = 1;
     } else {
@@ -4737,7 +4762,7 @@ static void classify_fallible_call(Ctx *c, const Node *call,
                 }
             }
         }
-        if (cs && cs->err_type_name[0] && strcmp(cs->err_type_name, "none")) {
+        if (cs && cs->err_type_name[0]) {
             const StructInfo *esi = lookup_struct(c, cs->err_type_name);
             if (esi) *out_err_type = cs->err_type_name;
             /* 127.249 (1): a user `T!str` / `T!i64` / ... payload is not a
@@ -4766,6 +4791,94 @@ static void classify_fallible_call(Ctx *c, const Node *call,
     }
 }
 
+/*
+ * 127.725 -- what holds an error union besides the call that made it.
+ *
+ * THE DEFECT.  Only a call was ever classified, so every other expression of
+ * a union type was lowered as its value: `<bad(n)`, `<r` of a bound one and
+ * `<l.bad(n)` cleared the channel and returned the zero filler as an ok
+ * value; `mt (if(c){bs(n)}el{bs(0)}){..}` and `(..)!$e` decided on
+ * value-vs-zero; `let z=r` dropped the error.
+ *
+ * NOW a union is a call, a binding that holds one, or an `if` / `mt` whose
+ * branches yield one, and all of them are classified here.  An `if` or `mt`
+ * keeps the direct call's convention: when its value is ready, the live
+ * @tk_current_error is that value's channel (publish_union, at each branch).
+ * So every consumer -- `let`, assignment, `mt`, `!`, and `<` -- reads one
+ * channel whatever produced the union.
+ *
+ * `nested`: the expression is a branch asked about before it is lowered, so a
+ * name is resolved by its lexical binder; otherwise the name is in force now
+ * and the registry answers.
+ */
+static int fallible_local_index(Ctx *c, const char *lname);
+static int fallible_local_active(Ctx *c, int i);
+static const Node *block_tail_expr(const Node *blk);
+static const Node *later_uce_assign(Ctx *c, const Node *root, const char *raw,
+                                    const Node *after, int depth);
+static void classify_union(Ctx *c, const Node *e, int nested, int depth,
+                           int *u, int *z, const char **ety)
+{
+    *u = 0; *z = 0; *ety = NULL;
+    if (!e || depth > 16) return;
+    switch (e->kind) {
+    case NODE_IDENT: {
+        char nb[NAME_BUF]; tok_cp(c->src, e, nb, sizeof nb);
+        if (!nested) {
+            int i = fallible_local_index(c, get_llvm_name(c, nb));
+            if (!fallible_local_active(c, i)) return;
+            *u = 1;
+            if (c->fall_errty[i][0]) *ety = c->fall_errty[i];
+            return;
+        }
+        if (!c->la_fn) return;
+        const Node *b = tk_binder_of(c->la_fn, g_interp_host ? g_interp_src : c->src, e, nb,
+                                     (int)strlen(nb), g_interp_host);
+        if (!b || (b->kind != NODE_BIND_STMT && b->kind != NODE_MUT_BIND_STMT)
+            || b->child_count != 2) return;
+        classify_union(c, b->children[1], 1, depth + 1, u, z, ety);
+        if (!*u && !*z) {
+            const Node *a = later_uce_assign(c, c->la_fn, nb, b, depth + 1);
+            if (a) classify_union(c, a->children[1], 1, depth + 1, u, z, ety);
+        }
+        return;
+    }
+    case NODE_IF_STMT:
+        for (int i = 1; i < e->child_count && i < 3; i++) {
+            int bu = 0, bz = 0; const char *be = NULL;
+            const Node *t = block_tail_expr(e->children[i]);
+            classify_union(c, t, 1, depth + 1, &bu, &bz, &be);
+            if (bu || bz) *u = 1;
+            if (be && !*ety) *ety = be;
+        }
+        return;
+    case NODE_MATCH_STMT:
+        for (int i = 1; i < e->child_count; i++) {
+            const Node *a = e->children[i];
+            if (!a || a->child_count < 3 || !a->children[2]) continue;
+            int bu = 0, bz = 0; const char *be = NULL;
+            classify_union(c, a->children[2], 1, depth + 1, &bu, &bz, &be);
+            if (bu || bz) *u = 1;
+            if (be && !*ety) *ety = be;
+        }
+        return;
+    default:
+        classify_call(c, e, u, z, ety);
+        return;
+    }
+}
+static void classify_fallible_call(Ctx *c, const Node *call,
+                                   int *out_uce, int *out_zok,
+                                   const char **out_err_type)
+{
+    classify_union(c, call, 0, 0, out_uce, out_zok, out_err_type);
+}
+static int expr_is_union(Ctx *c, const Node *e) {
+    int u = 0, z = 0; const char *t = NULL;
+    classify_fallible_call(c, e, &u, &z, &t);
+    return u || z;
+}
+
 /* 127.665: the error word a let-bound fallible value captured, as an
  * error exit may hand it to the caller: loaded from the binding's snapshot
  * slot and, when its payload is boxed, copied back into the thread box
@@ -4792,6 +4905,47 @@ static int emit_bound_err_word(Ctx *c, const char *slot, const char *ety)
     return ev;
 }
 
+/* 127.725: `e`, whose value `v` was just lowered, yields its error union to an
+ * enclosing `if`, `mt` or binding: leave the live channel saying what `e` is.
+ * `whole` is the enclosing expression's error type (NULL: not known).  A plain
+ * value is an ok one. */
+static void publish_union(Ctx *c, const Node *e, int v, const char *whole)
+{
+    int u = 0, z = 0; const char *ety = NULL;
+    classify_fallible_call(c, e, &u, &z, &ety);
+    int w;
+    if (z) {
+        /* the void status word (127.95): 0 is success, whatever the slot
+         * holds; a failure's box is in the slot, never read as "no error" */
+        int l = next_tmp(c), n0 = next_tmp(c), f = next_tmp(c), s0 = next_tmp(c);
+        fprintf(c->out, "  %%t%d = load i64, i64* @tk_current_error\n", l);
+        fprintf(c->out, "  %%t%d = icmp ne i64 %%t%d, 0\n", n0, l);
+        fprintf(c->out, "  %%t%d = select i1 %%t%d, i64 %%t%d, i64 1\n", f, n0, l);
+        fprintf(c->out, "  %%t%d = icmp eq i64 %%t%d, 0\n", s0, v);
+        w = next_tmp(c);
+        fprintf(c->out, "  %%t%d = select i1 %%t%d, i64 0, i64 %%t%d\n", w, s0, f);
+    } else if (!u) {
+        fprintf(c->out, "  store i64 0, i64* @tk_current_error ; 127.725 a plain value is ok\n");
+        return;
+    } else if (e->kind == NODE_IDENT) {
+        char nb[NAME_BUF]; tok_cp(c->src, e, nb, sizeof nb);
+        int i = fallible_local_index(c, get_llvm_name(c, nb));
+        w = emit_bound_err_word(c, c->fall_slot[i], ety);
+    } else if (ety && whole && strcmp(ety, whole)) {
+        w = next_tmp(c);
+        fprintf(c->out, "  %%t%d = load i64, i64* @tk_current_error\n", w);
+    } else return;                         /* the call itself just set it */
+    if (ety && whole && strcmp(ety, whole)) {
+        /* another error type than the whole's (only an untyped `mut` gets
+         * here): its layout cannot be read as that one, the failure can */
+        int n0 = next_tmp(c), f = next_tmp(c);
+        fprintf(c->out, "  %%t%d = icmp ne i64 %%t%d, 0\n", n0, w);
+        fprintf(c->out, "  %%t%d = zext i1 %%t%d to i64\n", f, n0);
+        w = f;
+    }
+    fprintf(c->out, "  store i64 %%t%d, i64* @tk_current_error ; 127.725 this branch's channel\n", w);
+}
+
 /* 127.665: how `!` decides on a fallible operand and what its error exit
  * does with the channel -- extracted verbatim from the NODE_PROPAGATE_EXPR
  * lowering, so a `let` can record it for a later `r!$e` and the two
@@ -4806,6 +4960,18 @@ static int emit_bound_err_word(Ctx *c, const char *slot, const char *ety)
 static void classify_propagate(Ctx *c, const Node *op, PropClass *pc)
 {
     memset(pc, 0, sizeof *pc);
+    /* 127.725: a binding copied from another decides as that one does; an
+     * `if` or `mt` of unions left its channel live, as a call does. */
+    if (op->kind == NODE_IDENT || op->kind == NODE_IF_STMT || op->kind == NODE_MATCH_STMT) {
+        int u = 0, z = 0; const char *ety = NULL;
+        classify_fallible_call(c, op, &u, &z, &ety);
+        if (!u) return;
+        pc->cur_err = 1;
+        pc->reraise = ety ? user_err_reraise_named(c, ety) : c->cur_fn_err[0] != '\0';
+        pc->trap = ety && user_err_reraise_traps_named(c, ety, pc->from, pc->to,
+                                                       sizeof pc->from);
+        return;
+    }
     /* 127.249 (3): `args.get(n)!$e` is the qualified call `args.get`
      * written in its index spelling. */
     char iqal[128], iqme[128];
@@ -4901,24 +5067,10 @@ static int fallible_local_index(Ctx *c, const char *lname)
     return -1;
 }
 
-/* Active = this binding currently holds a fallible value.  An entry that has
- * been forgotten keeps its name and its snapshot slot — the slot's `alloca`
- * is already in the IR text and a second one under the same name would be a
- * redefinition — but discriminates on the value sentinel again, which is the
- * pre-135.16 behaviour and therefore never a regression. */
+/* Does this binding hold, or may it hold, a fallible value? */
 static int fallible_local_active(Ctx *c, int i)
 {
-    return i >= 0 && (c->fall_uce[i] || c->fall_zok[i] || c->fall_errty[i][0]);
-}
-
-static void fallible_local_forget(Ctx *c, const char *lname)
-{
-    int i = fallible_local_index(c, lname);
-    if (i < 0) return;
-    c->fall_uce[i] = 0;
-    c->fall_zok[i] = 0;
-    c->fall_errty[i][0] = '\0';
-    memset(&c->fall_prop[i], 0, sizeof c->fall_prop[i]);   /* 127.665 */
+    return i >= 0 && c->fall_uce[i];
 }
 
 /*
@@ -5076,7 +5228,7 @@ static void eb_walk(Ctx *c, const Node *n, EbWalk *w)
             else w->raised = 1;
             r1 |= w->raised;
         }
-        w->raised = r1;
+        w->raised = r1 || expr_is_union(c, n);   /* 127.725: a branch's box */
         return;
     }
     case NODE_RETURN_STMT:
@@ -5135,10 +5287,14 @@ static void eb_walk(Ctx *c, const Node *n, EbWalk *w)
 }
 
 /* Is the payload of the error in binding `raw` read anywhere in `n`: matched
- * by an arm that uses what it binds, or propagated? */
+ * by an arm that uses what it binds, propagated, or (127.725) handed on whole
+ * -- returned, copied, or the value of a branch? */
 static int eb_payload_read(Ctx *c, const Node *n, const char *raw)
 {
     if (!n) return 0;
+    if (n->kind == NODE_RETURN_STMT || n->kind == NODE_EXPR_STMT || n->kind == NODE_MATCH_ARM ||
+        n->kind == NODE_BIND_STMT || n->kind == NODE_MUT_BIND_STMT || node_assigns(n))
+        if (n->child_count >= 1 && la_ident_is(c, n->children[n->child_count - 1], raw)) return 1;
     if (n->kind == NODE_PROPAGATE_EXPR && n->child_count >= 1 &&
         la_ident_is(c, n->children[0], raw)) return 1;
     if (n->kind == NODE_MATCH_STMT && la_ident_is(c, n->children[0], raw))
@@ -5213,133 +5369,138 @@ static int emit_err_bind(Ctx *c, int ev, const char *ety, const char *raw,
     return ev;
 }
 
-/* Record `lname` as fallible and spill the channel.  `errv` is the temporary
- * already holding the load of @tk_current_error taken right after the call;
- * -1 means there is nothing to spill (the void status-word convention reads
- * the bound value itself and carries no payload). */
-static void fallible_local_record(Ctx *c, const char *lname, const char *raw,
-                                  int uce, int zok, const char *err_type,
-                                  int errv, const Node *rhs)
+/* The entry of `lname`, made on first use with its slot and, 127.103, the
+ * binding's own copy of the error box (dead, and so removed, when nothing
+ * keeps a box in it); -1 out of memory.  Only ever made at the `let`, whose
+ * store dominates every use (137.6 hoists the allocas). */
+static int fallible_local_make(Ctx *c, const char *lname)
 {
-    if (!lname) return;
     int i = fallible_local_index(c, lname);
-    if (i < 0) {
-        if (c->fall_count >= TKC_MAX_FALLIBLE_LOCALS) return; /* sentinel fallback */
-        i = c->fall_count++;
-        snprintf(c->fall_name[i], NAME_BUF, "%s", lname);
-        c->fall_slot[i][0] = '\0';
-        c->fall_pre[i] = 0;
-    }
-    c->fall_uce[i] = (unsigned char)(uce != 0);
-    c->fall_zok[i] = (unsigned char)(zok != 0);
-    c->fall_errty[i][0] = '\0';
-    /* 127.665: classified here, where the RHS's names resolve in its own
-     * scope and the enclosing function's error type is the one `!` sees. */
-    if (rhs) classify_propagate(c, rhs, &c->fall_prop[i]);
-    else     memset(&c->fall_prop[i], 0, sizeof c->fall_prop[i]);
-    if (err_type) {
-        strncpy(c->fall_errty[i], err_type, NAME_BUF - 1);
-        c->fall_errty[i][NAME_BUF - 1] = '\0';
-    }
-    if (errv >= 0) {
-        if (!c->fall_slot[i][0]) {
-            snprintf(c->fall_slot[i], NAME_BUF, "%s.tkerr", lname);
-            fprintf(c->out, "  %%%s = alloca i64\n", c->fall_slot[i]);
-            /* 127.103: the binding's own copy of the error box.  Minted with
-             * the slot (an assignment may later bind a boxed error to it);
-             * dead, and so removed, when nothing ever keeps a box in it. */
-            fprintf(c->out, "  %%%s.keep = alloca [%d x i64]\n", c->fall_slot[i], TKC_MAX_PARAMS);
+    if (i >= 0) return i;
+    if (c->fall_count == c->fall_cap) {                          /* 127.725 */
+        int cap = c->fall_cap ? c->fall_cap * 2 : 32;
+        size_t n = (size_t)c->fall_count, m = (size_t)cap;
+        char (*fn)[NAME_BUF] = (char (*)[NAME_BUF])arena_alloc(c->arena, m * NAME_BUF);
+        char (*fs)[NAME_BUF] = (char (*)[NAME_BUF])arena_alloc(c->arena, m * NAME_BUF);
+        char (*fe)[NAME_BUF] = (char (*)[NAME_BUF])arena_alloc(c->arena, m * NAME_BUF);
+        unsigned char *fu = (unsigned char *)arena_alloc(c->arena, m);
+        PropClass *fp = (PropClass *)arena_alloc(c->arena, m * sizeof *fp);
+        if (!fn || !fs || !fe || !fu || !fp) {
+            diag_emit(DIAG_ERROR, E9002, 0, 0, 0, "internal compiler error: out of memory",
+                      (void *)0);
+            return -1;
         }
-        /* 127.103: the channel holds a POINTER into the thread's one reused
-         * error box (127.109), so spilling the pointer was not a capture: the
-         * next raise on this thread overwrote the box it pointed at, and a
-         * later `mt` read that raise's payload (`1099` for 77).  Copy the box
-         * into the binding's own buffer and spill a pointer to the copy. */
-        int keep_nb = err_box_bytes(c, err_type);
-        if (keep_nb > 0) {
-            int kp = next_tmp(c), kv = next_tmp(c);
-            fprintf(c->out, "  %%t%d = bitcast [%d x i64]* %%%s.keep to i8*\n",
-                    kp, TKC_MAX_PARAMS, c->fall_slot[i]);
-            fprintf(c->out, "  %%t%d = call i64 @tk_err_keep(i64 %%t%d, i8* %%t%d, i64 %d) ; 127.103\n",
-                    kv, errv, kp, keep_nb);
-            errv = kv;
+        if (n) {
+            memcpy(fn, c->fall_name, n * NAME_BUF);
+            memcpy(fs, c->fall_slot, n * NAME_BUF);
+            memcpy(fe, c->fall_errty, n * NAME_BUF);
+            memcpy(fu, c->fall_uce, n);
+            memcpy(fp, c->fall_prop, n * sizeof *fp);
         }
-        /* 127.683: the ring reuses a message's slot after a few raises, so a
-         * binding whose payload is read later owns its message from here. */
-        if (err_type && (!c->la_fn || eb_payload_read(c, c->la_fn, raw)))
-            errv = emit_err_own(c, errv, err_type);
-        fprintf(c->out, "  store i64 %%t%d, i64* %%%s ; 135.16 error channel at the binding\n",
-                errv, c->fall_slot[i]);
+        c->fall_name = fn; c->fall_slot = fs; c->fall_errty = fe;
+        c->fall_uce = fu; c->fall_prop = fp; c->fall_cap = cap;
     }
-    /* The slot NAME is never cleared once minted: its `alloca` is already in
-     * the IR text, and re-minting it would be a redefinition.  errv < 0 only
-     * ever reaches here with uce and err_type both clear, so the stale
-     * snapshot is unreachable rather than merely unread.
-     */
+    i = c->fall_count++;
+    snprintf(c->fall_name[i], NAME_BUF, "%s", lname);
+    snprintf(c->fall_slot[i], NAME_BUF, "%s.tkerr", lname);
+    c->fall_uce[i] = 0; c->fall_errty[i][0] = '\0';
+    memset(&c->fall_prop[i], 0, sizeof c->fall_prop[i]);
+    fprintf(c->out, "  %%%s = alloca i64\n", c->fall_slot[i]);
+    fprintf(c->out, "  %%%s.keep = alloca [%d x i64]\n", c->fall_slot[i], TKC_MAX_PARAMS);
+    return i;
 }
 
-/* One place both the `let` and the assignment path go through: classify the
- * RHS, spill the channel if there is one, and update the registry.  Called
- * AFTER the value has been stored, and with `errv` captured BEFORE anything
- * else could have run. */
-static void fallible_local_update(Ctx *c, const char *lname, const char *raw,
-                                  int uce, int zok, const char *ety, int errv,
-                                  const Node *rhs)
+/* What kind of union entry `i` holds: `rhs`, classified where its names
+ * resolve and the enclosing function's error type is the one `!` sees
+ * (127.665).  A binding always decides on its slot, so the void status word
+ * of a std `void!E` (127.637) is no convention of its own here. */
+static void fallible_local_kind(Ctx *c, int i, const char *ety, const Node *rhs)
 {
-    /* 135.16a: a slot minted at a non-fallible `let` holds "ok" on every path
-     * the assignment did not take, which is right only when the arm is chosen
-     * by that slot — the error-channel convention.  Any other convention
-     * (the void status word reads the VALUE; a payload-only one would bind a
-     * typed nil) keeps the pre-135.16 sentinel, as before this story. */
-    int fi = fallible_local_index(c, lname);
-    if (fi >= 0 && c->fall_pre[fi] && !uce) { fallible_local_forget(c, lname); return; }
-    if (uce || zok || ety) fallible_local_record(c, lname, raw, uce, zok, ety, errv, rhs);
-    else                   fallible_local_forget(c, lname);
+    c->fall_uce[i] = 1;
+    snprintf(c->fall_errty[i], NAME_BUF, "%s", ety ? ety : "");
+    classify_propagate(c, rhs, &c->fall_prop[i]);
+    c->fall_prop[i].cur_err = 1;
+    c->fall_prop[i].zok = 0;
+}
+
+/* The binding `lname` (spelled `raw`) now holds `rhs`, whose channel the
+ * temporary `errv` was loaded from right after it was lowered (-1: `rhs` is a
+ * plain value).  Called for a `let` and for an assignment; an assignment of a
+ * plain value to a binding that may hold a union makes it an ok one. */
+static void fallible_local_update(Ctx *c, const char *lname, const char *raw,
+                                  const char *ety, int errv, const Node *rhs)
+{
+    int i = fallible_local_index(c, lname);
+    if (errv < 0) {
+        if (fallible_local_active(c, i))
+            fprintf(c->out, "  store i64 0, i64* %%%s ; 127.725 a plain value\n", c->fall_slot[i]);
+        return;
+    }
+    if (i < 0) i = fallible_local_make(c, lname);
+    if (i < 0) return;
+    fallible_local_kind(c, i, ety, rhs);
+    /* 127.103: the channel holds a POINTER into the thread's one reused error
+     * box (127.109), so spilling the pointer was not a capture: the next raise
+     * on this thread overwrote the box it pointed at.  Copy the box into the
+     * binding's own buffer and spill a pointer to the copy. */
+    int keep_nb = err_box_bytes(c, ety);
+    if (keep_nb > 0) {
+        int kp = next_tmp(c), kv = next_tmp(c);
+        fprintf(c->out, "  %%t%d = bitcast [%d x i64]* %%%s.keep to i8*\n",
+                kp, TKC_MAX_PARAMS, c->fall_slot[i]);
+        fprintf(c->out, "  %%t%d = call i64 @tk_err_keep(i64 %%t%d, i8* %%t%d, i64 %d) ; 127.103\n",
+                kv, errv, kp, keep_nb);
+        errv = kv;
+    }
+    /* 127.683: the ring reuses a message's slot after a few raises, so a
+     * binding whose payload is read later owns its message from here. */
+    if (ety && (!c->la_fn || eb_payload_read(c, c->la_fn, raw)))
+        errv = emit_err_own(c, errv, ety);
+    fprintf(c->out, "  store i64 %%t%d, i64* %%%s ; 135.16 error channel at the binding\n",
+            errv, c->fall_slot[i]);
 }
 
 /* 135.16a — `let r=mut.0; … r=s.toint(x); … mt r` reported `err` for an ok 0:
- * 135.16 mints a binding's error slot only at a fallible `let`, because a slot
- * minted at an assignment inside a branch reads undef on the other path once
- * 137.6 hoists its alloca.  So when a later assignment to this name is an
- * error-channel call, mint the slot HERE, at the `let`, holding 0 ("no
- * error"): the store dominates every use, a path that skips the assignment
- * reads ok (the binding holds its plain value, which is what ok means), and
- * the assignment overwrites it with the channel it captured.  The entry stays
- * inactive — the value sentinel, exactly as before — until that assignment. */
-static int later_uce_assign(Ctx *c, const Node *root, const char *raw,
-                            const Node *after)
+ * a slot minted at an assignment inside a branch reads undef on the other path
+ * once 137.6 hoists its alloca.  So when a later assignment to this name is a
+ * fallible value, mint the slot HERE, at the `let`, holding 0 ("no error"):
+ * the store dominates every use, a path that skips the assignment reads ok
+ * (the binding holds its plain value, which is what ok means), and the
+ * assignment overwrites it with the channel it captured.  127.725: the entry
+ * is in force from the `let` on, not from the assignment's place in the text:
+ * a loop reaches a `<r` written above the assignment after it.
+ * (`depth` > 0: asked while a name on another assignment's right is being
+ * classified; only a call is looked at, so `r=if(c){r}el{0}` ends.) */
+static const Node *later_uce_assign(Ctx *c, const Node *root, const char *raw,
+                                    const Node *after, int depth)
 {
-    if (!root) return 0;
+    if (!root) return NULL;
     if (node_assigns(root) && root->child_count >= 2            /* 127.289 */
-        && root->start > after->start && root->children[0]
-        && root->children[0]->kind == NODE_IDENT) {
+        && root->start > after->start && root->children[0] && root->children[1]
+        && root->children[0]->kind == NODE_IDENT
+        && (depth == 0 || root->children[1]->kind == NODE_CALL_EXPR
+            || root->children[1]->kind == NODE_INDEX_EXPR)) {
         char an[NAME_BUF]; tok_cp(c->src, root->children[0], an, sizeof an);
         if (!strcmp(an, raw)) {
             int u = 0, z = 0; const char *e = NULL;
-            classify_fallible_call(c, root->children[1], &u, &z, &e);
-            if (u) return 1;
+            classify_union(c, root->children[1], 1, depth, &u, &z, &e);
+            if (u || z) return root;
         }
     }
-    for (int i = 0; i < root->child_count; i++)
-        if (later_uce_assign(c, root->children[i], raw, after)) return 1;
-    return 0;
+    for (int i = 0; i < root->child_count; i++) {
+        const Node *a = later_uce_assign(c, root->children[i], raw, after, depth);
+        if (a) return a;
+    }
+    return NULL;
 }
 
-static void fallible_local_premint(Ctx *c, const char *lname)
+static void fallible_local_premint(Ctx *c, const char *lname, const Node *asg)
 {
-    if (!lname || fallible_local_index(c, lname) >= 0) return;
-    if (c->fall_count >= TKC_MAX_FALLIBLE_LOCALS) return;   /* sentinel fallback */
-    int i = c->fall_count++;
-    snprintf(c->fall_name[i], NAME_BUF, "%s", lname);
-    c->fall_uce[i] = 0; c->fall_zok[i] = 0; c->fall_errty[i][0] = '\0';
-    memset(&c->fall_prop[i], 0, sizeof c->fall_prop[i]);   /* 127.665 */
-    c->fall_pre[i] = 1;
-    snprintf(c->fall_slot[i], NAME_BUF, "%s.tkerr", lname);
-    fprintf(c->out, "  %%%s = alloca i64\n", c->fall_slot[i]);
-    /* 127.103's per-binding box copy: fallible_local_record() mints it only
-     * when it mints the slot, so a slot pre-minted here must carry it too, or
-     * the later fallible assignment's keep references an undefined value. */
-    fprintf(c->out, "  %%%s.keep = alloca [%d x i64]\n", c->fall_slot[i], TKC_MAX_PARAMS);
+    int i = lname ? fallible_local_make(c, lname) : -1;
+    if (i < 0) return;
+    int u = 0, z = 0; const char *ety = NULL;
+    classify_union(c, asg->children[1], 1, 0, &u, &z, &ety);
+    fallible_local_kind(c, i, ety, asg->children[1]);
     fprintf(c->out, "  store i64 0, i64* %%%s ; 135.16a no error until a fallible assignment\n",
             c->fall_slot[i]);
 }
@@ -8878,12 +9039,8 @@ static int emit_expr_node(Ctx *c, const Node *n)
             int pfi = fallible_local_index(c, get_llvm_name(c, pbn));
             if (fallible_local_active(c, pfi)) {
                 pcl = c->fall_prop[pfi];
-                prop_slot = c->fall_slot[pfi][0] ? c->fall_slot[pfi] : NULL;
+                prop_slot = c->fall_slot[pfi];
                 prop_ety = c->fall_errty[pfi][0] ? c->fall_errty[pfi] : NULL;
-                /* No spilled channel: nothing but the value to decide on, as
-                 * the 135.16 `mt` path does; only the status word stands
-                 * alone. */
-                if (!prop_slot) { pcl.cur_err = 0; pcl.reraise = 0; pcl.trap = 0; }
                 prop_bound = 1;
             }
         }
@@ -9024,6 +9181,8 @@ static int emit_expr_node(Ctx *c, const Node *n)
          * load at the merge. The parser (parse_if_expr) guarantees an else. */
         const Node *tail = block_tail_expr(n->children[1]);
         const char *res_ty = tail ? expr_llvm_type(c, tail) : "i64";
+        if (!strcmp(res_ty, "void")) res_ty = "i64";                 /* 127.725 */
+        const UnionOf un = union_of(c, n);
         int slot = next_tmp(c);
         fprintf(c->out, "  %%t%d = alloca %s\n", slot, res_ty);
         int cond = emit_expr(c, n->children[0]);
@@ -9041,10 +9200,10 @@ static int emit_expr_node(Ctx *c, const Node *n)
         int lt = next_lbl(c), le = next_lbl(c), lend = next_lbl(c);
         fprintf(c->out, "  br i1 %%t%d, label %%ife_then%d, label %%ife_else%d\n", ci, lt, le);
         fprintf(c->out, "ife_then%d:\n", lt); c->term = 0;
-        emit_if_branch_value(c, n->children[1], res_ty, slot, lend);
+        emit_if_branch_value(c, n->children[1], res_ty, slot, lend, &un);
         fprintf(c->out, "ife_else%d:\n", le); c->term = 0;
         if (n->child_count > 2)
-            emit_if_branch_value(c, n->children[2], res_ty, slot, lend);
+            emit_if_branch_value(c, n->children[2], res_ty, slot, lend, &un);
         else {
             /* No else (should not happen via parse_if_expr) — store a zero. */
             const char *z = !strcmp(res_ty, "i8*") ? "null"
@@ -9078,6 +9237,7 @@ static int emit_expr_node(Ctx *c, const Node *n)
          * in its arms is not. */
         const int returned = (c->mt_ret_match == n);
         if (returned) c->mt_ret_match = NULL;
+        const UnionOf un = union_of(c, n);                           /* 127.725 */
 
         /* Infer result type from Ok arm body, falling back to first arm */
         const char *res_ty = "i64";
@@ -9331,7 +9491,7 @@ static int emit_expr_node(Ctx *c, const Node *n)
                 /* 114.47: arm body may be an early-return (`<expr`). */
                 c->ret_is_err = eret != NULL;
                 emit_match_arm_body(c, eret ? eret : (arm->child_count >= 3 ? arm->children[2] : NULL),
-                                    res_ty, res_slot, L);
+                                    res_ty, res_slot, L, &un);
                 c->alias_count = arm_saved_al;
                 ptr_shadow_restore(c, &psh);   /* 127.237 (3) */
                 ptr_arm_release(c, arm_pc0, arm_lc0, arm_bn);   /* 127.246 (4) */
@@ -9376,15 +9536,7 @@ static int emit_expr_node(Ctx *c, const Node *n)
         if (!str_not_plain) {
             const Node *s0 = n->children[0];
             if (s0->rtype && s0->rtype->kind == TY_ERROR_TYPE) str_not_plain = 1;
-            else if (s0->kind == NODE_CALL_EXPR || s0->kind == NODE_INDEX_EXPR) {   /* 127.30 */
-                int fu = 0, fz = 0; const char *fe = NULL;
-                classify_fallible_call(c, s0, &fu, &fz, &fe);
-                if (fu || fz || fe) str_not_plain = 1;
-            } else if (s0->kind == NODE_IDENT) {
-                char sn0[NAME_BUF]; tok_cp(c->src, s0, sn0, sizeof sn0);
-                if (fallible_local_active(c, fallible_local_index(c, get_llvm_name(c, sn0))))
-                    str_not_plain = 1;
-            }
+            else if (expr_is_union(c, s0)) str_not_plain = 1;   /* 127.30, 127.725 */
         }
         int str_typed = (n->children[0]->rtype && n->children[0]->rtype->kind == TY_STR) ||
                         (scr_sum && !strcmp(scr_sum, "$str"));   /* a std call's .tki `$str` */
@@ -9493,7 +9645,7 @@ static int emit_expr_node(Ctx *c, const Node *n)
                 /* Emit arm body (114.47: may be an early-return `<expr`). */
                 c->ret_is_err = eret != NULL;
                 emit_match_arm_body(c, eret ? eret : (arm->child_count >= 3 ? arm->children[2] : NULL),
-                                    res_ty, res_slot, L);
+                                    res_ty, res_slot, L, &un);
                 c->alias_count = arm_saved_al;
                 ptr_shadow_restore(c, &psh);   /* 127.237 (3) */
                 ptr_arm_release(c, arm_pc0, arm_lc0, arm_bn);   /* 127.246 (4) */
@@ -9533,24 +9685,19 @@ static int emit_expr_node(Ctx *c, const Node *n)
          * derives this below, from the call. */
         const char *bound_err_type = NULL;
         const char *call_err_payload_type = NULL;
-        if (n->children[0]->kind == NODE_CALL_EXPR ||
-            n->children[0]->kind == NODE_INDEX_EXPR) {                /* 127.30 */
+        if (n->children[0]->kind != NODE_IDENT) {      /* 127.30, 127.725 */
             classify_fallible_call(c, n->children[0], &use_current_error,
                                    &zero_is_ok, &call_err_payload_type);
-        } else if (n->children[0]->kind == NODE_IDENT) {
+        } else {
             /* 135.16: `let r = f(); mt r`.  The convention and the channel
              * both travelled with the binding, so this decides the arm on the
              * same evidence `mt f()` does. */
             char sn[NAME_BUF]; tok_cp(c->src, n->children[0], sn, sizeof sn);
             int fi = fallible_local_index(c, get_llvm_name(c, sn));
             if (fallible_local_active(c, fi)) {
-                use_current_error = c->fall_uce[fi];
-                zero_is_ok = c->fall_zok[fi];
+                use_current_error = 1;
                 if (c->fall_errty[fi][0]) bound_err_type = c->fall_errty[fi];
-                if (c->fall_slot[fi][0]) err_src_slot = c->fall_slot[fi];
-                /* No spilled channel means nothing to discriminate on but the
-                 * value; only the status-word convention can stand alone. */
-                if (!err_src_slot) { use_current_error = 0; bound_err_type = NULL; }
+                err_src_slot = c->fall_slot[fi];
             }
         }
 
@@ -9586,8 +9733,7 @@ static int emit_expr_node(Ctx *c, const Node *n)
          * in source order (mt_arm_order).  Every loop below walks ord[], so
          * `{$err:e ..; $ok:v ..}` dispatches exactly as its ok-first twin. */
         const char *ord_err_ty = bound_err_type;
-        if (!ord_err_ty && (n->children[0]->kind == NODE_CALL_EXPR ||
-                            n->children[0]->kind == NODE_INDEX_EXPR))   /* 127.249 (3) */
+        if (!ord_err_ty)
             ord_err_ty = call_err_payload_type;
         int ord[64];
         int nord = mt_arm_order(c, n, ord_err_ty, ord, 64);
@@ -9724,8 +9870,7 @@ static int emit_expr_node(Ctx *c, const Node *n)
          * and the discriminant above disagreed for five stories because each
          * had its own copy of "which function is being called". */
         const char *eu_err_type = bound_err_type;   /* 135.16: let-bound */
-        if (!eu_err_type && (n->children[0]->kind == NODE_CALL_EXPR ||
-                             n->children[0]->kind == NODE_INDEX_EXPR))  /* 127.249 (3) */
+        if (!eu_err_type)
             eu_err_type = call_err_payload_type;
 
         /* 127.231 (1): one label per variant arm of a flat match, and the
@@ -10040,7 +10185,7 @@ static int emit_expr_node(Ctx *c, const Node *n)
                               : (arm->child_count >= 3) ? arm->children[2] : NULL;
             if (abody && abody->kind == NODE_RETURN_STMT) {
                 c->ret_is_err = eret != NULL;
-                emit_match_arm_body(c, abody, res_ty, res_slot, L);
+                emit_match_arm_body(c, abody, res_ty, res_slot, L, &un);
                 c->alias_count = arm_saved_al;
                 ptr_shadow_restore(c, &psh);   /* 127.237 (3) */
                 ptr_arm_release(c, arm_pc0, arm_lc0, arm_bn);   /* 127.246 (4) */
@@ -11418,7 +11563,8 @@ static const char *expr_llvm_type(Ctx *c, const Node *n) {
     case NODE_IF_STMT: {
         /* A1: an if-expression's type is its then-block tail value's type. */
         const Node *tail = block_tail_expr(n->children[1]);
-        return tail ? expr_llvm_type(c, tail) : "i64";
+        const char *it = tail ? expr_llvm_type(c, tail) : "i64";
+        return strcmp(it, "void") ? it : "i64";                      /* 127.725 */
     }
     case NODE_MATCH_STMT: {
         /* Infer result type from the first arm's body expression, mirroring
@@ -11687,13 +11833,14 @@ static int coerce_value(Ctx *c, int v, const char *src_ty, const char *dst_ty)
  * store into the result slot, and branch to the merge label as before.
  */
 static void emit_match_arm_body(Ctx *c, const Node *body, const char *res_ty,
-                                int res_slot, int merge_lbl) {
+                                int res_slot, int merge_lbl, const UnionOf *un) {
     if (body && body->kind == NODE_RETURN_STMT) {
         emit_stmt(c, body);   /* emits `ret …`; sets c->term */
         c->term = 0;          /* clear so following arms / merge block emit */
         return;               /* block already terminated — no store, no br */
     }
     int body_val = body ? emit_expr(c, body) : -1;
+    if (un->is && body) publish_union(c, body, body_val, un->ety);
     if (body_val >= 0) {
         const char *bty = expr_llvm_type(c, body);
         body_val = coerce_value(c, body_val, bty, res_ty);
@@ -11721,9 +11868,10 @@ static const Node *block_tail_expr(const Node *blk) {
  * a branch to the merge label. A `<expr` tail terminates the block (no store).
  * A non-value tail stores a type-appropriate zero. */
 static void emit_if_branch_value(Ctx *c, const Node *blk, const char *res_ty,
-                                 int res_slot, int end_lbl) {
+                                 int res_slot, int end_lbl, const UnionOf *un) {
     if (blk->kind == NODE_IF_STMT || blk->kind == NODE_MATCH_STMT) {
         int v = emit_expr(c, blk);
+        if (un->is) publish_union(c, blk, v, un->ety);
         v = coerce_value(c, v, expr_llvm_type(c, blk), res_ty);
         fprintf(c->out, "  store %s %%t%d, %s* %%t%d\n", res_ty, v, res_ty, res_slot);
         fprintf(c->out, "  br label %%ife_end%d\n", end_lbl);
@@ -11740,7 +11888,13 @@ static void emit_if_branch_value(Ctx *c, const Node *blk, const char *res_ty,
     const Node *ve = block_tail_expr(blk);
     if (ve) {
         int v = emit_expr(c, ve);
-        v = coerce_value(c, v, expr_llvm_type(c, ve), res_ty);
+        if (un->is) publish_union(c, ve, v, un->ety);
+        const char *vt = expr_llvm_type(c, ve);
+        if (!strcmp(vt, "void")) {               /* 127.725: a void!E call */
+            v = next_tmp(c); vt = "i64";
+            fprintf(c->out, "  %%t%d = add i64 0, 0\n", v);
+        }
+        v = coerce_value(c, v, vt, res_ty);
         fprintf(c->out, "  store %s %%t%d, %s* %%t%d\n", res_ty, v, res_ty, res_slot);
     } else {
         if (last) emit_stmt(c, last);   /* non-value tail (assign/bind/loop) */
@@ -13108,7 +13262,10 @@ static void emit_stmt_ir(Ctx *c, const Node *n)
             int fall_uce = 0, fall_zok = 0, fall_errv = -1;
             const char *fall_ety = NULL;
             classify_fallible_call(c, init_node, &fall_uce, &fall_zok, &fall_ety);
-            if (fall_uce || fall_ety) {
+            if (fall_uce || fall_zok) {
+                /* 127.725: a copied binding, or a void status word */
+                if (fall_zok || init_node->kind == NODE_IDENT)
+                    publish_union(c, init_node, v, fall_ety);
                 fall_errv = next_tmp(c);
                 fprintf(c->out, "  %%t%d = load i64, i64* @tk_current_error ; 135.16 capture\n",
                         fall_errv);
@@ -13234,10 +13391,11 @@ static void emit_stmt_ir(Ctx *c, const Node *n)
             /* 135.16: carry the fallible call's discrimination convention and
              * its captured error channel onto the binding, so `let r=f();
              * mt r` decides the arm on the same evidence as `mt f()`. */
-            fallible_local_update(c, tb, tb_raw, fall_uce, fall_zok, fall_ety, fall_errv, init_node);
-            if (!fall_uce && !fall_zok && !fall_ety && c->la_fn
-                && later_uce_assign(c, c->la_fn, tb_raw, n))
-                fallible_local_premint(c, tb);
+            fallible_local_update(c, tb, tb_raw, fall_ety, fall_errv, init_node);
+            if (fall_errv < 0 && c->la_fn) {
+                const Node *fa = later_uce_assign(c, c->la_fn, tb_raw, n, 0);
+                if (fa) fallible_local_premint(c, tb, fa);
+            }
         } else {
             /* 127.71: the initialiser-less form binds an i64, so a shadowed
              * name's stale pointer tag must go, exactly as the branch above
@@ -13376,21 +13534,16 @@ static void emit_stmt_ir(Ctx *c, const Node *n)
              * a later `mt` would answer for the wrong call — a regression this
              * story must not introduce while fixing the let.
              *
-             * It UPDATES an existing record and never creates one.  Creating
-             * one here would mint the spill slot inside whatever branch the
-             * assignment sits in, and 137.6 hoists every alloca to the entry
-             * block — so a `mt` reached with that branch not taken would read
-             * an undef i64 and answer at random.  Refusing to create leaves
-             * such a binding on the value sentinel, which is exactly what it
-             * did before this story: never an improvement, never a
-             * regression.  A slot only ever comes from a `let`, where the
-             * store is the instruction after it and dominates every use. */
+             * It UPDATES an existing record and never creates one: the `let`
+             * minted the slot if any assignment is fallible (135.16a). */
             int a_idx = fallible_local_index(c, ln);
             int a_uce = 0, a_zok = 0, a_errv = -1;
             const char *a_ety = NULL;
             if (a_idx >= 0) {
                 classify_fallible_call(c, n->children[1], &a_uce, &a_zok, &a_ety);
-                if (a_uce || a_ety) {
+                if (a_uce || a_zok) {
+                    if (a_zok || n->children[1]->kind == NODE_IDENT)      /* 127.725 */
+                        publish_union(c, n->children[1], v, a_ety);
                     a_errv = next_tmp(c);
                     fprintf(c->out, "  %%t%d = load i64, i64* @tk_current_error ; 135.16 capture\n",
                             a_errv);
@@ -13411,13 +13564,14 @@ static void emit_stmt_ir(Ctx *c, const Node *n)
             v = coerce_value(c, v, ety2, lty);
             fprintf(c->out, "  store %s %%t%d, %s* %%%s\n", lty, v, lty, ln);
             if (a_idx >= 0)
-                fallible_local_update(c, ln, tb, a_uce, a_zok, a_ety, a_errv, n->children[1]);
+                fallible_local_update(c, ln, tb, a_ety, a_errv, n->children[1]);
         }
         break;
     case NODE_RETURN_STMT:
         if (n->child_count > 0) {
             const char *rt = c->cur_fn_ret ? c->cur_fn_ret : "i64";
             const int forced_err = c->ret_is_err;   /* 127.722: mt_err_return */
+            int ret_union = 0;                      /* 127.725: `<u`, u a T!E */
             c->ret_is_err = 0;
             /* 114.41: typed error return. In a T!$E function, `<$E{...}` (or
              * `<errval` of the error type) stashes the typed box in the
@@ -13444,6 +13598,7 @@ static void emit_stmt_ir(Ctx *c, const Node *n)
                 }
                 /* 127.701: `$err:e <e` of a scalar or str error is `<$err(e)`. */
                 if (forced_err || bound_scalar_err(c, rex)) err_wrap = 1;
+                ret_union = !err_wrap && expr_is_union(c, rex);         /* 127.725 */
                 /* 127.245: `<mt f() {$ok:v v+100; $err:e $e{..}}` — a match
                  * whose arms yield the ok value on one path and the ERROR
                  * value on another.  The whole match was judged by its struct
@@ -13460,7 +13615,9 @@ static void emit_stmt_ir(Ctx *c, const Node *n)
                     }
                     if (any_err) {
                         c->mt_ret_match = rex; c->mt_ret_ty = "i64";
-                        int mv = emit_expr(c, rex);
+                        const Node *mx = ret_union ? propagate_of(c, rex) : rex;
+                        if (!mx) break;
+                        int mv = emit_expr(c, mx);
                         c->mt_ret_match = NULL;
                         fprintf(c->out, "  store i64 0, i64* @tk_current_error\n");
                         if (!strcmp(rt, "void")) fputs("  ret void\n", c->out);
@@ -13479,7 +13636,9 @@ static void emit_stmt_ir(Ctx *c, const Node *n)
                     const char *est = expr_struct_type(c, rex);
                     if (est) { strncpy(rsn, est, sizeof rsn - 1); rsn[sizeof rsn - 1] = '\0'; }
                 }
-                int is_box = rsn[0] && !strcmp(rsn, c->cur_fn_err);
+                /* a union, or what `!` unwrapped, is no error value whatever T is */
+                int is_box = rsn[0] && !strcmp(rsn, c->cur_fn_err) &&
+                             !ret_union && rex->kind != NODE_PROPAGATE_EXPR;
                 if (is_box || err_wrap) {
                     /* 127.109: this literal IS the error box.  Tell the
                      * literal sites to take it from the thread's reused error
@@ -13602,6 +13761,14 @@ static void emit_stmt_ir(Ctx *c, const Node *n)
                     c->term = 1;
                     break;
                 }
+            }
+            /* 127.725: returning a union returns its error too: `<u` is
+             * `<u!$E` (semantics.md 5.2), E being this function's error type
+             * already (E4031 otherwise). */
+            if (ret_union) {
+                const Node *pn = propagate_of(c, n->children[0]);
+                Node *rn = pn ? node_over(c, NODE_RETURN_STMT, pn) : NULL;
+                if (rn) { emit_stmt_ir(c, rn); break; }
             }
             if (!strcmp(rt, "void")) {
                 /* void function with <expr — emit the expr for side effects, return void */
@@ -14100,7 +14267,8 @@ static void ir_decl_record(const char *sym, const char *name, const Node *n, int
  *   every `ret` is preceded IN ITS BLOCK by a store to @tk_current_error,
  *   unless the block is the error target of a branch on
  *   `icmp eq (load @tk_current_error), 0` — a `!$E` propagation exit, which
- *   deliberately keeps the callee's flag.
+ *   deliberately keeps the callee's flag -- or the block's `musttail call`
+ *   of this function itself, whose own exits keep the rule (127.725).
  *
  * i.e. a per-block "flag written" bit, reset at every label, set by a store
  * and on entry to a propagation error target; an unset bit at a `ret` is an
@@ -14117,6 +14285,11 @@ static size_t ir_local_len(const char *p, const char *e) {
     size_t k = 1;
     while (p + k < e && (isalnum((unsigned char)p[k]) || p[k] == '_' || p[k] == '.')) k++;
     return k;
+}
+static int strstr_in(const char *p, const char *e, const char *w) {
+    size_t n = strlen(w);
+    for (; p + n <= e; p++) if (!memcmp(p, w, n)) return 1;
+    return 0;
 }
 static int fallible_exits_ok(const char *b, size_t n, char *blk, size_t blksz)
 {
@@ -14177,6 +14350,8 @@ static int fallible_exits_ok(const char *b, size_t n, char *blk, size_t blksz)
             if (!strncmp(q, "store ", 6)) {
                 const char *m = strstr(q, "@tk_current_error");
                 if (m && m < e) bit = 1;
+            } else if (strstr_in(q, e, " = musttail call ") || !strncmp(q, "musttail call ", 14)) {
+                bit = 1;                /* 127.725: this function's own exits */
             } else if (!strncmp(q, "ret ", 4) || (e - q == 3 && !strncmp(q, "ret", 3))) {
                 if (!bit) {
                     ok = 0;
@@ -14880,6 +15055,7 @@ static void emit_lifted_closure(Ctx *c, const Node *clos, int cid) {
     c->ptr_count = 0; c->local_count = 0; c->alias_count = 0; c->fall_count = 0;
     c->fref_lcount = 0; c->fnv_count = 0; c->crel_count = 0;
     c->name_scope = 0; c->term = 0;
+    c->la_fn = clos;   /* 127.725: its own assignments, not the last function's */
     const char *ret; char fpty[256];
     closure_sig(c, clos, fpty, sizeof fpty, &ret); (void)fpty;
     c->cur_fn_ret = ret; c->cur_fn_err[0] = '\0'; c->cur_fn_err_is_ok = 0;

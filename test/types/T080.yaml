@@ -1,0 +1,17 @@
+id: T080
+series: T
+description: "valid: a union returned from a function that declares it, as a call, a let, an if and an mt (127.725)"
+input: |
+  m=a;
+  i=io:std.io;
+  t=$e{x:i64};
+  t=$s{$a:i64;$b:$str};
+  f=bad(n:i64):i64!$e{if(n>0){<$e{x:n}};<0};
+  f=sum(n:i64):i64!$s{if(n>0){<$s{$a:n}};<0};
+  f=a(n:i64):i64!$e{<bad(n)};
+  f=b(n:i64):i64!$e{let r=bad(n);<r};
+  f=c(n:i64):i64!$e{<if(n>3){bad(n)}el{bad(0)}};
+  f=d(n:i64):i64!$e{<mt sum(n){$ok:v bad(v);$err:e bad(1)}};
+  f=main():i64{<0};
+expected_exit_code: 0
+expected_error_codes: []

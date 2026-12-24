@@ -12,7 +12,9 @@
 #   in every function the compiler marks `; tk.fallible`, every `ret` is
 #   preceded in its basic block by a store to @tk_current_error, unless the
 #   block is the error target of `br i1 %c, label %ok, label %ERR` where
-#   %c = icmp eq i64 %f, 0 and %f = load i64, i64* @tk_current_error.
+#   %c = icmp eq i64 %f, 0 and %f = load i64, i64* @tk_current_error,
+#   or the block returns the result of a `musttail call` of a fallible
+#   function, whose own ret set the slot (127.725).
 #
 # The compiler checks the same rule on each fallible function as it finishes
 # it (fallible_exits_ok in src/llvm.c, an internal E9002).  This gate is the
@@ -83,6 +85,7 @@ def check(text):
                 blk, bit = m.group(1), m.group(1) in errt; continue
             s = l.strip()
             if s.startswith('store ') and '@tk_current_error' in s: bit = True
+            elif 'musttail call' in s: bit = True      # the callee's ret decides (127.725)
             elif s == 'ret' or s.startswith('ret '):
                 if not bit: bad.append((name, blk))
     return bad, nfall
