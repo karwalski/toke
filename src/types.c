@@ -327,6 +327,18 @@ static int scalar_int_type(const Type *t) {
     }
 }
 
+/* 127.702: the error types of two unions `T!E` are known and differ.  A map
+ * lookup's `$err` stands for no declared type, and one not known here ('?')
+ * is not judged. */
+static int err_names_differ(const Type *a, const Type *b) {
+    const char *x = a->name, *y = b->name;
+    if (!x || !y) return 0;
+    if (x[0] == '$') x++;
+    if (y[0] == '$') y++;
+    if (!strcmp(x, "err") || !strcmp(y, "err") || x[0] == '?' || y[0] == '?'
+        || strchr(x, '.') || strchr(y, '.')) return 0;
+    return strcmp(x, y) != 0;
+}
 static int types_equal(const Type *a, const Type *b) {
     if (!a||!b) return 0; if (a==b) return 1;
     if ((opaque_handle_type(a)&&scalar_int_type(b))||
@@ -354,6 +366,7 @@ static int types_equal(const Type *a, const Type *b) {
             if (!types_equal(x,y)) return 0;
         }
     }
+    if (a->kind==TY_ERROR_TYPE&&err_names_differ(a,b)) return 0;      /* 127.702 */
     /* 127.570 (semantics.md 3.1 item 7): sc():T == sc():U iff T == U. */
     if (a->kind==TY_ARRAY||a->kind==TY_FUNC||a->kind==TY_ERROR_TYPE||a->kind==TY_TASK) {
         /* TY_UNKNOWN elem is compatible with any elem (e.g. empty array literal []). */
@@ -3261,6 +3274,34 @@ static const Type *nominal_of(Ctx *cx, const Node *e, const Type *t, int depth) 
     if (!decl_spell(cx, e, sp, sizeof sp, cn, sizeof cn, 0) || strchr(sp, '!')) return NULL;
     return nominal_spell(cx, sp);
 }
+/* The union `T!E` a call into another user module is declared to return, or
+ * a binding holds, or NULL. */
+static const Type *declared_union(Ctx *cx, const Node *n) {
+    char sp[256], cn[260];
+    if (!decl_spell(cx, n, sp, sizeof sp, cn, sizeof cn, 0)) return NULL;
+    char *bang = strchr(sp, '!');
+    if (!bang || !bang[1]) return NULL;
+    *bang = '\0';
+    Type *u = mk_type(cx->env->arena, TY_ERROR_TYPE);
+    if (!u) return NULL;
+    u->elem = nominal_spell(cx, sp);
+    if (!u->elem) u->elem = mk_type(cx->env->arena, TY_UNKNOWN);
+    u->name = ty_intern(cx->env->arena, bang + 1);
+    return u;
+}
+/* The union `n` holds, `t` being infer()'s answer for it, or NULL. */
+static const Type *union_held(Ctx *cx, const Node *n, const Type *t, int depth) {
+    if (!n || depth > 4) return NULL;
+    if (t && t->kind == TY_ERROR_TYPE) return t;
+    if (n->kind == NODE_IDENT) {
+        const Node *b = fnval_binding(cx, n);
+        if (!b || (b->kind != NODE_BIND_STMT && b->kind != NODE_MUT_BIND_STMT)
+            || b->child_count != 2 || !b->children[1]) return NULL;
+        const Type *it = std_slot_union(cx, b->children[1]);
+        return union_held(cx, b->children[1], it ? it : b->children[1]->rtype, depth + 1);
+    }
+    return n->kind == NODE_CALL_EXPR ? declared_union(cx, n) : NULL;
+}
 /* `t`, the type infer() gave `n`; where that is unknown, or holds an unknown,
  * the declared one when it names a type. */
 static const Type *judged(Ctx *cx, const Node *n, const Type *t) {
@@ -3976,8 +4017,11 @@ static Type *err_value_type(Ctx *cx, const Node *scr, int depth) {
     if (!scr || depth > 4) return NULL;
     if (scr->kind == NODE_IDENT) {
         const Node *b = fnval_binding(cx, scr);
-        if (!b || b->kind != NODE_BIND_STMT || b->child_count != 2) return NULL;
-        return err_value_type(cx, b->children[1], depth + 1);
+        /* a `mut` binding too: assigning it a union of another error type is
+         * E4031, so its initialiser says what it holds */
+        if (b && (b->kind == NODE_BIND_STMT || b->kind == NODE_MUT_BIND_STMT)
+            && b->child_count == 2)
+            return err_value_type(cx, b->children[1], depth + 1);
     }
     const Type *rt = scr->rtype;
     if (rt && rt->kind == TY_ERROR_TYPE && rt->name) return err_type_by_name(cx, rt->name);
@@ -4074,6 +4118,15 @@ static Type *arm_bind_type(Ctx *cx, const Node *m, const Node *arm) {
     if (strcmp(tag, "ok") != 0 && strcmp(tag, "Ok") != 0) return u;
     Type *t = mt_ok_payload_type(cx, m->children[0], 0);
     if (!t) t = std_i64_ok_payload(cx, m->children[0], 0);   /* 127.337 */
+    /* 127.702: any other expression infer() typed `T!E` -- a call through a
+     * function value, an `if` of fallible calls, a `mut` binding.  Unknown,
+     * the arm was skipped, the match took its type from the `$err` arm, and
+     * E4011 never saw `$ok:v v;$err:e e`. */
+    if (!t && m->children[0]) {
+        Type *rt = m->children[0]->rtype;
+        if (rt && rt->kind == TY_ERROR_TYPE && rt->elem && rt->elem->kind != TY_VOID)
+            t = rt->elem;
+    }
     return t ? t : u;
 }
 
@@ -4181,7 +4234,8 @@ static Type *cov_err_sum(Ctx *cx, const Node *scr, int depth) {
     if (!scr || depth > 4) return NULL;
     if (scr->kind == NODE_IDENT) {
         const Node *b = fnval_binding(cx, scr);
-        if (!b || b->kind != NODE_BIND_STMT || b->child_count != 2) return NULL;
+        if (!b || (b->kind != NODE_BIND_STMT && b->kind != NODE_MUT_BIND_STMT)
+            || b->child_count != 2) return NULL;
         return cov_err_sum(cx, b->children[1], depth + 1);
     }
     const Type *rt = scr->rtype;
@@ -10673,6 +10727,11 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
         if (node->child_count>1) {
             jl=judged(cx,node->children[0],lhs);
             jr=judged(cx,node->children[1],rhs);
+            /* 127.702: a fallible value in place of one with another error
+             * type: the `$err` arm would read it as the first's. */
+            const Type *ul=union_held(cx,node->children[0],lhs,0);
+            const Type *ur=ul?union_held(cx,node->children[1],rhs,0):NULL;
+            if (ur&&err_names_differ(ul,ur)) { jl=ul; jr=ur; }
         }
         if (jl->kind!=TY_UNKNOWN&&jr->kind!=TY_UNKNOWN&&!types_compat(jr,jl)
             &&!lit_narrows(cx->src,node->children[1],jl)) {        /* 127.230 (4) */
@@ -10725,6 +10784,12 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
         if (node->child_count>0&&cx->fn_ret&&cx->fn_ret->kind!=TY_VOID)
         {
             val=(Type *)judged(cx,node->children[0],val);              /* 127.714 */
+            /* `<alias.f(..)`: a union returned whole carries its error, which
+             * must be of this function's error type. */
+            if (val->kind==TY_UNKNOWN&&cx->fn_ret->kind==TY_ERROR_TYPE) {
+                const Type *du=declared_union(cx,node->children[0]);
+                if (du&&err_names_differ(du,cx->fn_ret)) val=(Type *)du;
+            }
         }
         check_variant_ctor_return(cx,node);   /* 127.59 */
         if (cx->fn_ret&&cx->fn_ret->kind==TY_VOID&&node->child_count>0

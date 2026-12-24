@@ -14,7 +14,10 @@
 # another error type it is E4031.  What raises still raises: `$err:e e` in a
 # returned match, `$err:e <e`, and a match whose value arms are all the
 # error.  A call that yields a record, str, array or map in an `$err` arm is
-# judged too; a scalar one stays a filler (127.340).
+# judged too; a scalar one stays a filler (127.340).  A call through a
+# function value, an `if` of fallible calls and a `mut` binding are typed as
+# a call by name is, and two unions with different error types are different
+# types, so what a binding holds has the error type it started with.
 #
 # Negative control: TKC=<integrate/wave-ii-1224 d33336ae's toke> -- the
 # refusals are "ok" there, and the first three raises print an address.
@@ -71,6 +74,24 @@ expect "another error type, returned" "$(chk 'f=a(n:i64):i64!$rec{let v=mt bs(n)
 expect "a std error, yielded" "$(chk 'f=a(x:$str):i64!$rec{<mt s.toint(x){$ok:v v;$err:e e}};')" "E4011:i64:parseerr"
 expect "a call that yields the error" "$(chk 'f=a(n:i64):i64!$rec{let q=mt bad(n){$ok:v v;$err:e t(e)};<q};')" "E4011:i64:rec"
 
+# the scrutinee is a fallible value infer() types, but no call by name
+while IFS='|' read -r name want body; do
+    expect "${name}" "$(chk "${body}")" "${want}"
+done <<'L'
+a function value|E4011:i64:str|f=a(n:i64):i64!$str{let g=&bs;let v=mt g(n){$ok:v v;$err:e e};<v};
+a function value, record|E4011:i64:rec|f=a(n:i64):i64!$rec{let g=&bad;let v=mt g(n){$ok:v v;$err:e e};<v};
+an element called|E4011:i64:rec|f=a(n:i64):i64!$rec{let g=@(&bad);let v=mt g.get(0)(n){$ok:v v;$err:e e};<v};
+a closure|E4011:i64:rec|f=a(n:i64):i64!$rec{let g=fn(k:i64):i64!$rec{<bad(k)};let v=mt g(n){$ok:v v;$err:e e};<v};
+an if of calls|E4011:i64:rec|f=a(n:i64):i64!$rec{let v=mt (if(n>3){bad(n)}el{bad(0)}){$ok:v v;$err:e e};<v};
+a mut binding|E4011:i64:str|f=a(n:i64):i64!$str{let r=mut.bs(0);r=bs(n);let v=mt r{$ok:v v;$err:e e};<v};
+a mut binding, record|E4011:i64:rec|f=a(n:i64):i64!$rec{let r=mut.bad(0);r=bad(n);let v=mt r{$ok:v v;$err:e e};<v};
+a mut binding, std|E4011:i64:parseerr|f=a(x:$str):i64!$rec{let r=mut.s.toint("1");r=s.toint(x);let v=mt r{$ok:v v;$err:e e};<v};
+another error type assigned|E4031:i64!$rec:i64!$str|f=a(n:i64):i64{let r=mut.bad(0);r=bs(n);<mt r{$ok:v v;$err:e 0}};
+another error type, function value|E4031:(i64):i64!$str:(i64):i64!$rec|f=a(n:i64):i64{let g=mut.&bs;g=&bad;<mt g(n){$ok:v v;$err:e 0}};
+another error type, whole union|E4031:i64!$str:i64!$rec|f=a(n:i64):i64!$str{<bad(n)};
+another error type, std union|E4031:i64!$str:i64!$parseerr|f=a(x:$str):i64!$str{<s.toint(x)};
+L
+
 # what raises, raises
 raise() {   # <name> <function a(n)>: the caller of a(8) and a(0)
     printf '%s\n%s\n' "${H}" "$2" > r.tk
@@ -89,6 +110,10 @@ raise "a returned str" 'f=a(n:i64):i64!$str{let v=mt bs(n){$ok:v v;$err:e <e};<v
 raise "a returned scalar" 'f=a(n:i64):$str!i64{let v=mt bi(n){$ok:v v;$err:e <e};<v};' "err OK five "
 raise "a returned str from a nested arm" 'f=a(n:i64):i64!$str{mt bs(n){$ok:v <v;$err:e mt bs(n){$ok:z <z;$err:g <e}};<0};' "err OK 5 "
 raise "the literal it is wrapped in" 'f=a(n:i64):i64!$oth{let v=mt bad(n){$ok:v v;$err:e <$oth{q:e.x}};<v};' "err OK 5 "
+raise "a function value, raised" 'f=a(n:i64):i64!$rec{let g=&bad;let v=mt g(n){$ok:v v;$err:e <e};<v};' "err OK 5 "
+raise "a function value in a returned match" 'f=a(n:i64):i64!$str{let g=&bs;<mt g(n){$ok:v v;$err:e e}};' "err OK 5 "
+raise "a mut binding, raised" 'f=a(n:i64):i64!$str{let r=mut.bs(0);r=bs(n);let v=mt r{$ok:v v;$err:e <e};<v};' "err OK 5 "
+raise "a mut binding, its error read" 'f=a(n:i64):i64!$rec{let r=mut.bad(0);r=bad(n);let v=mt r{$ok:v v;$err:e 0-e.x};<v};' "OK -8 OK 5 "
 raise "a scalar filler stays an ok value" 'f=a(n:i64):i64!$rec{let v=mt bad(n){$ok:v v;$err:e 0-1};<v};' "OK -1 OK 5 "
 
 echo
