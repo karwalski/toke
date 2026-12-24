@@ -146,7 +146,7 @@ source and `docs/reference/errors.md` by `python3 scripts/check_error_codes.py
 | E9033 | error | codegen | Circular package dependency | n/s |
 | E9034 | error | codegen | Two manifests give one package different sources | n/s |
 | E9035 | error | codegen | A package's modules could not be built | n/s |
-| E9036 | error | codegen | A construct the language specifies is not yet implemented by this compiler | C2350 |
+| E9036 | error | codegen | A construct the language specifies is not yet implemented by this compiler | D810 |
 | E9037 | error | codegen | `--fmt` / `--pretty` / `--expand` declined; source echoed unchanged | C2632, C2636, C2694 |
 | E9038 | error | codegen | `--fmt` / `--pretty` declined; a line comment cannot be kept | C2637 |
 

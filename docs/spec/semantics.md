@@ -114,8 +114,7 @@ that one task (Section 7.1). A handle type may be written only in a local
 (Section 7.1.6). A handle is not a `():T` function value, and neither
 converts to the other. The result is written as a function's is, so a
 fallible task's handle is `sc():$doc!$ioerr`. *Parsed since 127.569 and
-typed since 127.570; until 127.571 lowers it, a build stops at a handle type
-with `[errors.md E9036]` (Section 7.1, status note).*
+typed since 127.570; compiled since 127.571.*
 
 ### 1.4 The Unknown Type
 
@@ -712,23 +711,15 @@ body where they differ). It replaces the `spawn(f)` / `Task<T>` / `await`
 text that stood here, which no compiler has implemented since D4=B (story
 10.3.11).
 
-> **Implementation status (2026-12-23).** The rules below are not yet all
-> implemented by the reference compiler. Each is marked with the story that
-> implements it: **127.569** (parser), **127.570** (checker), **127.571**
-> (lowering and runtime) and **127.572** (withdrawal of `std.task`). The
-> parser has landed (127.569): the forms of Section 7.1.1 parse, the
-> productions are in `docs/spec/grammar.ebnf` and the GBNF grammars, and
-> `spawn` is an ordinary identifier. The checker has landed (127.570):
-> `--check` types the forms and reports E4082-E4085, E5003, and E4031 /
-> E4026 for a misused handle. Until lowering lands, a build stops before
-> code generation with `[errors.md E9036]` (not yet implemented by this
-> compiler) at each task expression and handle type, with no `fix`, so
-> such a program is never compiled.
-> Meanwhile the shipped compiler accepts the earlier form instead (an
-> `sc{ }` block holding `spawn &f`, `spawn g` or `spawn fn..` of a `():T` function
-> value, results read through `std.task`), which 127.572 withdraws. The
-> examples in this section are therefore fenced as `text`, not as compiled
-> toke.
+> **Implementation status (2026-12-24).** The construct compiles and runs.
+> Each rule below is marked with the story that implements it: **127.569**
+> (parser), **127.570** (checker), **127.571** (lowering and runtime) have
+> landed; **127.572** (withdrawal of `std.task` and the `spawn` form) has
+> not. Until it does, the compiler also accepts the earlier form (an `sc{ }`
+> block holding `spawn &f`, `spawn g` or `spawn fn..` of a `():T` function
+> value, results read through `std.task`). The examples in this section are
+> fenced as `text` except the complete program of Section 7.1.11, which the
+> documentation gate compiles.
 
 #### 7.1.1 Forms
 
@@ -767,7 +758,10 @@ For `sc E`:
    `[errors.md E4085]`, with no `fix`. *Checker: 127.570 (landed).*
 2. The callee and the arguments are evaluated on the starting thread, left to
    right, exactly as for an ordinary call. Only the call itself runs on the
-   task. *Lowering: 127.571.*
+   task. *Lowering: 127.571 (landed).*
+   The type of the call must be known to the checker, because the read is
+   compiled from it; where it is not (a stdlib function whose interface
+   states no result type), a build is `[errors.md E9036]` rather than a guess.
 3. The type of `sc E` is `sc():T`, where `T` is the type `E` would have as a
    call (Section 1.3). *Checker: 127.570 (landed).*
 4. A task belongs to the innermost `sc` block **of its own function body**. A
@@ -786,7 +780,7 @@ A handle `h : sc():T` is read by calling it: `h()` has type `T`.
 - Reading joins that one task. If the task is still queued, the reading
   thread takes it off the queue and runs it itself; if it is running, the
   reader waits for it to complete without spinning. *Lowering and runtime:
-  127.571.*
+  127.571 (landed).*
 - Reading again gives the same value. The task is not run again.
 - `h(x)` is `[errors.md E4026]` (wrong argument count). A handle used as an
   operand of an arithmetic or comparison operator, in a string
@@ -801,7 +795,7 @@ A handle `h : sc():T` is read by calling it: `h()` has type `T`.
 1. **Every exit joins.** Leaving an `sc` block on any path joins every task
    started in it: falling off the end, `<` / `rt` (after the returned value is
    evaluated, so the value may read handles), `<` in an `mt` arm, `br` out of
-   an enclosing `lp`, and `!` propagation. *Lowering: 127.571.*
+   an enclosing `lp`, and `!` propagation. *Lowering: 127.571 (landed).*
 2. **Order.** The join waits for all of the block's tasks. Tasks share no
    mutable state (`memory-model.md` §3.2), so the order in which tasks
    complete cannot change any value.
@@ -809,12 +803,12 @@ A handle `h : sc():T` is read by calling it: `h()` has type `T`.
    process, as it does on the main thread. No join is attempted, and nothing
    partial is observable after the abort. A task whose descriptor cannot be
    allocated traps RT011 when it is started; no task result is ever a
-   sentinel value. *Runtime: 127.571.*
+   sentinel value. *Runtime: 127.571 (landed).*
 4. **No deadlock on a join.** A thread that joins a block, or reads a handle,
    runs that block's queued tasks itself, so every join makes progress even
    when no worker is free, including for nested blocks. Handles cannot be
    passed or captured (Section 7.1.6), so a task cannot wait on a sibling and
-   joins form no cycle. *Runtime: 127.571.*
+   joins form no cycle. *Runtime: 127.571 (landed).*
 
 #### 7.1.6 Confinement
 
@@ -846,7 +840,7 @@ first and passes the value: `let a=h(); let k=sc next(a);`.
    `let r=h();` that is later matched. Using it as a `$doc` is
    `[errors.md E4031]`. The error reaches the reader with its payload, as if
    the reader had made the call. *Checker: 127.570 (landed); error state carried
-   across threads: 127.571.*
+   across threads: 127.571 (landed).*
 2. **A fallible task's result must be read on every path.** When `sc` starts a
    call whose type is an error union, the handle must be read (`h()`, or a
    read of the element of the collection it was put in) **on every path
@@ -871,7 +865,7 @@ unspecified order. This is an unspecified order among defined outcomes, not
 undefined behaviour. Each single output write is atomic: the text of one
 write (one `io.println`, for example) is never interleaved with another
 task's output, so no line is torn (ADR-0017 owner resolution 7). The compiler
-emits no lint for output from tasks. *Runtime: 127.571.*
+emits no lint for output from tasks. *Runtime: 127.571 (landed).*
 
 "Atomic" means: the bytes of one call reach the stream or file contiguously,
 with no byte of another task's call between them. It does not order the calls
@@ -955,7 +949,7 @@ D4=B) stay retired. None of the four is reused for a rule of this section.
 
 #### 7.1.11 Example
 
-```text
+```toke
 m=demo;
 i=io:std.io;
 f=count(path:str):i64{<path.len};
@@ -1207,14 +1201,14 @@ The following error codes are referenced by this specification:
 | E4085 | 7.1.3      | Operand of an `sc` task is not a call (127.570) |
 | E5001 | 7.3        | Value escapes arena scope                   |
 | E5003 | 7.1.9      | Task inside an `{arena}` block belongs to an `sc` block outside it (127.570) |
-| E9036 | 7.1        | Construct specified but not yet implemented by this compiler: the `sc` task expression and handle type at build, until 127.571 lowers them |
+| E9036 | 7.1        | Construct specified but not yet implemented by this compiler: a task whose call has a result type the checker cannot determine (127.571) |
 
 Codes marked *planned* are specified here before the compiler defines them.
 Their `docs/reference/errors.md` and `docs/spec/errors.md` entries land with
 the story that defines them in `src/` (127.570 defined E4082-E4085 and E5003;
 127.572 will define E2038), because `make check-error-codes` rejects a documented code
 that `src/` does not define. RT011 (a task descriptor could not be allocated,
-Section 7.1.5) is a run-time trap and lands with 127.571.
+Section 7.1.5) is a run-time trap (127.571; `docs/runtime-abi.md` §9).
 
 ---
 

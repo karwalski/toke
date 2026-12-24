@@ -161,9 +161,23 @@ int64_t tk_err_rebox(int64_t v, int64_t nbytes)
 #define TK_ERR_MSG_LEN  1024
 static TK_TLS char err_msg_ring[TK_ERR_MSG_RING][TK_ERR_MSG_LEN];
 static TK_TLS int  err_msg_next;
+/* 127.571: set while the thread runs an `sc` task (tk_err_push).  A task's
+ * message can outlive the task -- in its error, or in a value it returns --
+ * while the ring is reused by whatever the thread runs next, so a task's
+ * messages are heap strings, never freed, like every other toke string. */
+static TK_TLS int  err_msg_heap;
 
 const char *tk_err_msg(const char *fmt, ...)
 {
+    if (err_msg_heap && fmt) {
+        char tmp[TK_ERR_MSG_LEN];
+        va_list hp;
+        va_start(hp, fmt);
+        vsnprintf(tmp, sizeof tmp, fmt, hp);
+        va_end(hp);
+        char *h = strdup(tmp);
+        if (h) return h;   /* else the ring: the message is only shorter-lived */
+    }
     char *m = err_msg_ring[err_msg_next];
     err_msg_next = (err_msg_next + 1) % TK_ERR_MSG_RING;
     va_list ap;
@@ -215,6 +229,95 @@ int64_t tk_err_copy(int64_t v, int64_t nbytes)
     void *b = malloc((size_t)nbytes);
     if (!b) { fprintf(stderr, "out of memory copying an error\n"); exit(1); }
     memcpy(b, (const void *)(intptr_t)v, (size_t)nbytes);
+    return (int64_t)(intptr_t)b;
+}
+
+/* ── 127.571 (ADR-0017 D5.3, O3): the error state crossing a task ─────────
+ * A fallible task's error box is in its thread's ONE reused box, which the
+ * next task on that thread overwrites.  tk_err_take copies the state out: the
+ * slot, and -- when the slot points at this thread's box -- a private
+ * malloc'd copy of the whole box (its capacity: the payload size is not known
+ * here and never exceeds it).  tk_err_put makes a taken state this thread's
+ * own, re-boxed into this thread's box, so `!` / `mt` after `h()` read it
+ * exactly as after a direct call.  A slot that is not this thread's box (0,
+ * 1, a `T!str` message) is carried as it is.  A copy that cannot be allocated
+ * keeps the failure and drops the payload: slot 1, never 0 (0 is success). */
+int64_t tk_err_take(void **copy, int64_t *len)
+{
+    int64_t v = tk_current_error;
+    *copy = NULL; *len = 0;
+    if (v == 0 || v == 1 || !err_buf || (void *)(intptr_t)v != err_buf) return v;
+    void *b = malloc((size_t)err_cap);
+    if (!b) return 1;
+    memcpy(b, err_buf, (size_t)err_cap);
+    *copy = b; *len = err_cap;
+    return v;
+}
+
+void tk_err_put(int64_t slot, const void *copy, int64_t len)
+{
+    if (copy && len > 0) {
+        void *b = tk_err_box(len);
+        memcpy(b, copy, (size_t)len);
+        tk_current_error = (int64_t)(intptr_t)b;
+        return;
+    }
+    tk_current_error = slot;
+}
+
+/* Around every task (tk_err_pop after it): the task starts with no error and
+ * a box of its own, and its messages are heap strings.  A task that its
+ * reader or closer runs inline must also leave that thread's errors exactly
+ * as they were: the slot (a closer runs just before a `ret` that has already
+ * set it, 127.185), and the box an `$err:e` binding in force points into.
+ * Whether a task runs inline depends on timing, so without this `e` would
+ * change under the program at random.  Returns 0 when the box cannot be
+ * allocated (the caller traps RT011). */
+int tk_err_push(tk_err_saved *sv)
+{
+    TkErrTls *eb = err_obj();
+    void *nb = malloc(TK_ERR_INLINE);
+    if (!nb) return 0;
+    sv->slot = eb->slot; sv->buf = eb->buf; sv->cap = eb->cap; sv->heap = err_msg_heap;
+    eb->slot = 0; eb->buf = nb; eb->cap = TK_ERR_INLINE;
+    err_msg_heap = 1;
+    return 1;
+}
+
+void tk_err_pop(const tk_err_saved *sv)
+{
+    TkErrTls *eb = err_obj();
+    if (eb->buf != (void *)err_inline) free(eb->buf);
+    eb->slot = sv->slot; eb->buf = sv->buf; eb->cap = sv->cap;
+    err_msg_heap = sv->heap;
+}
+
+/* A value passed to a task.  An `$err:e` binding points at this thread's
+ * error box, and a std error's message may be in this thread's ring; both are
+ * reused by later raises on this thread, which go on while the task runs.  The
+ * task gets a private copy: of the box, with every word that points into the
+ * ring replaced by a copy of that message (the box is untyped here, so the
+ * ring's address range is the test), or of the message itself.  Any other
+ * value is passed as it is.  The copies are never freed: the task may return
+ * them. */
+static int64_t err_own_msg(int64_t w)
+{
+    uintptr_t r = (uintptr_t)err_msg_ring, p = (uintptr_t)w;
+    if (p < r || p >= r + sizeof err_msg_ring) return w;
+    return (int64_t)(intptr_t)strdup((const char *)p);   /* NULL reads as "" */
+}
+
+int64_t tk_sc_arg(int64_t v)
+{
+    if (v == 0 || v == 1) return v;
+    if (!err_buf || (void *)(intptr_t)v != err_buf) return err_own_msg(v);
+    int64_t *b = (int64_t *)malloc((size_t)err_cap);
+    if (!b) {
+        fprintf(stderr, "RT011: out of memory copying an error passed to an sc task\n");
+        exit(1);
+    }
+    memcpy(b, err_buf, (size_t)err_cap);
+    for (int64_t i = 0; i < err_cap / (int64_t)sizeof *b; i++) b[i] = err_own_msg(b[i]);
     return (int64_t)(intptr_t)b;
 }
 

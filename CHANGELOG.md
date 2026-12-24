@@ -880,6 +880,23 @@ One spec amendment, decided by the owner on 2026-11-15 (register 2.1 (a), 2.2, 2
 
 Tests: `C1860`–`C1866`, `D605`–`D608` (`6055e9ca`, `c79119a7`, `e5678505`, `e25bbd7d`, `c44d48a4`). Open: the response header block is not capped (138.49).
 
+### Added — structured concurrency compiles: `sc E`, `sc():T`, `h()` (127.571, ADR-0017 stage S4)
+
+- **`sc f(x)` starts a call as a task and `h()` reads its typed result.** The
+  forms parsed since 127.569 and checked since 127.570 now build; E9036 no
+  longer stops them. The callee and arguments are evaluated on the starting
+  thread, results of every type come back as a direct call's would, a fallible
+  task's error reaches the reader with its payload, and every exit from the
+  `sc` block joins its tasks (fall-through, `<`, `<` in an `mt` arm, `br`,
+  `!`). No import is needed: the pool links implicitly. There is no limit on
+  the number of tasks, a waiting thread sleeps or runs a queued task instead of
+  spinning, nested blocks cannot deadlock, and a forked child gets its own
+  pool. A task that cannot be allocated traps **RT011**. `TK_SC_WORKERS` sets
+  the number of workers. A task of a function in another module takes its
+  result type from that module's interface; where the interface states none,
+  the build is E9036. See `docs/runtime-abi.md` §8.1.
+- `std.task` and `spawn` still compile; 127.572 withdraws them.
+
 ### Fixed — `tkc --min` and `tkc --fmt` keep the program (131.157)
 
 - **`--min` never writes two tokens together that the lexer reads as one.** It

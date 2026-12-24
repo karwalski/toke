@@ -1013,6 +1013,12 @@ const StdlibDecl g_stdlib_decls[] = {
     {"tk_task_awaitall", "declare i64 @tk_task_awaitall(i64)", 0},
     {"tk_task_result", "declare i64 @tk_task_result(i64)", 0},
     {"tk_task_cancel", "declare i64 @tk_task_cancel(i64)", 0},
+    /* 127.571 (ADR-0017 D6): the `sc` construct's runtime (task.c) */
+    {"tk_sc_open", "declare i64 @tk_sc_open()", 0},
+    {"tk_sc_start", "declare i64 @tk_sc_start(i64, i64, i64, i64)", 0},
+    {"tk_sc_read", "declare i64 @tk_sc_read(i64)", 0},
+    {"tk_sc_close", "declare void @tk_sc_close(i64)", 0},
+    {"tk_sc_arg", "declare i64 @tk_sc_arg(i64)", 0},
     /* arr/clipboard/crypto extras (loke) */
     {"tk_arr_join_w", "declare i64 @tk_arr_join_w(i64, i64)", 0},
     {"tk_clipboard_read_w", "declare i64 @tk_clipboard_read_w()", 0},
