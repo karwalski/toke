@@ -6720,11 +6720,14 @@ static int emit_expr_node(Ctx *c, const Node *n)
                 fprintf(c->out, "  %%t%d = load i64, i64* %%t%d\n", fpi, g0);
                 int fp = next_tmp(c);
                 fprintf(c->out, "  %%t%d = inttoptr i64 %%t%d to %s*\n", fp, fpi, fpty);
+                const int isv = !strcmp(cret, "void");   /* 127.725: has no name */
                 t = next_tmp(c);
-                fprintf(c->out, "  %%t%d = call fastcc %s %%t%d(i8* %%t%d", t, cret, fp, envp);
+                if (isv) fprintf(c->out, "  call fastcc void %%t%d(i8* %%t%d", fp, envp);
+                else fprintf(c->out, "  %%t%d = call fastcc %s %%t%d(i8* %%t%d", t, cret, fp, envp);
                 for (int i = 0; i < na; i++)
                     fprintf(c->out, ", %s %%t%d", argt[i], argv[i]);
                 fputs(")\n", c->out);
+                if (isv) fprintf(c->out, "  %%t%d = add i64 0, 0 ; void call result\n", t);
                 for (int r = 0; r < nrel; r++) { (void)rel[r]; fnv_release(c, relv[r], relt[r]); }
                 /* 124.0c (memory-model §2.5): a closure literal applied on
                  * the spot, `fn(x){..}(7)`, holds its only reference in this
@@ -9319,8 +9322,9 @@ static int emit_expr_node(Ctx *c, const Node *n)
                 }
             }
         }
-        /* Normalize: never use i1 as result slot type */
-        if (!strcmp(res_ty, "i1")) res_ty = "i64";
+        /* Normalize: never use i1 as result slot type, nor (127.725) void: an
+         * arm's `void!E` call has a filler value and an error to keep */
+        if (!strcmp(res_ty, "i1") || !strcmp(res_ty, "void")) res_ty = "i64";
 
         /* Allocate result slot */
         int res_slot = next_tmp(c);
@@ -11628,7 +11632,7 @@ static const char *expr_llvm_type(Ctx *c, const Node *n) {
                 }
             }
         }
-        if (!strcmp(mrt, "i1")) mrt = "i64";
+        if (!strcmp(mrt, "i1") || !strcmp(mrt, "void")) mrt = "i64";
         return mrt;
     }
     case NODE_INDEX_EXPR:
