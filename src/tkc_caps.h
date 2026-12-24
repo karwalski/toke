@@ -324,7 +324,7 @@ static inline void tkc_caps_count(const Node *ast, const char *src,
      * another's interface is blamed on the import that reached it. */
     TkiStdMods *mods = (TkiStdMods *)calloc(1, sizeof *mods);
     const Node **via = mods ? (const Node **)calloc(TKI_STD_MODS_MAX, sizeof *via) : NULL;
-    for (int i = 0; via && i < ni; i++) {
+    for (int i = 0; mods && via && i < ni; i++) {
         const Node *mp = imps[i]->children[1];
         if (mp->kind != NODE_MODULE_PATH || mp->child_count < 1) continue;
         char seg0[128]; tkc_caps_tok(src, mp->children[0], seg0, sizeof seg0);
@@ -332,7 +332,7 @@ static inline void tkc_caps_count(const Node *ast, const char *src,
         char mod[128]; tkc_caps_tok(src, mp->children[mp->child_count - 1], mod, sizeof mod);
         if (tki_std_mods_add(mods, mod)) via[mods->n - 1] = imps[i];
     }
-    for (int mi = 0; via && mi < mods->n; mi++) {
+    for (int mi = 0; mods && via && mi < mods->n; mi++) {
         const char *mod = mods->v[mi];
         const char *env_dir = getenv("TKC_STDLIB_DIR");
         const char *base = env_dir ? env_dir : TKC_STDLIB_DIR;

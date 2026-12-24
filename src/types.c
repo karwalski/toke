@@ -10979,6 +10979,10 @@ static void fp_eval(FpRun *r, const Node *n, FpState *st, int depth) {
         FpState head, it;
         if (!fp_alloc(r, &lp.brk, 0) || !fp_alloc(r, &head, 1) || !fp_alloc(r, &it, 1)) return;
         fp_copy(r, &head, st);
+        /* 127.718: lp does not outlive this frame's hold on r->loops -- the
+         * loop below has no return, and lp.outer is put back right after it.
+         * cppcheck does not follow the restore. */
+        /* cppcheck-suppress autoVariables */
         r->loops = &lp;
         for (int round = 0; round < 64 && !r->oom; round++) {
             fp_copy(r, &it, &head);

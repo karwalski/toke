@@ -506,6 +506,8 @@ lint: $(BUILD_INFO_H)
 	$(LINT_CC_CHECK)
 	@CC='$(LINT_CC)' python3 scripts/check_stdlib_analysis.py --compile --analyze $(ANALYZE_SRCS) $(ANALYZE_HDRS)
 	@python3 scripts/check_str_strlen.py
+	@python3 scripts/check_c99_string.py --selftest
+	@python3 scripts/check_c99_string.py
 
 # 127.170 gate 3: the reader ratchet for length-carrying strings -- every bare
 # strlen( in src/stdlib is on a skiplist that only shrinks, and the core string
