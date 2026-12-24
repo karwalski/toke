@@ -3508,6 +3508,14 @@ static int map_getor_fnv(Ctx *c, const Node *n) {
     char mb[NAME_BUF]; tok_cp(c->src, callee->children[1], mb, sizeof mb);
     return !strcmp(mb, "getor") && recv_is_map(c, callee->children[0]);
 }
+/* 127.713: is `callee` an expression whose value is the function called --
+ * `mk(2)(5)`, `fs.get(0)(4)` -- rather than a name, a member or a closure
+ * literal, each of which has its own lowering? */
+static int callee_is_fnv_expr(const Node *callee) {
+    return callee && callee->kind != NODE_IDENT && callee->kind != NODE_FIELD_EXPR
+        && callee->kind != NODE_TYPE_IDENT && callee->kind != NODE_CLOSURE
+        && tk_type_is_fnval(callee->rtype);
+}
 /* Does `n` yield a function value the consumer owns (+1)? */
 static int fnv_owned(Ctx *c, const Node *n) {
     if (!n) return 0;
@@ -3540,6 +3548,7 @@ static int fnv_owned(Ctx *c, const Node *n) {
         }
         return 0;
     }
+    if (callee_is_fnv_expr(callee)) return 1;          /* 127.713: a function-value call */
     if (callee->kind != NODE_IDENT) return 0;          /* a std/module call borrows */
     char nm[NAME_BUF]; tok_cp(c->src, callee, nm, sizeof nm);
     if (name_is_local(c, nm)) return 1;                /* a function-value call */
@@ -6376,9 +6385,10 @@ static int emit_expr(Ctx *c, const Node *n)
          * (tk_type_is_fnval).  The value is either a closure (env+1, low
          * bit set: call the lifted function with env) or a plain function
          * address (call it directly); both are toke functions, fastcc. */
-        if (n->children[0]->kind == NODE_IDENT && tk_type_is_fnval(n->children[0]->rtype)) {
+        const int fnv_ex = callee_is_fnv_expr(n->children[0]);   /* 127.713 */
+        if (fnv_ex || (n->children[0]->kind == NODE_IDENT && tk_type_is_fnval(n->children[0]->rtype))) {
             char vnm[128]; tok_cp(c->src, n->children[0], vnm, sizeof vnm);
-            if (name_is_local(c, vnm) || lookup_global(c, vnm)) {   /* 127.469: a module-level function value */
+            if (fnv_ex || name_is_local(c, vnm) || lookup_global(c, vnm)) {   /* 127.469: a module-level function value */
                 const Type *ft = n->children[0]->rtype;
                 int np = ft->field_count;
                 int na = n->child_count - 1;
@@ -6443,6 +6453,10 @@ static int emit_expr(Ctx *c, const Node *n)
                 fprintf(c->out, "fnv_join%d:\n", lj);
                 c->term = 0;
                 for (int r = 0; r < nrel; r++) fnv_release(c, relv[r], relt[r]);
+                /* 127.713: the called value was made for this call alone;
+                 * its captures are copies, so the result does not point into
+                 * it (as for a closure literal applied on the spot). */
+                if (fnv_ex && fnv_owned(c, n->children[0])) fnv_release(c, fv, "i64");
                 t = next_tmp(c);
                 if (isv) fprintf(c->out, "  %%t%d = add i64 0, 0 ; void call result\n", t);
                 else fprintf(c->out, "  %%t%d = load %s, %s* %%t%d\n", t, rty, rty, res);
@@ -10980,9 +10994,10 @@ static const char *expr_llvm_type(Ctx *c, const Node *n) {
                 return strcmp(cret, "void") ? cret : "i64";
             }
             /* 124.0c: any other function value (emit_expr's generic path) */
-            if (callee->kind == NODE_IDENT && tk_type_is_fnval(callee->rtype)) {
+            const int fnv_ex = callee_is_fnv_expr(callee);   /* 127.713 */
+            if (fnv_ex || (callee->kind == NODE_IDENT && tk_type_is_fnval(callee->rtype))) {
                 char vnm[128]; tok_cp(c->src, callee, vnm, sizeof vnm);
-                if (name_is_local(c, vnm) || lookup_global(c, vnm)) {   /* 127.469: a module-level function value */
+                if (fnv_ex || name_is_local(c, vnm) || lookup_global(c, vnm)) {   /* 127.469: a module-level function value */
                     const char *rty = fnv_llvm_ty(callee->rtype->elem);
                     return (!strcmp(rty, "i8*") || !strcmp(rty, "void")) ? "i64" : rty;
                 }

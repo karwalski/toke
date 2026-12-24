@@ -7944,6 +7944,64 @@ static void check_task_spawn_call(Ctx *cx, const Node *call) {
     check_task_operand(cx, call, call->children[2], "task.spawn");
 }
 
+/* 124.0c item 2, 127.713: the arguments of a call through a function value of
+ * type `ft` -- the count (E4026) and each argument's type (E4031).  `nm` is
+ * the name called, NULL for a call of an expression.  No `fix`: whether an
+ * argument is missing, surplus or mistyped is not decidable from the call. */
+static void check_fnval_args(Ctx *cx, const Node *node, Type *ft, const char *nm) {
+    int actual = node->child_count - 1;
+    if (actual != ft->field_count) {
+        if (tc_can_emit(cx)) {
+            char msg[320], who[140], es[16], gs[16];
+            if (nm) snprintf(who, sizeof who, "'%s'", nm);
+            else snprintf(who, sizeof who, "the value called");
+            snprintf(msg, sizeof msg,
+                     "wrong number of arguments: %s is a function value "
+                     "of type '%s', which takes %d, got %d",
+                     who, type_name(ft), ft->field_count, actual);
+            snprintf(es, sizeof es, "%d", ft->field_count);
+            snprintf(gs, sizeof gs, "%d", actual);
+            diag_emit(DIAG_ERROR, E4026, node->start, node->line, node->col, msg,
+                      "expected", es, "got", gs, (const char *)NULL);
+        }
+        for (int i = 1; i < node->child_count; i++) infer(cx, node->children[i]);
+        return;
+    }
+    for (int i = 0; i < actual; i++) {
+        const Node *an = node->children[i + 1];
+        Type *at = infer(cx, an);
+        Type *pt = ft->field_types[i];
+        if (at && pt && at->kind != TY_UNKNOWN && pt->kind != TY_UNKNOWN
+            && ((!types_compat(at, pt) && !lit_narrows(cx->src, an, pt))
+                || forged_handle_arg(cx->src, an, at, pt)))   /* 138.35 */
+            emit_mm(cx, an, pt, at, NULL);
+    }
+}
+/* 127.713: a call of a value that is not a function value.  A value of a
+ * known other type is not callable; one whose type the checker does not know
+ * cannot be called either, for its signature is what the call is built from,
+ * and the author can state it.  No `fix`: what was meant to be called is the
+ * program's to say. */
+static void not_callable(Ctx *cx, const Node *node, const Type *t, const char *nm) {
+    if (!tc_first_report(cx, node) || !tc_can_emit(cx)) return;
+    int known = t && t->kind != TY_UNKNOWN && t->kind != TY_FUNC;
+    char msg[400], who[140];
+    if (nm) snprintf(who, sizeof who, "'%s'", nm);
+    else snprintf(who, sizeof who, "the value called");
+    if (known)
+        snprintf(msg, sizeof msg,
+                 "%s is a '%s', not a function value, so it cannot be called",
+                 who, type_name(t));
+    else
+        snprintf(msg, sizeof msg,
+                 "the function type of %s is not known here; bind it with its "
+                 "type first, `let g:(i64):i64=...;`, and call that", who);
+    diag_emit(DIAG_ERROR, E4031, node->start, node->line, node->col, msg,
+              "expected", "a function value",
+              "got", known ? type_name(t) : "a value of unknown type",
+              (const char *)NULL);
+}
+
 /* 127.226: a type node standing where a literal element would be. */
 static int map_type_node(const Node *n) {
     return n && (n->kind == NODE_TYPE_IDENT || n->kind == NODE_TYPE_EXPR ||
@@ -9255,33 +9313,38 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
             Type *ft=fnval_bind_sig(cx,fb,0);
             if (ft) {
                 ((Node *)node->children[0])->rtype=ft;
-                int actual=node->child_count-1;
-                if (actual!=ft->field_count) {
-                    if (tc_can_emit(cx)) {
-                        char msg[256], es[16], gs[16];
-                        snprintf(msg,sizeof msg,
-                                 "wrong number of arguments: '%s' is a function value "
-                                 "of type '%s', which takes %d, got %d",
-                                 nb,type_name(ft),ft->field_count,actual);
-                        snprintf(es,sizeof es,"%d",ft->field_count);
-                        snprintf(gs,sizeof gs,"%d",actual);
-                        diag_emit(DIAG_ERROR,E4026,node->start,node->line,node->col,msg,
-                                  "expected",es,"got",gs,(const char*)NULL);
-                    }
-                    for (int i=1;i<node->child_count;i++) infer(cx,node->children[i]);
-                } else {
-                    for (int i=0;i<actual;i++) {
-                        const Node *an=node->children[i+1];
-                        Type *at=infer(cx,an);
-                        Type *pt=ft->field_types[i];
-                        if (at&&pt&&at->kind!=TY_UNKNOWN&&pt->kind!=TY_UNKNOWN
-                            &&((!types_compat(at,pt)&&!lit_narrows(cx->src,an,pt))
-                               ||forged_handle_arg(cx->src,an,at,pt)))   /* 138.35 */
-                            emit_mm(cx,an,pt,at,NULL);
-                    }
-                }
+                check_fnval_args(cx,node,ft,nb);
                 return ft->elem?ft->elem:mk_type(A,TY_UNKNOWN);
             }
+            /* 127.713: a parameter or local of a known type that is no
+             * function: `let x=3;x(2)` answered 2. */
+            if (fb||local_in_force(cx,nb,(int)strlen(nb),node)) {
+                Type *xt=infer(cx,node->children[0]);
+                if (xt&&xt->kind!=TY_UNKNOWN&&xt->kind!=TY_FUNC) {
+                    for (int i=1;i<node->child_count;i++) infer(cx,node->children[i]);
+                    not_callable(cx,node,xt,nb);
+                    return mk_type(A,TY_UNKNOWN);
+                }
+            }
+        }
+        /* 127.713: the callee is itself an expression -- a call's result
+         * `mk(2)(5)`, an element `fs.get(0)(4)`, an `if`.  Nothing here
+         * inferred it: the call was neither judged nor recorded, so it built
+         * as `call @(` (E9003) or, with one argument, as that argument
+         * (`fs.get(0)(4)` was 4).  It is a call through a function value
+         * like the one above; anything else is not callable. */
+        else if (node->children[0]->kind!=NODE_TYPE_IDENT
+                 &&node->children[0]->kind!=NODE_FIELD_EXPR) {
+            int ec0=diag_error_count();
+            Type *ft=infer(cx,node->children[0]);
+            if (ft&&func_has_sig(ft)) {
+                ((Node *)node->children[0])->rtype=ft;
+                check_fnval_args(cx,node,ft,NULL);
+                return ft->elem?ft->elem:mk_type(A,TY_UNKNOWN);
+            }
+            for (int i=1;i<node->child_count;i++) infer(cx,node->children[i]);
+            if (diag_error_count()==ec0) not_callable(cx,node,ft,NULL);
+            return mk_type(A,TY_UNKNOWN);
         }
 
         Decl *d=tc_lookup(cx->env->names->module_scope,nb,(int)strlen(nb));
