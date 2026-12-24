@@ -1,0 +1,9 @@
+id: T052
+series: T
+description: "valid: map stores of the map's key and value types, a narrowing literal and a widening u64 included (127.670)"
+input: |
+  m=a;
+  f=g(m:@($str:u8);n:@($str:i64)):i64{let p=m.set("k";7); let q=n.set("k";n.len); <0};
+  f=main():i64{<0};
+expected_exit_code: 0
+expected_error_codes: []

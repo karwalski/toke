@@ -480,6 +480,11 @@ static int is_integer(const Type *t) {
               || t->kind==TY_U8  || t->kind==TY_U16 || t->kind==TY_U32);
 }
 
+/* is_narrow_int -- an integer type narrower than 64 bits. */
+static int is_narrow_int(const Type *t) {
+    return is_integer(t) && t->kind != TY_I64 && t->kind != TY_U64;
+}
+
 /*
  * cast_fix_certain (127.230 item 4) — may an E4031 between a value of type
  * `from` and a destination of type `to` carry the fix "cast … to <to> using
@@ -589,6 +594,16 @@ static int lit_narrows(const char *src, const Node *n, const Type *to) {
         }
         return 1;
     }
+    return 0;
+}
+
+/* lit_operand_wide (127.632) -- is one operand of the binary `n` (types l, r)
+ * an integer literal that does not fit the other's narrow type? */
+static int lit_operand_wide(const char *src, const Node *n,
+                            const Type *l, const Type *r) {
+    const Node *a = n->children[0], *b = n->children[1];
+    if (a && a->kind == NODE_INT_LIT && is_narrow_int(r)) return !lit_fits_int(src, a, r);
+    if (b && b->kind == NODE_INT_LIT && is_narrow_int(l)) return !lit_fits_int(src, b, l);
     return 0;
 }
 
@@ -1662,10 +1677,14 @@ static Type *std_record_array_type(Ctx *cx, const char *sp, int depth) {
     return el;
 }
 
+static Type *imported_struct_from(Ctx *cx, const ImportedType *it, int depth);
 static Type *imported_struct_type(Ctx *cx, const char *tname, int depth) {
-    Arena *A = cx->env->arena;
     if (!tname || !*tname || !cx->env->names) return NULL;
-    const ImportedType *it = imported_type_lookup(cx->env->names, tname);
+    return imported_struct_from(cx, imported_type_lookup(cx->env->names, tname),
+                                depth);
+}
+static Type *imported_struct_from(Ctx *cx, const ImportedType *it, int depth) {
+    Arena *A = cx->env->arena;
     if (!it || it->is_sum) return NULL;
     Type *st = mk_type(A, TY_STRUCT);
     if (!st) return NULL;
@@ -2305,6 +2324,46 @@ static void emit_mm(Ctx *cx, const Node *n, const Type *exp,
         diag_emit(DIAG_ERROR,E4031,n->start,n->line,n->col,msg,
                   "expected",type_name(exp),"got",type_name(got),
                   "fix",(const char*)NULL);
+}
+
+/*
+ * operand_kind_mm (127.224 item 5, 127.671) -- E4031 for an operand of an
+ * arithmetic or bitwise operator that is of no numeric type: what the
+ * operator requires (`need`: "numeric" or "integer") and which side is not
+ * that.  emit_mm would format the two OPERAND types instead -- "expected
+ * '@(i64)', got 'i64'" for `a+1`, which blames the integer.  No `fix`.
+ *
+ * 127.474: "both sides are" only when they are the same type.
+ * `str.slice(t;0;1)+"z"` said both were 'str!$sliceerr' (and the mirror, both
+ * 'str'), so a repair of one side met an E4031 it was never told of.  Each
+ * side is named.
+ */
+static void operand_kind_mm(Ctx *cx, const Node *n, const Type *l,
+                            const Type *r, const char *need) {
+    if (!tc_can_emit(cx)) return;
+    char op[8]; int ol = n->tok_len < 7 ? n->tok_len : 7;
+    memcpy(op, cx->src + n->tok_start, (size_t)ol); op[ol] = '\0';
+    int ints = need[0] == 'i';
+    int lbad = ints ? !is_integer(l) : !is_numeric(l);
+    int rbad = ints ? !is_integer(r) : !is_numeric(r);
+    char ln[128], rn[128], msg[512], want[32];
+    snprintf(ln, sizeof ln, "%s", type_name(l));
+    snprintf(rn, sizeof rn, "%s", type_name(r));
+    if (lbad && rbad && types_equal(l, r))
+        snprintf(msg, sizeof msg, "'%s' requires %s operands: both sides are '%s'",
+                 op, need, ln);
+    else if (lbad && rbad)
+        snprintf(msg, sizeof msg,
+                 "'%s' requires %s operands: the left side is '%s' and the "
+                 "right side is '%s'", op, need, ln, rn);
+    else
+        snprintf(msg, sizeof msg, "'%s' requires %s operands: the %s side is '%s'%s",
+                 op, need, lbad ? "left" : "right", lbad ? ln : rn,
+                 n->op == TK_PLUS && (lbad ? l : r)->kind == TY_ARRAY
+                     ? " ('+' joins an array only to another array)" : "");
+    snprintf(want, sizeof want, "%s %s type", ints ? "an" : "a", need);
+    diag_emit(DIAG_ERROR, E4031, n->start, n->line, n->col, msg,
+              "expected", want, "got", lbad ? ln : rn, (const char *)NULL);
 }
 
 /* ── E4071: a function body's tail must return, not evaluate-and-discard ──
@@ -3353,7 +3412,13 @@ static int arm_types_agree(const Type *a, const Type *b) {
  * call, u64 beside i64) -- answer NULL.  No join rule.  Codegen types the
  * match by its ok-or-first value arm (llvm.c mt_arm_order); with every arm
  * identical, that arm has the agreed type too.
+ *
+ * 127.632: an integer literal arm has its siblings' NARROW type, as in the
+ * agreement check (E4011) -- `let r=mt e{$x:n n;$y:m 200}` with n:u8 is a u8.
+ * Left unknown, `r+100` was computed at 64 bits and gave 300.
  */
+static int mt_lit_arms_narrow(const char *src, const Node *m, int end,
+                              const Type *to);
 static Type *mt_arms_agreed_type(Ctx *cx, const Node *m) {
     Type *agreed = NULL;
     for (int i = 1; i < m->child_count; i++) {
@@ -3365,7 +3430,10 @@ static Type *mt_arms_agreed_type(Ctx *cx, const Node *m) {
         Type *bt = tail_value_type(cx, body);
         if (!known_value_type(bt)) return NULL;
         if (!agreed) agreed = bt;
-        else if (!arm_types_agree(agreed, bt)) return NULL;
+        else if (arm_types_agree(agreed, bt)) continue;
+        else if (is_narrow_int(agreed) && lit_narrows(cx->src, body, agreed)) continue;
+        else if (is_narrow_int(bt) && mt_lit_arms_narrow(cx->src, m, i, bt)) agreed = bt;
+        else return NULL;
     }
     return agreed;
 }
@@ -3417,6 +3485,28 @@ static int null_filler(Ctx *cx, const Node *b) {
     if (b->kind == NODE_INT_LIT) return strcmp(tb, "0") == 0;
     if (b->kind == NODE_BOOL_LIT) return strcmp(tb, "false") == 0;
     return 0;
+}
+
+/*
+ * mt_lit_arms_narrow (127.632) -- do all the value-yielding arms of match `m`
+ * before child index `end` hold integer (or array) literals that fit `to`?
+ * Then the match's type is `to`, the typed arm's: `mt e{$a:n 0;$b:m m}` with
+ * m:i32 is an i32, whichever arm is written first.  A `<` arm yields no value
+ * and an arm of unknown type is tolerated, as the agreement check does.
+ */
+static int mt_lit_arms_narrow(const char *src, const Node *m, int end,
+                              const Type *to) {
+    int seen = 0;
+    for (int i = 1; i < end; i++) {
+        const Node *arm = m->children[i];
+        if (!arm || arm->kind != NODE_MATCH_ARM || arm->child_count < 3) continue;
+        const Node *b = arm->children[2];
+        if (!b || b->kind == NODE_RETURN_STMT) continue;
+        if (!b->rtype || b->rtype->kind == TY_UNKNOWN) continue;
+        if (!lit_narrows(src, b, to)) return 0;
+        seen = 1;
+    }
+    return seen;
 }
 
 /*
@@ -3820,6 +3910,45 @@ static int spelling_is_scalar(const char *t) {
     for (int i = 0; sc[i]; i++) if (strcmp(t, sc[i]) == 0) return 1;
     return 0;
 }
+/* 127.633: is `scr` an array's `.get(i)` / subscript, in place or through an
+ * unannotated immutable `let`? */
+static int scr_is_array_get(Ctx *cx, const Node *scr, int depth) {
+    if (!scr || depth > 2) return 0;
+    if (scr->kind == NODE_INDEX_EXPR) {
+        const Type *bt = scr->child_count > 0 && scr->children[0]
+                       ? scr->children[0]->rtype : NULL;
+        return bt && bt->kind == TY_ARRAY;
+    }
+    if (scr->kind != NODE_IDENT || !cx->fn_node) return 0;
+    char nb[128]; TOKSTR(nb, cx->src, scr);
+    int nlen = (int)strlen(nb);
+    if (arm_bind_lookup(cx, nb, nlen, scr)) return 0;
+    const Node *bn = local_in_force(cx, nb, nlen, scr);
+    return bn && bn->kind == NODE_BIND_STMT && bn->child_count == 2
+        && scr_is_array_get(cx, bn->children[1], depth + 1);
+}
+/*
+ * mt_sum_elem_lookup (127.633) -- is this a result match over an array lookup
+ * whose element type is the sum `scr`?  Its arms test the lookup (`$ok`, and
+ * `$err`), so the variant coverage of the element does not apply -- the record
+ * case is 127.424 / 127.426.  Only when every arm is `$ok`/`$err`, the sum
+ * itself declares neither name (`t=$r{$ok:i64;$err:$str}` is judged as the sum
+ * it is), and the subject is a `.get` / subscript of an array, in place or
+ * through an unannotated `let`.  A result match on any other plain sum value
+ * keeps its E4010: no lookup stands there for `$ok` to name.
+ */
+static int mt_sum_elem_lookup(Ctx *cx, const Node *subj, const Type *scr,
+                              const char *const *tags, int ntags) {
+    for (int i = 0; i < ntags; i++)
+        if (strcmp(tags[i], "ok") && strcmp(tags[i], "err")) return 0;
+    for (int i = 0; i < scr->field_count; i++) {
+        const char *vn = scr->field_names ? scr->field_names[i] : NULL;
+        if (vn && vn[0] == '$') vn++;
+        if (vn && (!strcmp(vn, "ok") || !strcmp(vn, "err"))) return 0;
+    }
+    return scr_is_array_get(cx, subj, 0);
+}
+
 static const char *mt_nonunion_scalar(Ctx *cx, const Node *scr, int depth) {
     if (!scr || depth > 2) return NULL;
     switch (scr->kind) {
@@ -4009,13 +4138,16 @@ static Type *empty_arr_first_elem(Ctx *cx, const Node *bn) {
  * them once per reference to the binding.  A tail not yet walked has no
  * rtype and answers NULL.  An `el if` chain recurses (depth-guarded), and
  * since 127.327 so does a tail that is itself an `mt` (tail_value_type).
+ * 127.632: an integer literal tail has the other tail's narrow type, as in
+ * if_tails_agree: `if(c){200}el{y}` with y:u8 is a u8.
  */
 static Type *if_expr_bind_type(Ctx *cx, const Node *ifn) {
     if (!ifn || ifn->kind != NODE_IF_STMT || ifn->child_count < 3) return NULL;
     if (cx->bind_infer_depth >= MAX_BIND_INFER_DEPTH) return NULL;
     Type *agreed = NULL;
+    const Node *first = NULL;                    /* the then-tail expression */
     for (int i = 1; i < 3; i++) {
-        const Node *br = ifn->children[i];
+        const Node *br = ifn->children[i], *te = NULL;
         Type *bt = NULL;
         if (!br) return NULL;
         if (br->kind == NODE_IF_STMT) {
@@ -4025,11 +4157,15 @@ static Type *if_expr_bind_type(Ctx *cx, const Node *ifn) {
             if (!tail || tail->kind != NODE_EXPR_STMT || tail->child_count < 1
                 || !tail->children[0])
                 return NULL;
-            bt = tail_value_type(cx, tail->children[0]);   /* 127.327 */
+            te = tail->children[0];
+            bt = tail_value_type(cx, te);                  /* 127.327 */
         }
         if (!known_value_type(bt)) return NULL;
-        if (!agreed) agreed = bt;
-        else if (!arm_types_agree(agreed, bt)) return NULL;
+        if (!agreed) { agreed = bt; first = te; }
+        else if (arm_types_agree(agreed, bt)) continue;
+        else if (is_narrow_int(agreed) && lit_narrows(cx->src, te, agreed)) continue;
+        else if (is_narrow_int(bt) && lit_narrows(cx->src, first, bt)) agreed = bt;
+        else return NULL;
     }
     return agreed;
 }
@@ -7472,6 +7608,52 @@ static void check_array_store_elem(Ctx *cx, const Node *call) {
 }
 
 /*
+ * check_map_store (127.670) -- `m.set(k;v)` on a map `@(K:V)` of established
+ * type must be given a key of type K and a value of type V.  Nothing judged
+ * either: `@("a":1).set("b";"x")` stored a str pointer where the readers load
+ * an i64, and `.set(2;3)` on the same map handed an integer key to the str-key
+ * reader (RT006 at run time).  Since 127.650 the result is typed @(K:V), so
+ * the wrong value also reached typed uses.  Flow direction and rules are the
+ * array store's (check_array_store_elem): types_compat, an integer literal
+ * narrows, no int -> float promotion (ADR-0004); an empty `@()` value is an
+ * empty array and never a map, as for `.getor`'s default.  The key is judged
+ * first and one E4031 is drawn per call.  Silent where a type is unknown.
+ * No `fix`: the key, the value or the map's type may be what is wrong.
+ */
+static int map_store_side(Ctx *cx, const Node *call, const Node *vn,
+                          const Type *slot, int is_key) {
+    if (!vn || !slot || slot->kind == TY_UNKNOWN || slot->kind == TY_VOID) return 0;
+    const Type *vt = vn->rtype;
+    if (!vt || vt->kind == TY_UNKNOWN) return 0;
+    if (types_compat(vt, slot) || lit_narrows(cx->src, vn, slot)) return 0;
+    if (!tc_first_report(cx, call) || !tc_can_emit(cx)) return 1;
+    char en[64], gn[64], msg[256];
+    snprintf(en, sizeof en, "%s", type_name(slot));
+    snprintf(gn, sizeof gn, "%s", type_name(vt));
+    snprintf(msg, sizeof msg, is_key
+             ? "type mismatch: '.set' is given a key of type '%s', but the "
+               "map's keys are '%s'"
+             : "type mismatch: '.set' stores a '%s' into a map whose values "
+               "are '%s'", gn, en);
+    diag_emit(DIAG_ERROR, E4031, vn->start, vn->line, vn->col, msg,
+              "expected", en, "got", gn, (const char *)NULL);
+    return 1;
+}
+static void check_map_store(Ctx *cx, const Node *call) {
+    if (!call || call->child_count != 3) return;   /* arity is E4026's business */
+    const Node *callee = call->children[0];
+    if (!callee || callee->kind != NODE_FIELD_EXPR || callee->child_count < 2
+        || !callee->children[1]) return;
+    char member[8]; TOKSTR(member, cx->src, callee->children[1]);
+    if (strcmp(member, "set") != 0) return;
+    const Type *rt = recv_value_type(cx, callee->children[0]);
+    if (!rt || rt->kind != TY_MAP) return;
+    if (map_store_side(cx, call, call->children[1], rt->elem, 1)) return;
+    if (rt->field_count > 0 && rt->field_types)
+        map_store_side(cx, call, call->children[2], rt->field_types[0], 0);
+}
+
+/*
  * check_map_getor_default (127.324) -- `m.getor(k;d)` on a map whose value
  * type V is known must be given a default `d` of type V.  The default is
  * what the call yields on a miss, through the same i64 slot as a stored
@@ -7636,8 +7818,8 @@ int map_lit_typed_empty(const Node *n) {
  * E4076.  Judged only where both types are named sums or records the checker
  * can lay out and the callee is a user function -- a local one (or a function
  * value) whose type infer() knows, or `alias.fn` from a user module's
- * interface.  A std.* callee keeps 127.182's payload-less re-raise: that is
- * the sentinel ABI, not this decision.  `!$none`, `!str` and a type the
+ * interface.  A std.* callee and a map lookup's miss are judged below
+ * (reraise_named_check, reraise_map_miss_check).  `!$none`, `!str` and a type the
  * checker cannot resolve are not judged.
  *
  * No `fix`: the repair is a choice -- declare the function with the callee's
@@ -7665,7 +7847,9 @@ static int reraise_err_shape(Ctx *cx, const char *nm) {
         }
         return any ? 1 : 0;
     }
-    const ImportedType *it = imported_type_lookup(cx->env->names, nm);
+    /* 127.631: a std error type may belong to a module only the callee's
+     * interface imports (std.llmtool's llm.llmerr). */
+    const ImportedType *it = interface_type_lookup(cx->env->names, nm);
     if (!it) return 0;
     return it->is_sum ? 2 : 1;
 }
@@ -7685,49 +7869,96 @@ static int reraise_records_agree(const Type *a, const Type *b) {
 }
 
 /*
- * 127.587 -- `!` inside a function declaring `T!$s`, `$s` a SUM, on a std
- * call (or on a value already bound from one) whose error type is not `$s`.
- * Codegen re-raises a std error that does not pass through (llvm.c
- * stdlib_err_passes_through: the same type, or two records of one layout --
- * never into a sum) payload-less: a `$s` box with no variant (tag -1).
- * `f=viasum(s:str):i64!$serr{let v=toml.load(s)!$serr;<1}` and
- * `json.bool(o;k)!$s4` passed --check; a match on the re-raised value took
- * its last arm (C083 once asserted that) and, since 127.581, traps RT012.  A
- * record or a str error cannot become one of a sum's variants, nor can a
- * variant of a different sum, any more than a user error can (127.225):
- * E4076, judged as the user -> user re-raise is.  The error type of a std
- * call is its interface's "error" key or the spelling after '!'; of any
- * other operand that is not a call (`let r=toml.load(s); r!$serr`), the
- * union type the checker gave it.  A record target is not judged here (a
- * std record of the same layout passes through, and a let-bound user error
- * keeps its RT010 backstop).  No `fix`: as for 127.225, the repair is a
- * choice.
+ * 127.587, 127.631 -- `!` inside a function declaring `T!$t` on a std call
+ * (or on a value already bound from a fallible call) whose error type is not
+ * `$t`.  Codegen passes such an error through only into the same type or
+ * between two records of one layout (llvm.c stdlib_err_passes_through);
+ * anything else is re-raised payload-less.  For a sum that is a box with no
+ * variant (tag -1): `f=viasum(s:str):i64!$serr{let v=toml.load(s)!$serr;<1}`
+ * passed --check, and a match on the re-raised value took its last arm (C083
+ * once asserted that) and, since 127.581, traps RT012.  For a record it is a
+ * nil: `t=$myerr{code:i64;why:$str}` over toml's {msg:str} passed --check
+ * and `e.code` trapped RT005 (127.631).  A record or a str error cannot
+ * become a variant of a sum or a record of another layout, nor can a variant
+ * of a different sum become one of this sum's, any more than a user error
+ * can (127.225): E4076, judged as the user -> user re-raise is.  A std SUM
+ * into a record (`file.read(p)!$configerr`) arrives as the same nil and is
+ * NOT judged yet: ooke's sources use it at 15 sites whose callers read no
+ * field, and they migrate first (127.696).  The error type of a std call is
+ * its interface's "error" key or the spelling after '!'; of any other operand
+ * that is not a call (`let r=toml.load(s); r!$serr`), the union type the
+ * checker gave it.  A record whose fields have the same types in the same
+ * order passes through and is accepted; so is one the checker cannot lay
+ * out.  No `fix`: as for 127.225, the repair is a choice.
  */
-static void reraise_into_sum_check(Ctx *cx, const Node *node, const char *from,
-                                   const char *what) {
+static void reraise_named_check(Ctx *cx, const Node *node, const char *from,
+                                const Type *from_rec, const char *what) {
     const char *to = cx->fn_ret->name[0] == '$' ? cx->fn_ret->name + 1 : cx->fn_ret->name;
-    if (!from || !*to || reraise_err_shape(cx, to) != 2) return;
-    const char *fn = from[0] == '$' ? from + 1 : from;
+    if (!from || !*to) return;
+    int ts = reraise_err_shape(cx, to);
+    if (!ts) return;
+    const char *dot = strrchr(from, '.');     /* std.llmtool's `llm.llmerr` */
+    const char *fn = dot ? dot + 1 : from;
+    if (fn[0] == '$') fn++;
     if (!*fn || !strcmp(fn, to)) return;
     int fs = reraise_err_shape(cx, fn);
     int is_str = !strcmp(fn, "str");
     if (!fs && !is_str) return;               /* an error type not known here */
+    if (fs == 2 && ts == 1) return;                        /* not yet: 127.696 */
+    if (fs == 1 && ts == 1) {
+        if (!from_rec || from_rec->field_count < 1)
+            from_rec = imported_struct_from(cx,
+                interface_type_lookup(cx->env->names, fn), 0);
+        if (reraise_records_agree(from_rec, cx->fn_ret) != 0) return;
+    }
     if (!tc_first_report(cx, node) || !tc_can_emit(cx)) return;
-    char msg[512], exp[160], got[160];
+    char msg[768], exp[160], got[160], why[200];
     snprintf(got, sizeof got, "%s%s", is_str ? "" : "$", fn);
+    snprintf(why, sizeof why, ts == 2 ? "%s cannot become a variant of the sum '$%s'"
+                                      : "%s cannot become the record '$%s'",
+             is_str ? "a str" : fs == 2 ? "a variant of another sum"
+             : ts == 2 ? "a record" : "a record of another layout", to);
+    /* the callee's error type is in scope only once its module is imported */
+    const ImportedType *ft = is_str ? NULL
+                           : interface_type_lookup(cx->env->names, fn);
+    char imp[128] = "";
+    if (ft && ft->via_module)
+        snprintf(imp, sizeof imp, " (import %s for it)", ft->via_module);
     snprintf(msg, sizeof msg,
              "'!' re-raises the error of %s, of type '%s', into this "
-             "function's error type '$%s'; %s cannot become a variant of the "
-             "sum '$%s'. Declare the function '!%s', or match the error and "
-             "return a '$%s' value", what, got, to,
-             is_str ? "a str" : fs == 2 ? "a variant of another sum" : "a record",
-             to, got, to);
+             "function's error type '$%s'; %s. Declare the function '!%s'%s, or "
+             "match the error and return a '$%s' value", what, got, to, why, got,
+             imp, to);
     snprintf(exp, sizeof exp, "$%s", to);
     diag_emit(DIAG_ERROR, E4076, node->start, node->line, node->col, msg,
               "expected", exp, "got", got, (const char *)NULL);
 }
-static void check_std_reraise_into_sum(Ctx *cx, const Node *node,
-                                       const char *ab, const char *mb) {
+
+/*
+ * 127.631 -- `m.get(k)!$s` with `$s` a SUM.  A map lookup's miss carries no
+ * payload (semantics.md 10.1), so there is no variant to re-raise: the caller
+ * got the tag -1 box and its variant match trapped RT012.  E4076, no `fix`
+ * (which variant a miss means is the program's choice).  Into a record the
+ * miss still propagates payload-less: `m.get(k)!$e` is semantics.md 10.1's
+ * documented form (C881), its caller decides on the channel, and a read of
+ * one of `$e`'s fields traps RT005 (127.696).
+ */
+static void reraise_map_miss_check(Ctx *cx, const Node *node) {
+    const char *to = cx->fn_ret->name[0] == '$' ? cx->fn_ret->name + 1 : cx->fn_ret->name;
+    if (reraise_err_shape(cx, to) != 2) return;
+    if (!tc_first_report(cx, node) || !tc_can_emit(cx)) return;
+    char msg[512], exp[160];
+    snprintf(msg, sizeof msg,
+             "'!' re-raises the miss of a map lookup into this function's "
+             "error type '$%s'; a miss carries no error value, so it is no "
+             "variant of the sum '$%s'. Match the lookup and return a '$%s' "
+             "value for the miss", to, to, to);
+    snprintf(exp, sizeof exp, "$%s", to);
+    diag_emit(DIAG_ERROR, E4076, node->start, node->line, node->col, msg,
+              "expected", exp, "got", "a map lookup's miss", (const char *)NULL);
+}
+static void check_std_reraise(Ctx *cx, const Node *node,
+                              const char *ab, const char *mb) {
     const ImportedFunc *f = imported_func_lookup(cx->env->names, ab, mb);
     if (!f) return;
     char from[128] = {0};
@@ -7739,7 +7970,7 @@ static void check_std_reraise_into_sum(Ctx *cx, const Node *node,
     }
     char what[300];
     snprintf(what, sizeof what, "std call '%s.%s'", ab, mb);
-    reraise_into_sum_check(cx, node, from, what);
+    reraise_named_check(cx, node, from, NULL, what);
 }
 
 static void check_reraise_type(Ctx *cx, const Node *node, const Type *inner) {
@@ -7747,13 +7978,15 @@ static void check_reraise_type(Ctx *cx, const Node *node, const Type *inner) {
     if (node->child_count < 1 || !node->children[0]) return;
     const Node *call = node->children[0];
     if (call->kind != NODE_CALL_EXPR) {                     /* 127.587 */
-        if (inner && inner->kind == TY_ERROR_TYPE && inner->name) {
+        if (inner && inner->kind == TY_ERROR_TYPE && inner->name == MAP_LOOKUP_ERR) {
+            reraise_map_miss_check(cx, node);               /* 127.631 */
+        } else if (inner && inner->kind == TY_ERROR_TYPE && inner->name) {
             char what[160] = "this value";
             if (call->kind == NODE_IDENT && call->tok_len > 0 && call->tok_len < 120) {
                 char nb[128]; TOKSTR(nb, cx->src, call);
                 snprintf(what, sizeof what, "'%s'", nb);
             }
-            reraise_into_sum_check(cx, node, inner->name, what);
+            reraise_named_check(cx, node, inner->name, inner, what);
         }
         return;
     }
@@ -7775,7 +8008,7 @@ static void check_reraise_type(Ctx *cx, const Node *node, const Type *inner) {
         const char *mp = import_module_path(cx, ab, pb, sizeof pb);
         if (!mp) return;
         if (!strncmp(mp, "std.", 4) || !strcmp(mp, "std")) {
-            check_std_reraise_into_sum(cx, node, ab, mb);   /* 127.587 */
+            check_std_reraise(cx, node, ab, mb);   /* 127.587 */
             return;
         }
         const ImportedFunc *f = imported_func_lookup(cx->env->names, ab, mb);
@@ -8489,18 +8722,6 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
             return mk_type(A,TY_BOOL);
         }
         if (l->kind==TY_UNKNOWN||r->kind==TY_UNKNOWN) return mk_type(A,TY_UNKNOWN);
-        /* Story 114.19c: array + non-array (e.g. `@(a)+(b)`, appending an unwrapped
-         * scalar) is a type error, not a runtime segfault. Both operands are concrete
-         * here (TY_UNKNOWN early-out above). Array concat needs BOTH sides arrays. */
-        if (node->op==TK_PLUS &&
-            ((l->kind==TY_ARRAY)!=(r->kind==TY_ARRAY))) {
-            /* 127.436: no `fix`.  It carried prose ("array concatenation
-             * requires both operands to be arrays -- wrap a scalar element
-             * as @(x)"), which is not a repair; wrapping is right only when
-             * the scalar is the intended element (AGENTS §6, errors.md). */
-            emit_mm(cx,node,l,r,NULL);
-            return mk_type(A,TY_UNKNOWN);
-        }
         int arith=(node->op==TK_PLUS||node->op==TK_MINUS||node->op==TK_STAR||node->op==TK_SLASH);
         int cmp  =(node->op==TK_LT  ||node->op==TK_GT  ||node->op==TK_EQ
                   ||node->op==TK_LE ||node->op==TK_GE ||node->op==TK_NE);
@@ -8508,6 +8729,13 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
         int bitwise=(node->op==TK_AMP||node->op==TK_PIPE||node->op==TK_CARET
                    ||node->op==TK_SHL||node->op==TK_SHR);
         int modulo=(node->op==TK_PERCENT);
+        /* 127.671: `%` on an operand of no numeric type, and a bitwise
+         * operator on one that is no integer (`a%2` on an array, `"x"&1`) said "expected '@(i64)', got
+         * 'i64'", naming the good side as the wrong one. */
+        if (bitwise?(!is_integer(l)||!is_integer(r)):(modulo&&(!is_numeric(l)||!is_numeric(r)))) {
+            operand_kind_mm(cx,node,l,r,modulo?"numeric":"integer");
+            return mk_type(A,TY_UNKNOWN);
+        }
         if (logic) {
             if (l->kind!=TY_BOOL) {
                 /* 127.436: no `fix` -- the prose restated the error. */
@@ -8538,7 +8766,7 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
                 if (int_operand_widens(l,r)) return r;
                 if (int_operand_widens(r,l)) return l;
             }
-            if (!is_integer(l)||!is_integer(r)||!types_equal(l,r)) {
+            if (!types_equal(l,r)) {      /* both integers here (127.671) */
                 /* 127.436: no `fix` -- the prose restated the error. */
                 emit_mm(cx,node,l,r,NULL);
                 return mk_type(A,TY_UNKNOWN);
@@ -8556,7 +8784,9 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
                 /* untyped int literal adopts the other operand's integer type */
                 int l_lit=node->children[0]&&node->children[0]->kind==NODE_INT_LIT;
                 int r_lit=node->children[1]&&node->children[1]->kind==NODE_INT_LIT;
-                if (!types_equal(l,r)&&(l_lit^r_lit)) return l_lit?r:l;
+                if (!types_equal(l,r)&&(l_lit^r_lit))
+                    return lit_operand_wide(cx->src,node,l,r)
+                         ? mk_type(A,TY_I64) : l_lit?r:l;
                 if (types_equal(l,r)) return l;
             } else if (l_flt&&r_flt&&types_equal(l,r)) {
                 return l;
@@ -8628,7 +8858,10 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
             if ((arith||cmp) && is_integer(l) && is_integer(r) && !types_equal(l,r)) {
                 int l_lit = node->children[0] && node->children[0]->kind==NODE_INT_LIT;
                 int r_lit = node->children[1] && node->children[1]->kind==NODE_INT_LIT;
-                if (l_lit ^ r_lit)
+                /* 127.632: only a literal that fits a narrow operand adopts
+                 * its type; past that, `b.get(i)*65536` is i64 arithmetic
+                 * (int_operand_widens, below). */
+                if ((l_lit ^ r_lit) && !lit_operand_wide(cx->src,node,l,r))
                     return cmp?mk_type(A,TY_BOOL):(l_lit?r:l);
             }
             /* Story 114.10: array concatenation via `+` (`arr + arr`,
@@ -8675,36 +8908,12 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
              * `fix`: whether the author meant a count, a logical operator or
              * a numeric field is not decidable here. */
             if (arith && (!is_numeric(l) || !is_numeric(r))) {
-                Type *bad = !is_numeric(l) ? l : r;
-                const char *opn = node->op==TK_PLUS ? "+" : node->op==TK_MINUS ? "-"
-                                : node->op==TK_STAR ? "*" : "/";
-                if (tc_can_emit(cx)) {
-                    char msg[256];
-                    /* 127.474: "both sides are" only when they are the
-                     * same type.  `str.slice(t;0;1)+"z"` said both were
-                     * 'str!$sliceerr' (and the mirror, both 'str'), so a
-                     * repair of one side met an E4031 it was never told
-                     * of.  Each side is named. */
-                    if (!is_numeric(l) && !is_numeric(r) && types_equal(l, r))
-                        snprintf(msg, sizeof msg,
-                                 "'%s' requires numeric operands: both sides are "
-                                 "'%s'", opn, type_name(bad));
-                    else if (!is_numeric(l) && !is_numeric(r)) {
-                        char ln[128];
-                        snprintf(ln, sizeof ln, "%s", type_name(l));
-                        snprintf(msg, sizeof msg,
-                                 "'%s' requires numeric operands: the left side is "
-                                 "'%s' and the right side is '%s'", opn, ln,
-                                 type_name(r));
-                    } else
-                        snprintf(msg, sizeof msg,
-                                 "'%s' requires numeric operands: the %s side is "
-                                 "'%s'", opn, !is_numeric(l) ? "left" : "right",
-                                 type_name(bad));
-                    diag_emit(DIAG_ERROR, E4031, node->start, node->line, node->col,
-                              msg, "expected", "a numeric type",
-                              "got", type_name(bad), (const char *)NULL);
-                }
+                /* Story 114.19c: `@(1)+x`, an array beside a scalar, lands
+                 * here too (array + array is concatenation, above).  It went
+                 * through emit_mm as "expected '@(i64)', got 'i64'" (127.671).
+                 * No `fix` (127.436): `@(x)` is right only when the scalar is
+                 * the intended element. */
+                operand_kind_mm(cx,node,l,r,"numeric");
                 return mk_type(A,TY_UNKNOWN);
             }
             if ((arith&&(!is_numeric(l)||!types_equal(l,r)))||(cmp&&!types_equal(l,r))) {
@@ -8992,6 +9201,8 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
             check_recv_method_call(cx,node);
             /* and an array store must match the element type. */
             check_array_store_elem(cx,node);
+            /* 127.670: and a map store its key and value types. */
+            check_map_store(cx,node);
             /* 127.324: and a map's getor default must be a V. */
             check_map_getor_default(cx,node);
             /* 127.549: and what task.spawn runs must be a ():T value. */
@@ -10217,6 +10428,15 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
              * types_compat already grants a value flow; bool is not. */
             if ((at->kind==TY_U64&&arm_type->kind==TY_I64)
                 ||(at->kind==TY_I64&&arm_type->kind==TY_U64)) continue;
+            /* 127.632: an integer literal arm adopts its siblings' narrow
+             * width when it fits, as a literal does in every other slot
+             * (lit_narrows) and as the tails of an expression-`if` do
+             * (if_tails_agree).  When every arm so far was a literal, the
+             * later typed arm's width is the match's, and each of those
+             * literals must fit it.  Only a literal: `0-1` is i64
+             * arithmetic here as in `let a:i32=0-1`; the literal is `-1`. */
+            if (lit_narrows(cx->src,body,arm_type)) continue;
+            if (mt_lit_arms_narrow(cx->src,node,i,at)) { arm_type=at; arm_body=body; continue; }
             if (tc_first_report(cx,arm)&&tc_can_emit(cx)) {
                 char msg[256];
                 snprintf(msg,sizeof(msg),"match arms have inconsistent types: '%s' vs '%s'",type_name(arm_type),type_name(at));
@@ -10378,6 +10598,12 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
              * declaration where record and sum share a spelling (G012, G045,
              * 127.380), keeps the check. */
             if (!imported_product&&local_record_decl(cx,scr->name))
+                imported_product=1;
+            /* 127.633: and a sum read out of an array.  `mt a.get(0)
+             * {$ok:e mt e{..};$err:q 0}` on an @($s) tests the lookup, not
+             * the element's variants, and drew "missing variant(s) 'a',
+             * 'b'" for the outer match. */
+            if (!imported_product&&mt_sum_elem_lookup(cx,node->children[0],scr,arm_tags,arm_tag_count))
                 imported_product=1;
         }
         /* 127.581: the sum a scrutinee whose type is not a sum is known to

@@ -1255,6 +1255,7 @@ static void tki_record_exports(NameEnv *env, Arena *arena, const char *alias,
         it.field_count = 0;
         it.field_names = NULL;
         it.field_types = NULL;
+        it.via_module  = NULL;
         {
             const char *sv = tki_obj_key(rec, end, "is_sum");
             if (sv && sv < end && strncmp(sv, "true", 4) == 0) it.is_sum = 1;
@@ -1331,6 +1332,62 @@ const ImportedType *imported_type_lookup(const NameEnv *env, const char *name) {
         if (env->itypes[i].name && strcmp(env->itypes[i].name, name) == 0)
             return &env->itypes[i];
     return NULL;
+}
+
+const ImportedType *interface_type_lookup(const NameEnv *env, const char *name) {
+    const ImportedType *it = imported_type_lookup(env, name);
+    if (it || !env || !name) return it;
+    for (int i = 0; i < env->dtype_count; i++)
+        if (env->dtypes[i].name && strcmp(env->dtypes[i].name, name) == 0)
+            return &env->dtypes[i];
+    return NULL;
+}
+
+/*
+ * record_interface_types (127.631) -- the type layouts of every std module
+ * reached from the program's std imports through their interfaces' own
+ * "imports", into env->dtypes.  std.llmtool's error is `llm.llmerr`: codegen
+ * registers its layout (127.636, register_tki_struct_types), while the checker
+ * did not know the type unless the program also imported std.llm, and passed a
+ * `!` that re-raised it with no payload.  Same walk, same order.
+ */
+static void record_interface_types(NameEnv *env, Arena *arena,
+                                   const SymbolTable *symtab) {
+    TkiStdMods mods; mods.n = 0; mods.overflow = 0;
+    for (int i = 0; i < symtab->count; i++) {
+        const ImportEntry *ie = &symtab->entries[i];
+        if (!ie->resolved || strncmp(ie->module_path, "std.", 4) != 0) continue;
+        const char *tail = strrchr(ie->module_path, '.');
+        (void)tki_std_mods_add(&mods, tail + 1);
+    }
+    const int direct = mods.n;
+    const char *env_dir = getenv("TKC_STDLIB_DIR");
+    const char *base = env_dir ? env_dir : TKC_STDLIB_DIR;
+    NameEnv via; memset(&via, 0, sizeof via);
+    for (int i = 0; i < mods.n; i++) {   /* the list grows as it is walked */
+        char path[TKC_MAX_PATH * 2];
+        snprintf(path, sizeof path, "%s/../../stdlib/%s.tki", base, mods.v[i]);
+        FILE *f = fopen(path, "r");
+        if (!f) continue;
+        fseek(f, 0, SEEK_END); long sz = ftell(f); fseek(f, 0, SEEK_SET);
+        char *buf = (sz > 0 && sz <= 1000000) ? (char *)malloc((size_t)sz + 1) : NULL;
+        if (!buf) { fclose(f); continue; }
+        size_t rd = fread(buf, 1, (size_t)sz, f);
+        fclose(f);
+        buf[rd] = '\0';
+        tki_std_mods_add_imports(&mods, buf);   /* overflow: E9010, llvm.c */
+        if (i >= direct) {
+            const int from = via.itype_count;
+            tki_record_exports(&via, arena, NULL, buf);
+            char full[80]; snprintf(full, sizeof full, "std.%s", mods.v[i]);
+            for (int k = from; k < via.itype_count; k++)
+                via.itypes[k].via_module = arena_intern(arena, full,
+                                                        (int)strlen(full));
+        }
+        free(buf);
+    }
+    env->dtypes = via.itypes;
+    env->dtype_count = via.itype_count;
 }
 
 const char *imported_func_ret(const NameEnv *env, const char *alias,
@@ -2598,6 +2655,8 @@ int resolve_names(const Node *ast, const char *src,
     out->itypes        = NULL;
     out->itype_count   = 0;
     out->itype_cap     = 0;
+    out->dtypes        = NULL;
+    out->dtype_count   = 0;
     out->ifuncs        = NULL;
     out->ifunc_count   = 0;
     out->ifunc_cap     = 0;
@@ -2732,6 +2791,8 @@ int resolve_names(const Node *ast, const char *src,
         }
         free(tbuf);
     }
+
+    record_interface_types(out, arena, symtab);   /* 127.631 */
 
     /* Register sub-namespace prefixes from .tki exports (Story 7.6.1).
      *

@@ -102,7 +102,7 @@ source and `docs/reference/errors.md` by `python3 scripts/check_error_codes.py
 | E4073 | error | type_check | Nested interpolation the interpolation lowering cannot delimit | n/s |
 | E4074 | error | type_check | A comparison stands as a statement: its result is discarded | n/s |
 | E4075 | error | type_check | Regex pattern literal is not in the supported regex language | n/s |
-| E4076 | error | type_check | `!` re-raises a user error into a different error type, or a std error into a sum of another type | C2481 |
+| E4076 | error | type_check | `!` re-raises an error into an error type that cannot hold it | C2481, C2650 |
 | E4077 | error | type_check | Struct literal leaves out a declared field | n/s |
 | E4078 | error | type_check | Struct literal gives a field more than once | n/s |
 | E4079 | error | type_check | `as str` cast of a composite (record / array / map) | n/s |
@@ -815,7 +815,10 @@ f=bad():i64{match true{true=>{<1}}};
 | **Conformance test** | -- |
 
 **Notes:** All arms of a `match` expression must evaluate to the same type. If
-one arm returns `i64` and another returns `$str`, this error fires.
+one arm returns `i64` and another returns `$str`, this error fires. An integer
+literal arm that fits its siblings' narrower integer type adopts it (story
+127.632): `mt e{$a:n n;$b:m 0}` with `n:i32` is an `i32`; `3000000000` in that
+arm is E4011. Conformance: C2652.
 
 The same rule covers the two tails of an expression-`if` (spec v0.4 §C: "the
 two tails must have the same type"; story 138.22). There the message reads

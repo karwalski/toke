@@ -225,7 +225,8 @@ For a binary expression `lhs op rhs`:
   - element types that differ, e.g. `@(1;2) + @("x")` (`expected '@(i64)'`,
     `got '@(str)'`);
   - exactly one operand an array, e.g. `@(1;2) + 3` or `3 + @(1;2)` (wrap a
-    single element as `@(x)`);
+    single element as `@(x)`); the message names the array side (`'+'
+    requires numeric operands: the left side is '@(i64)'`; 127.671);
   - `-`, `*` or `/` on arrays, and `+` on maps (`'+' requires numeric
     operands`). Maps have no concatenation operator.
 - There is no compound assignment: `a += @(x)` is a parse error
@@ -610,10 +611,14 @@ error union type. Its semantics are:
    or record types is a check-time error `[errors.md E4076]`. A re-raise
    the checker cannot judge, between two types whose layouts differ, traps
    `RT010` when the error occurs (memory-model §6.6). An error from a
-   `std.*` call, or from a value bound from one, cannot be re-raised into a
-   sum of another type: a std record, a `str` error, or another sum's
-   variant is not one of that sum's variants `[errors.md E4076]` (127.587).
-   Into a record whose layout differs, it is re-raised without its payload.
+   `std.*` call, or from a value bound from one, follows the same rule: a
+   std record, a `str` error, or another sum's variant is not one of a sum's
+   variants, and a std record of another layout or a `str` error is not this
+   function's record `[errors.md E4076]` (127.587, 127.631). A map lookup's
+   miss carries no error value (10.1), so `m.get(k)!$s` with `$s` a sum is
+   `[errors.md E4076]` too. Not judged yet (127.696): a std sum, or a map
+   miss, re-raised into a record. It arrives with no payload, so the caller's
+   `$err` arm is taken and a read of a field of the error traps `RT005`.
 6. A call through a function value (a `let` bound to a function, a copy of
    `&f`, a closure, an array element, an immediately applied closure) is a
    call of that value's signature, and the error type is part of the
@@ -1020,6 +1025,11 @@ The `mt` keyword introduces a match expression. It is a reserved keyword (Sectio
    `$ok`/`$err` side of an error union. A scrutinee whose type is a record
    (plain fields, no variants) cannot be matched by variant arms.
    Violation: `[errors.md E4080]`.
+6. An integer literal arm adopts the narrower or unsigned integer type of its
+   sibling arms when its value fits, as a literal does in a `let`, an
+   argument or an expression-`if` tail (127.632): `mt e{$a:n n;$b:m 0}` with
+   `n:i32` is an `i32`, in either arm order. Only a literal does (`-1` is
+   one, `0-1` is `i64` arithmetic).
 
 ### 8.2 Exhaustiveness
 
@@ -1043,6 +1053,11 @@ function returning it are all values of that sum, and so is the `$err` binding
 of a call whose error type is a sum. The rule above holds wherever the value
 flows, and the binding and its variant payloads carry their types (an `$err:e e`
 arm beside a `str` arm is `[errors.md E4011]`).
+
+A `$ok`/`$err` match on an array's `.get(i)` tests the lookup, not the
+element, so the element's variants are not required of it, whether the element
+is a record or a sum (127.633); the sum is covered where the `$ok` binding is
+matched.
 
 A sum value the checker could not follow that reaches a match with a variant
 no arm names stops with `RT012` (runtime-abi.md
@@ -1078,6 +1093,12 @@ A map literal `@(k1:v1; k2:v2; ...)` is typed as follows:
    - If `type(ki) != K` and neither is `unknown`: `[errors.md E4043]`.
    - If `type(vi) != V` and neither is `unknown`: `[errors.md E4043]`.
 4. The map literal type is `@($k:$v)`.
+
+A store `m.set(k;v)` on a map of type `@($k:$v)` takes a key of type `$k` and
+a value of type `$v` (127.670), by the rules of an array store (`a.set(i;v)`,
+`a.append(v)`): an integer literal narrows, there is no int-to-float
+promotion, and an empty `@()` is an empty array, never a map. Violation:
+`[errors.md E4031]`, no `fix`.
 
 ### 10.1 Map lookup is fallible
 

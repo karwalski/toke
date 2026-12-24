@@ -1,0 +1,11 @@
+id: D826
+series: D
+description: "127.632: an integer literal arm that does not fit its sibling's i32 is E4011 with no fix"
+input: |
+  m=a;
+  t=$w{$n:i32;$m:$str};
+  f=g(e:$w):i32{<mt e{$n:n n;$m:m 3000000000}};
+  f=main():i64{<0};
+expected_exit_code: 1
+expected_error_codes: ["E4011"]
+expected_fix_absent: true

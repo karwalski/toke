@@ -17,7 +17,7 @@
 # got the std error type, no `fix` (the repair is a choice: declare the
 # function with the std error type, or match the error and return one of
 # this function's variants).  The same type passes, a same-layout record
-# passes, and a record target is not judged here.
+# passes; a record target of another layout is C2650's (127.631).
 #
 # Negative control: TKC=<integrate/wave-ff-1223 fddf326b's toke> -- cases 1-5
 # red (rc=0); 6-8 green on both.
@@ -98,7 +98,7 @@ expect "6 control: the std error's own type passes" \
 f=g(p:\$str):\$str!\$fileerr{let v=file.read(p)!\$fileerr;<v};
 f=main():i64{<0};")" "rc=0 fix=0"
 
-expect "7 control: a same-layout record target passes (not judged here)" \
+expect "7 control: a same-layout record target passes" \
   "$(chk "${H}
 t=\$cerr{msg:\$str};
 f=g(s:\$str):i64!\$cerr{let v=toml.load(s)!\$cerr;<1};

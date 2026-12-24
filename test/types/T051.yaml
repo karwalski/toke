@@ -1,0 +1,10 @@
+id: T051
+series: T
+description: "valid: a result match over .get of an array of sums is not judged by the element's variants (127.633)"
+input: |
+  m=a;
+  t=$s{$a:i64;$b:i64};
+  f=g(a:@($s)):i64{<mt a.get(0){$ok:e mt e{$a:n n;$b:n n};$err:q 0}};
+  f=main():i64{<0};
+expected_exit_code: 0
+expected_error_codes: []
