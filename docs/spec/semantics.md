@@ -115,7 +115,10 @@ declares. `alias.$name` means the type `name` of the module imported as
 more of its imports do is ambiguous, `[errors.md E3014]`; `alias.$name` where
 that module exports no such type is `[errors.md E3011]`. A value of one where
 the other is required is `[errors.md E4031]`, and this holds for a value whose
-type's module is not imported here, and for the elements of an array or map.
+type's module is not imported here, for the elements of an array or map, for
+the function a receiver method such as `.map` calls on them, and for the
+arguments of a call through a function value. A field of a record whose module
+is not imported is `[errors.md E4034]`, whatever expression yields the record.
 The one conversion is `!`, which re-raises an error record of one type as
 another when their fields have the same types in the same order; any other
 re-raise is `[errors.md E4076]`, including one of a type whose module is not

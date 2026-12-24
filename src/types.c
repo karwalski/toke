@@ -733,6 +733,7 @@ typedef struct { TypeEnv *env; const char *src;
                  /* 127.714: tki_compound_type is reading a spelling only to
                   * compare it (nominal_spell). */
                  int nominal;
+                 int nominal_scan;   /* nominal_stored is searching */
                } Ctx;
 
 /* tc_first_report — 1 the first time `n` is reported on, 0 afterwards. */
@@ -1592,7 +1593,17 @@ static Type *tki_func_type(Ctx *cx, const char *b, size_t len, int depth) {
             st = i + 1;
         }
     }
-    Type *rt = tki_compound_type(cx, b + close + 2, len - close - 2, depth + 1);
+    size_t rs = close + 2, re = len;
+    if (cx->nominal)                          /* 127.714: `(T):R!E` */
+        for (size_t i = rs; i < len && re == len; i++) if (b[i] == '!') re = i;
+    Type *rt = tki_compound_type(cx, b + rs, re - rs, depth + 1);
+    if (re < len && re + 1 < len) {
+        Type *u = mk_type(A, TY_ERROR_TYPE);
+        if (!u) return NULL;
+        u->elem = rt ? rt : mk_type(A, TY_UNKNOWN);
+        u->name = ty_intern(A, b + re + 1);
+        rt = u;
+    }
     return mk_func_sig(cx, np, pts, rt ? rt : mk_type(A, TY_UNKNOWN));
 }
 static Type *tki_compound_type(Ctx *cx, const char *s, size_t len, int depth) {
@@ -3190,6 +3201,106 @@ static int names_a_type(const Type *t, int depth) {
     return 0;
 }
 static const Type *nominal_of(Ctx *cx, const Node *e, const Type *t, int depth);
+static const Type *union_held(Ctx *cx, const Node *n, const Type *t, int depth);
+static Type *recv_map_fn_sig(Ctx *cx, const Node *a);   /* 127.550 */
+static const Type *mk_nominal_array(Ctx *cx, const Type *el) {
+    Type *a = el ? mk_type(cx->env->arena, TY_ARRAY) : NULL;
+    if (a) a->elem = (Type *)el;
+    return a;
+}
+/* The type of field or variant `f` of the record or sum `st`, or NULL. */
+static const Type *nominal_member(Ctx *cx, const Type *st, const char *f) {
+    if (!st || st->kind != TY_STRUCT || !st->name || st->field_count <= 0) return NULL;
+    if (*f == '$') f++;
+    for (int i = 0; i < st->field_count; i++) {
+        const char *fn = st->field_names ? st->field_names[i] : NULL;
+        if (!fn || strcmp(fn[0] == '$' ? fn + 1 : fn, f)) continue;
+        const Type *ft = st->field_types ? st->field_types[i] : NULL;
+        if (ft && !shape_unknown(ft, 0)) return ft;
+        const ImportedType *it = type_decl_named(cx, st->name) ? NULL
+                               : imported_type_lookup(cx->env->names, st->name);
+        return it && i < it->field_count && it->field_types
+             ? nominal_spell(cx, it->field_types[i]) : ft;
+    }
+    return NULL;
+}
+/* MAP_LOOKUP_ERR (127.602) -- the error-type name map_get_union gives a map
+ * lookup's union; compared by address, so no std `$err` record matches. */
+static const char MAP_LOOKUP_ERR[] = "err";
+/* What the `mt` arm `arm` binds: the value of a union or a lookup, an error,
+ * or a variant's payload. */
+static const Type *nominal_arm(Ctx *cx, const Node *arm, int depth) {
+    const Node *m = parent_of(cx->fn_node ? cx->fn_node : cx->root, arm);
+    const Node *scr = m && m->kind == NODE_MATCH_STMT && m->child_count > 0 ? m->children[0] : NULL;
+    if (!scr || !arm->children[0]) return NULL;
+    char tag[128]; TOKSTR(tag, cx->src, arm->children[0]);
+    const char *lb = tag[0] == '$' ? tag + 1 : tag;
+    const Type *u = union_held(cx, scr, scr->rtype, depth + 1);
+    if (!strcmp(lb, "err") || !strcmp(lb, "Err")) {
+        const char *en = u ? u->name : NULL;
+        return en && en != MAP_LOOKUP_ERR
+             ? nominal_spell(cx, en[0] == '$' ? en + 1 : en) : NULL;
+    }
+    int ok = !strcmp(lb, "ok") || !strcmp(lb, "Ok");
+    if (ok && u) return u->elem;
+    const Type *v = nominal_of(cx, scr, scr->rtype, depth + 1);
+    /* an element of an array, a map's value: a lookup is `V!$err` */
+    return ok ? v : nominal_member(cx, v, lb);
+}
+/* The type of the values an untyped `mut` binding `b` is assigned: the first
+ * `x=E;` or `x=x.push(E);` in the function that says. */
+static const Type *nominal_stored(Ctx *cx, const Node *n, const Node *b, int depth) {
+    if (!n) return NULL;
+    if (n->kind == NODE_ASSIGN_STMT && n->child_count == 2 && n->children[1]
+        && n->children[0] && n->children[0]->kind == NODE_IDENT
+        && n->children[0]->tok_len == b->children[0]->tok_len
+        && !memcmp(cx->src + n->children[0]->tok_start, cx->src + b->children[0]->tok_start,
+                   (size_t)n->children[0]->tok_len)
+        && fnval_binding(cx, n->children[0]) == b) {
+        const Type *t = nominal_of(cx, n->children[1], n->children[1]->rtype, depth + 1);
+        if (t && names_a_type(t, 0)) return t;
+    }
+    for (int i = 0; i < n->child_count; i++) {
+        const Type *t = nominal_stored(cx, n->children[i], b, depth);
+        if (t) return t;
+    }
+    return NULL;
+}
+/* The result of a receiver method on an array or map whose element or value
+ * type nominal_of knows, or of a call through a function value. */
+static const Type *nominal_call(Ctx *cx, const Node *e, int depth) {
+    const Node *cal = e->child_count > 0 ? e->children[0] : NULL;
+    if (!cal) return NULL;
+    if (cal->kind != NODE_FIELD_EXPR) {
+        const Type *ft = nominal_of(cx, cal, cal->rtype, depth + 1);
+        return func_has_sig(ft) && ft->elem && ft->elem->kind != TY_ERROR_TYPE ? ft->elem : NULL;
+    }
+    if (cal->child_count < 2 || !cal->children[0] || !cal->children[1]) return NULL;
+    char mb[16]; TOKSTR(mb, cx->src, cal->children[1]);
+    const Type *rt = nominal_of(cx, cal->children[0], cal->children[0]->rtype, depth + 1);
+    int push = (!strcmp(mb, "push") || !strcmp(mb, "append")) && e->child_count == 2;
+    if (push && !(rt && names_a_type(rt, 0))) {
+        const Node *v = e->children[1];
+        return mk_nominal_array(cx, nominal_of(cx, v, v->rtype, depth + 1));
+    }
+    if (!rt) return NULL;
+    if (rt->kind == TY_MAP) {
+        if (!strcmp(mb, "set")) return rt;
+        return !strcmp(mb, "getor") && rt->field_count > 0 && rt->field_types
+             ? rt->field_types[0] : NULL;
+    }
+    if (rt->kind != TY_ARRAY) return NULL;
+    if (push || !strcmp(mb, "set") || !strcmp(mb, "pop") || !strcmp(mb, "slice")
+        || !strcmp(mb, "sort") || !strcmp(mb, "filter")) return rt;
+    int is_map = !strcmp(mb, "map") && e->child_count == 2;
+    if (!is_map && !((!strcmp(mb, "reduce") || !strcmp(mb, "fold")) && e->child_count == 3))
+        return NULL;
+    const Node *fa = e->children[e->child_count - 1];
+    const Type *sig = recv_map_fn_sig(cx, fa);
+    if (sig) sig = nominal_of(cx, fa, sig, depth + 1);
+    if (!func_has_sig(sig) || !sig->elem || sig->elem->kind == TY_ERROR_TYPE) return NULL;
+    return is_map ? mk_nominal_array(cx, sig->elem) : sig->elem;
+}
 /* The value a branch of an `if` yields, or NULL. */
 static const Type *nominal_branch(Ctx *cx, const Node *br, int depth) {
     const Node *v = br && br->kind == NODE_IF_STMT ? br : if_branch_tail_expr(br);
@@ -3219,25 +3330,53 @@ static const Type *nominal_of(Ctx *cx, const Node *e, const Type *t, int depth) 
         if (!b) return NULL;
         if (b->kind == NODE_PARAM)
             return b->child_count > 1 ? resolve_type(cx, b->children[1]) : NULL;
-        if (b->kind == NODE_MATCH_ARM && arm_of_sum(cx, b)) return NULL;
-        if (b->kind != NODE_BIND_STMT && b->kind != NODE_MUT_BIND_STMT) break;
+        if (b->kind == NODE_MATCH_ARM) {
+            if (arm_of_sum(cx, b)) return NULL;
+            if (decl_spell(cx, e, sp, sizeof sp, cn, sizeof cn, 0) && !strchr(sp, '!'))
+                return nominal_spell(cx, sp);
+            return nominal_arm(cx, b, depth);
+        }
+        if (b->kind != NODE_BIND_STMT && b->kind != NODE_MUT_BIND_STMT
+            && b->kind != NODE_LOOP_INIT) break;
         if (b->child_count > 2) return resolve_type(cx, b->children[1]);
-        return b->child_count == 2 && b->children[1]
-             ? nominal_of(cx, b->children[1], b->children[1]->rtype, depth + 1) : NULL;
+        const Node *in = b->child_count == 2 ? b->children[1] : NULL;
+        const Type *it = in ? nominal_of(cx, in, in->rtype, depth + 1) : NULL;
+        if (it && names_a_type(it, 0)) return it;
+        if (b->kind != NODE_MUT_BIND_STMT || !cx->fn_node || cx->nominal_scan) return it;
+        cx->nominal_scan = 1;
+        const Type *st = nominal_stored(cx, cx->fn_node, b, depth);
+        cx->nominal_scan = 0;
+        return st ? st : it;
     }
     case NODE_PROPAGATE_EXPR: {
-        if (e->child_count < 1
-            || !decl_spell(cx, e->children[0], sp, sizeof sp, cn, sizeof cn, 0)) return NULL;
-        char *bang = strchr(sp, '!');
-        if (bang) *bang = '\0';
-        return nominal_spell(cx, sp);
+        const Node *o = e->child_count > 0 ? e->children[0] : NULL;
+        if (!o) return NULL;
+        if (decl_spell(cx, o, sp, sizeof sp, cn, sizeof cn, 0)) {
+            char *bang = strrchr(sp, '!');
+            if (bang) *bang = '\0';
+            return nominal_spell(cx, sp);
+        }
+        const Type *u = union_held(cx, o, o->rtype, depth + 1);
+        return u ? u->elem : nominal_of(cx, o, o->rtype, depth + 1);
     }
     case NODE_ARRAY_LIT: {
         const Node *c0 = e->child_count > 0 ? e->children[0] : NULL;
-        const Type *el = c0 ? nominal_of(cx, c0, c0->rtype, depth + 1) : NULL;
-        Type *a = el ? mk_type(cx->env->arena, TY_ARRAY) : NULL;
-        if (a) a->elem = (Type *)el;
-        return a;
+        return mk_nominal_array(cx, c0 ? nominal_of(cx, c0, c0->rtype, depth + 1) : NULL);
+    }
+    case NODE_MAP_LIT: {
+        const Node *en = e->child_count > 0 ? e->children[0] : NULL;
+        const Node *v = en && en->kind == NODE_MAP_ENTRY && en->child_count > 1
+                      ? en->children[1] : NULL;
+        const Type *vt = v ? nominal_of(cx, v, v->rtype, depth + 1) : NULL;
+        Type *mt = vt ? mk_type(cx->env->arena, TY_MAP) : NULL;
+        Type **fts = mt ? (Type **)arena_alloc(cx->env->arena, sizeof(Type *)) : NULL;
+        if (!fts) return NULL;
+        mt->elem = en->children[0] && en->children[0]->rtype
+                 ? en->children[0]->rtype : mk_type(cx->env->arena, TY_UNKNOWN);
+        mt->field_count = 1;
+        mt->field_types = fts;
+        fts[0] = (Type *)vt;
+        return mt;
     }
     case NODE_IF_STMT: {
         const Type *a = e->child_count > 1 ? nominal_branch(cx, e->children[1], depth + 1) : NULL;
@@ -3256,25 +3395,34 @@ static const Type *nominal_of(Ctx *cx, const Node *e, const Type *t, int depth) 
     case NODE_BINARY_EXPR: {      /* a concatenation */
         const Node *l = e->op == TK_PLUS && e->child_count > 0 ? e->children[0] : NULL;
         const Type *a = l ? nominal_of(cx, l, l->rtype, depth + 1) : NULL;
+        if (l && !(a && names_a_type(a, 0)) && e->child_count > 1 && e->children[1])
+            a = nominal_of(cx, e->children[1], e->children[1]->rtype, depth + 1);
         return a && a->kind == TY_ARRAY ? a : NULL;
     }
     case NODE_INDEX_EXPR: {       /* `.get(i)` */
         const Node *c = e->child_count > 0 ? e->children[0] : NULL;
         const Type *a = c ? nominal_of(cx, c, c->rtype, depth + 1) : NULL;
+        if (a && a->kind == TY_MAP)
+            return a->field_count > 0 && a->field_types ? a->field_types[0] : NULL;
         if (a) return a->kind == TY_ARRAY ? a->elem : NULL;
         break;
     }
-    case NODE_CALL_EXPR: {        /* `xs.push(v)` is an array as xs is */
-        const Node *cal = e->child_count > 0 ? e->children[0] : NULL;
-        if (!cal || cal->kind != NODE_FIELD_EXPR || cal->child_count < 2
-            || user_module_call(cx, e)) break;
-        char mb[16]; TOKSTR(mb, cx->src, cal->children[1]);
-        if (strcmp(mb, "push") && strcmp(mb, "append") && strcmp(mb, "set")) break;
-        return nominal_of(cx, cal->children[0], cal->children[0]->rtype, depth + 1);
+    case NODE_CALL_EXPR: {
+        const Type *r = user_module_call(cx, e) ? NULL : nominal_call(cx, e, depth);
+        if (r) return r;
+        break;
+    }
+    case NODE_FIELD_EXPR: {
+        if (decl_spell(cx, e, sp, sizeof sp, cn, sizeof cn, 0) || e->child_count < 2) break;
+        const Node *bn = e->children[0];
+        char fb[128]; TOKSTR(fb, cx->src, e->children[1]);
+        return nominal_member(cx, nominal_of(cx, bn, bn->rtype, depth + 1), fb);
     }
     default: break;
     }
-    if (!decl_spell(cx, e, sp, sizeof sp, cn, sizeof cn, 0) || strchr(sp, '!')) return NULL;
+    if (!decl_spell(cx, e, sp, sizeof sp, cn, sizeof cn, 0)) return NULL;
+    /* `(T):R!E` is a function whose call is fallible when infer() says so */
+    if (strchr(sp, '!') && !(sp[0] == '(' && func_has_sig(t))) return NULL;
     return nominal_spell(cx, sp);
 }
 /* The union `T!E` a call into another user module is declared to return, or
@@ -3294,7 +3442,7 @@ static const Type *declared_union(Ctx *cx, const Node *n) {
 }
 /* The union `n` holds, `t` being infer()'s answer for it, or NULL. */
 static const Type *union_held(Ctx *cx, const Node *n, const Type *t, int depth) {
-    if (!n || depth > 4) return NULL;
+    if (!n || depth > 8) return NULL;
     if (t && t->kind == TY_ERROR_TYPE) return t;
     if (n->kind == NODE_IDENT) {
         const Node *b = fnval_binding(cx, n);
@@ -3303,7 +3451,21 @@ static const Type *union_held(Ctx *cx, const Node *n, const Type *t, int depth) 
         const Type *it = std_slot_union(cx, b->children[1]);
         return union_held(cx, b->children[1], it ? it : b->children[1]->rtype, depth + 1);
     }
-    return n->kind == NODE_CALL_EXPR ? declared_union(cx, n) : NULL;
+    if (n->kind == NODE_IF_STMT) {
+        for (int i = 1; i < n->child_count && i < 3; i++) {
+            const Node *br = n->children[i];
+            const Node *v = br && br->kind == NODE_IF_STMT ? br : if_branch_tail_expr(br);
+            const Type *u = v ? union_held(cx, v, v->rtype, depth + 1) : NULL;
+            if (u) return u;
+        }
+        return NULL;
+    }
+    if (n->kind != NODE_CALL_EXPR) return NULL;
+    const Type *du = declared_union(cx, n);
+    const Node *cal = n->child_count > 0 ? n->children[0] : NULL;
+    if (du || !cal || cal->kind == NODE_FIELD_EXPR) return du;
+    const Type *ft = nominal_of(cx, cal, cal->rtype, depth + 1);
+    return func_has_sig(ft) && ft->elem && ft->elem->kind == TY_ERROR_TYPE ? ft->elem : NULL;
 }
 /* `t`, the type infer() gave `n`; where that is unknown, or holds an unknown,
  * the declared one when it names a type. */
@@ -3338,8 +3500,17 @@ static const char *unimported_decl_rec(Ctx *cx, const Node *base,
                                        char *callee, size_t calleesz) {
     char sp[256];
     callee[0] = '\0';
-    if (!decl_spell(cx, base, sp, sizeof sp, callee, calleesz, 0)) return NULL;
-    return unimported_type_name(cx, sp, out, outsz);
+    if (decl_spell(cx, base, sp, sizeof sp, callee, calleesz, 0))
+        return unimported_type_name(cx, sp, out, outsz);
+    /* 127.714: and of a value no one call returned: an `if`, a match, an
+     * element of a literal. */
+    const Type *t = nominal_of(cx, base, base->rtype, 0);
+    if (!t || t->kind != TY_STRUCT || !t->name || t->field_count != NOMINAL_NO_LAYOUT)
+        return NULL;
+    const char *own = tid_owner(t->name, NULL);
+    snprintf(callee, calleesz, "module '%s'", own ? own : "?");
+    snprintf(out, outsz, "%s", t->name);
+    return out;
 }
 
 /*
@@ -3383,7 +3554,18 @@ static void check_mt_layout(Ctx *cx, const Node *mt) {
     const Node *scr = mt->children[0];
     char rn[128], cn[260], got[160], msg[700], sp[256];
     if (!scr || !cx->fn_node || !cx->env->names) return;
-    if (unimported_decl_rec(cx, scr, rn, sizeof rn, cn, sizeof cn)) {
+    /* `d.get(k)` with an `$ok` or `$err` arm matches the lookup, whose arms
+     * need no layout.  On a value a call returned it stays refused: the
+     * emitter does not know that receiver's kind (127.731). */
+    int lookup = 0;
+    for (int i = 1; scr->kind == NODE_INDEX_EXPR && i < mt->child_count; i++) {
+        const Node *arm = mt->children[i];
+        if (!arm || arm->kind != NODE_MATCH_ARM || arm->child_count < 1 || !arm->children[0]) continue;
+        char lb[128]; TOKSTR(lb, cx->src, arm->children[0]);
+        lookup |= !strcmp(lb, "ok") || !strcmp(lb, "err");
+    }
+    if (!(lookup && !decl_spell(cx, scr, sp, sizeof sp, cn, sizeof cn, 0))
+        && unimported_decl_rec(cx, scr, rn, sizeof rn, cn, sizeof cn)) {
         if (!tc_first_report(cx, mt) || !tc_can_emit(cx)) return;
         snprintf(msg, sizeof msg,
                  "the arms of this match cannot be selected: the matched value is "
@@ -6929,15 +7111,17 @@ static void check_combinator_fn_sig(Ctx *cx, const Node *call, const char *membe
     if (is_map || is_filter || is_sort) { fi = 1; nparams = is_sort ? 2 : 1; }
     else if (is_reduce) { fi = 2; nparams = 2; }
     else return;
-    if (!rt || rt->kind != TY_ARRAY || !rt->elem || tk_type_has_unknown(rt->elem))
+    if (!rt || rt->kind != TY_ARRAY || !rt->elem || shape_unknown(rt->elem, 0))
         return;
     if (call->child_count != fi + 1 || !call->children[fi]) return;
     const Node *fa = call->children[fi];
-    Type *sig = recv_map_fn_sig(cx, fa);
+    const Type *sig = recv_map_fn_sig(cx, fa);
     if (!sig) return;
+    sig = judged(cx, fa, sig);                                        /* 127.714 */
+    if (!func_has_sig(sig)) return;
     const Type *T = rt->elem;
     const Type *A = (is_reduce && sig->field_count == 2) ? sig->field_types[0] : NULL;
-    int known_A = A && A->kind != TY_UNKNOWN && !tk_type_has_unknown(A);
+    int known_A = A && A->kind != TY_UNKNOWN && !shape_unknown(A, 0);
     char exp[256], why[256]; why[0] = '\0';
     const char *tn = type_name(T);
     if (is_map) snprintf(exp, sizeof exp, "(%s):R", tn);
@@ -6953,14 +7137,14 @@ static void check_combinator_fn_sig(Ctx *cx, const Node *call, const char *membe
         for (int i = 0; i < nparams && !why[0]; i++) {
             if (is_reduce && i == 0) continue;            /* the accumulator */
             const Type *pt = sig->field_types[i];
-            if (!pt || pt->kind == TY_UNKNOWN || tk_type_has_unknown(pt)) continue;
+            if (!pt || pt->kind == TY_UNKNOWN || shape_unknown(pt, 0)) continue;
             if (!types_compat(T, pt))
                 snprintf(why, sizeof why, "its parameter %d is a '%s', and '.%s' passes "
                          "it an element of a '%s'", i + 1, type_name(pt), member,
                          type_name(rt));
         }
         const Type *ret = sig->elem;
-        int known_ret = ret && ret->kind != TY_UNKNOWN && !tk_type_has_unknown(ret);
+        int known_ret = ret && ret->kind != TY_UNKNOWN && !shape_unknown(ret, 0);
         if (!why[0] && known_ret && is_filter
             && !(ret->kind == TY_BOOL || is_integer(ret)))
             snprintf(why, sizeof why, "it returns a '%s', and '.filter' keeps an "
@@ -6976,8 +7160,8 @@ static void check_combinator_fn_sig(Ctx *cx, const Node *call, const char *membe
                      type_name(A));
         if (!why[0] && is_reduce && known_A && call->children[1]) {
             const Node *in = call->children[1];
-            const Type *it = in->rtype;
-            if (it && it->kind != TY_UNKNOWN && !tk_type_has_unknown(it)
+            const Type *it = judged(cx, in, in->rtype);
+            if (it && it->kind != TY_UNKNOWN && !shape_unknown(it, 0)
                 && !types_compat(it, A) && !lit_narrows(cx->src, in, A)) {
                 snprintf(why, sizeof why, "the initial value is a '%s', and '.%s' "
                          "passes it as the function's first parameter, a '%s'",
@@ -6989,7 +7173,7 @@ static void check_combinator_fn_sig(Ctx *cx, const Node *call, const char *membe
     if (!why[0]) return;
     if (!tc_first_report(cx, at_node) || !tc_can_emit(cx)) return;
     char got[256], msg[768];
-    snprintf(got, sizeof got, "%s", at_node == fa ? type_name(sig) : type_name(at_node->rtype));
+    snprintf(got, sizeof got, "%s", at_node == fa ? type_name(sig) : type_name(judged(cx, at_node, at_node->rtype)));
     snprintf(msg, sizeof msg,
              "type mismatch: the function value passed to '.%s' on a '%s' must be "
              "'%s', but %s", member, type_name(rt), exp, why);
@@ -7292,7 +7476,8 @@ static void check_recv_method_call(Ctx *cx, const Node *call) {
     int actual = call->child_count;       /* the receiver is argument 1 */
     if (actual == want) {
         /* 127.552: and the function value a combinator calls */
-        check_combinator_fn_sig(cx, call, member, recv_value_type(cx, recv));
+        check_combinator_fn_sig(cx, call, member,                     /* 127.714 */
+                                judged(cx, recv, recv_value_type(cx, recv)));
         return;
     }
     if (!tc_first_report(cx, call) || !tc_can_emit(cx)) return;
@@ -7533,9 +7718,6 @@ static const char *std_nonscalar_ret(Ctx *cx, const Node *call, char *buf, size_
  * `$ok` binding, mt_ok_payload_type), which judging this form needed first.
  * Any other base is returned unchanged.
  */
-/* MAP_LOOKUP_ERR (127.602) -- the error-type name map_get_union gives a map
- * lookup's union; compared by address, so no std `$err` record matches. */
-static const char MAP_LOOKUP_ERR[] = "err";
 
 static Type *slot_union_base(Type *t) {
     return (t && t->slot_lower) ? t->slot_lower : t;
@@ -8085,7 +8267,13 @@ static const Type *recv_method_recv(Ctx *cx, const Node *call, char member[128])
         if (tki_subnamespace_member(cx->env->names, alias, member)) return NULL;
         if (!recv_ident_is_bound(cx, alias)) return NULL;
     }
-    return recv_value_type(cx, recv);
+    const Type *rt = recv_value_type(cx, recv);
+    /* 127.714: `.map` / `.reduce` answer the function's declared result, so an
+     * array of another module's records serves; untyped, `lib.arr().map(f)`
+     * with f:(..):f64 printed the doubles' bits. */
+    if (!rt && (!strcmp(member, "map") || !strcmp(member, "reduce") || !strcmp(member, "fold")))
+        rt = judged(cx, recv, NULL);
+    return rt;
 }
 /*
  * recv_method_result_type (127.364) — the type of a receiver-method call's
@@ -8318,7 +8506,8 @@ static void check_map_store(Ctx *cx, const Node *call) {
         || !callee->children[1]) return;
     char member[8]; TOKSTR(member, cx->src, callee->children[1]);
     if (strcmp(member, "set") != 0) return;
-    const Type *rt = recv_value_type(cx, callee->children[0]);
+    const Type *rt = judged(cx, callee->children[0],                  /* 127.714 */
+                            recv_value_type(cx, callee->children[0]));
     if (!rt || rt->kind != TY_MAP) return;
     if (map_store_side(cx, call, call->children[1], rt->elem, 1)) return;
     if (rt->field_count > 0 && rt->field_types)
@@ -8357,7 +8546,7 @@ static void check_map_getor_default(Ctx *cx, const Node *call) {
         if (!alias_shadowed(cx, rv) && import_module_path(cx, ab, pb, sizeof pb))
             return;
     }
-    Type *rt = slot_union_base(infer(cx, rv));
+    const Type *rt = judged(cx, rv, slot_union_base(infer(cx, rv)));   /* 127.714 */
     if (!rt || rt->kind != TY_MAP || rt->field_count < 1 || !rt->field_types)
         return;
     const Type *v = rt->field_types[0];
@@ -8501,7 +8690,8 @@ static void withdrawn_spawn(Ctx *cx, const Node *node) {
  * type `ft` -- the count (E4026) and each argument's type (E4031).  `nm` is
  * the name called, NULL for a call of an expression.  No `fix`: whether an
  * argument is missing, surplus or mistyped is not decidable from the call. */
-static void check_fnval_args(Ctx *cx, const Node *node, Type *ft, const char *nm) {
+static void check_fnval_args(Ctx *cx, const Node *node, const Type *ft, const char *nm) {
+    ft = judged(cx, node->children[0], ft);                           /* 127.714 */
     int actual = node->child_count - 1;
     if (actual != ft->field_count) {
         if (tc_can_emit(cx)) {
@@ -8523,7 +8713,7 @@ static void check_fnval_args(Ctx *cx, const Node *node, Type *ft, const char *nm
     for (int i = 0; i < actual; i++) {
         const Node *an = node->children[i + 1];
         const Type *at = judged(cx, an, infer(cx, an));
-        Type *pt = ft->field_types[i];
+        const Type *pt = ft->field_types[i];
         if (at && pt && at->kind != TY_UNKNOWN && pt->kind != TY_UNKNOWN
             && ((!types_compat(at, pt) && !lit_narrows(cx->src, an, pt))
                 || forged_handle_arg(cx->src, an, at, pt)))   /* 138.35 */
@@ -10644,6 +10834,14 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
                 return mk_type(A,TY_UNKNOWN);
             }
         }
+        /* 127.714: a record infer() left untyped.  The emitter finds the slot
+         * by the field's name, among the records it knows: a name that is no
+         * field of this one was read from another's. */
+        int by_name=0;
+        if (base->kind==TY_UNKNOWN&&node->children[0]) {
+            const Type *jb=judged(cx,node->children[0],base);
+            if (jb&&jb->kind==TY_STRUCT&&jb->field_count>0) { base=(Type *)jb; by_name=1; }
+        }
         if (base->kind!=TY_STRUCT) return mk_type(A,TY_UNKNOWN);
         /* 138.65: a field of an `"opaque": true` std type ($csvreader,
          * $csvwriter, $dataframe, $router, $jsonstream, ...).  Its .tki
@@ -10675,7 +10873,7 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
         }
         for (int i=0;i<base->field_count;i++)
             if (base->field_names[i]&&strcmp(base->field_names[i],fname)==0)
-                return base->field_types[i];
+                return by_name?mk_type(A,TY_UNKNOWN):base->field_types[i];
         /* 127.117: guarded, like the E4033 and E4035 checks a few lines up.
          * infer() has no memo and bind_init_type() re-enters a binding's
          * initialiser to recover its type, so `let q=p.zz` followed by any
@@ -13123,7 +13321,7 @@ int type_check(const Node *ast, const char *src,
     cx.armb_count=0; cx.mt_discard=NULL; cx.resolving_n=0;   /* 138.13 */
     cx.if_discard=NULL; cx.valued_block=NULL;               /* 127.252 (2) */
     cx.interp_host=NULL;                                    /* 127.476 */
-    cx.nominal=0;                                           /* 127.714 */
+    cx.nominal=0; cx.nominal_scan=0;                                           /* 127.714 */
     cx.root=ast;
     cx.has_sc=sc_has_forms(ast,0);                          /* 127.570 */
     for (int i=0;i<ast->child_count;i++) withdrawn_import(&cx,ast->children[i]);
