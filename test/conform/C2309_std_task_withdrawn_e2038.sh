@@ -9,10 +9,10 @@
 #      misuses it judged are all E2038 now), no cap at five;
 #   2. each call's message names its own replacement; no import or call
 #      carries a `fix`: a scope handle has no one rewrite;
-#   3. `spawn X` carries `sc X()` only where X is a name or a closure literal
-#      of a function taking no parameters; none for `&add`, `w()` or a
-#      closure with a parameter, and none for `mk(4)` or an element, because
-#      calling a call's result directly does not lower (127.713);
+#   3. `spawn X` carries `sc X()` only where X is a name, a closure literal, a
+#      call or an element (`mk(4)`, `fs.get(0)`: since 127.713 the function
+#      they yield can be called where it stands) of a function taking no
+#      parameters; none for `&add`, `w()` or a closure with a parameter;
 #   4. applying every fix gives a program that checks, runs and prints what
 #      the tasks return;
 #   5. an alias other than `task` is recognised; a user's own module or
@@ -77,7 +77,7 @@ ds = [d for d in ds if d.get("severity") == "error"]
 bad = []
 if {d["error_code"] for d in ds} != {"E2038"}: bad.append("codes %s" % sorted({d["error_code"] for d in ds}))
 want = {2: "sc{..}", 8: "sc{..}", 9: "sc f(x)", 10: "sc f(x)", 11: "delete it", 12: "h()", 13: "no replacement"}
-fix = {16: "sc w()", 17: "sc g()", 18: None, 19: "sc fn():i64{<cc*2}()", 20: None,
+fix = {16: "sc w()", 17: "sc g()", 18: "sc mk(4)()", 19: "sc fn():i64{<cc*2}()", 20: "sc fs.get(0)()",
        21: None, 22: None, 23: None}
 got = {}
 for d in ds: got.setdefault(d["pos"]["line"], []).append(d)

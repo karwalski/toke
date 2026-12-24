@@ -8458,11 +8458,24 @@ static int spawn_operand_text(Ctx *cx, const Node *sp, char *buf, size_t sz) {
     memcpy(buf, s, n); buf[n] = '\0';
     return 1;
 }
+static int has_spawn(const Node *n, int d) {
+    if (!n || d > 2000) return 0;
+    if (n->kind == NODE_SPAWN_EXPR) return 1;
+    for (int i = 0; i < n->child_count; i++) if (has_spawn(n->children[i], d + 1)) return 1;
+    return 0;
+}
 /* `spawn X`.  The `fix` is `sc X()` (`sc name()` for `&name`), only where X is
- * a name or a closure literal of a function taking no parameters and the task
- * expression is legal in the place the spawn stands (spawn_fix_legal).  A
- * function that needs arguments, or `spawn w()`, which ran w on this thread,
- * has no single rewrite, and `sc mk(4)()` does not lower yet (127.713). */
+ * a name, a closure literal, a call or an element, `mk(4)` or `fs.get(0)`
+ * (127.713), of a function taking no parameters, and the task expression is
+ * legal in the place the spawn stands (spawn_fix_legal).  Either way X is
+ * evaluated on this thread and what it yields runs as the task.  A function
+ * that needs arguments, or `spawn w()`, which ran w on this thread, has no
+ * single rewrite; nor has a field, for `sc r.f()` calls a method. */
+static int spawn_operand_kind(const Node *x) {
+    if (x->kind == NODE_CALL_EXPR || x->kind == NODE_INDEX_EXPR)
+        return !has_spawn(x, 0);   /* an operand holding another withdrawn form */
+    return x->kind == NODE_IDENT || x->kind == NODE_FUNC_REF || x->kind == NODE_CLOSURE;
+}
 static int spawn_fix_legal(Ctx *cx, const Node *sp, const Node *x);
 static void withdrawn_spawn(Ctx *cx, const Node *node) {
     const Node *x = node->child_count > 0 ? node->children[0] : NULL;
@@ -8471,7 +8484,7 @@ static void withdrawn_spawn(Ctx *cx, const Node *node) {
     cx->had_error = 1;
     char xt[256], fix[272]; fix[0] = '\0';
     if (x && func_has_sig(t) && t->field_count == 0 &&
-        (x->kind == NODE_IDENT || x->kind == NODE_FUNC_REF || x->kind == NODE_CLOSURE) &&
+        spawn_operand_kind(x) &&
         spawn_operand_text(cx, node, xt, sizeof xt) && spawn_fix_legal(cx, node, x))
         snprintf(fix, sizeof fix, "sc %s()", xt);
     const char *msg = "`spawn` is withdrawn: `sc` starts a task, and its operand "

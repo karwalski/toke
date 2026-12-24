@@ -493,7 +493,8 @@ names its replacement:
 | `task.cancel(s)` | no replacement: every task started runs to its end |
 
 **Fix:** `spawn X` carries `sc name()` when `X` is `&name`, and `sc X()` when
-`X` is a name or a closure literal, where that function takes no parameters,
+`X` is a name, a closure literal, a call or an element (`spawn mk(4)` becomes
+`sc mk(4)()`), where that function takes no parameters,
 cannot fail, and the task is legal where the `spawn` stands: a statement of its
 own, or a `let` with no annotation whose uses can read a handle, directly in an
 `sc` block of the same function body. There is no `fix` anywhere else, or for

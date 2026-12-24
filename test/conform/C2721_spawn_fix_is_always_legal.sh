@@ -13,7 +13,12 @@
 #   2. YES: the form carries the exact fix, and the program with it applied
 #      builds and prints what is expected.
 #
-# Negative control: 81165d52 offers the fix in all 16 NO cases.
+# A call or an element, `spawn mk(4)` or `spawn fs.get(0)`, has had the fix
+# since its result can be called where it stands (127.713): the forms marked
+# (127.713) carry no fix on 67040b26.
+#
+# Negative control: 81165d52 offers the fix in all 16 NO cases whose operand is
+# a name or a closure.
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
@@ -34,6 +39,10 @@ f=w():i64{<3};
 f=s():str{<"abc"};
 f=bad():i64!$e{<$e{c:1}};
 f=one(x:i64):i64{<x+1};
+f=mk(k:i64):():i64{<fn():i64{<k*3}};
+f=m1(k:i64):(i64):i64{<fn(x:i64):i64{<x+k}};
+f=mf(k:i64):():i64!$e{if(k>5){<$e{c:k}};<fn():i64{<k}};
+f=ap(g:():i64):():i64{<fn():i64{<g()+1}};
 f=main():i64{
 '''
 TAIL = "\n<0\n};\n"
@@ -64,6 +73,12 @@ NO = [
  ("handle read by a task",      "sc{let h=spawn &w;let k=sc h()};", "sc w()", "E4083"),
  ("assigned outside the block", "let o=mut.0;sc{o=spawn &w};", "sc w()", None),
  ("a local hides the name",     "let w=5;sc{spawn &w};", "sc w()", None),
+ ("a call yielding a function that takes a value", "sc{let h=spawn m1(4)};", "sc m1(4)()", "E4026"),
+ ("a fallible call",            "sc{let h=spawn mf(2)};", "sc mf(2)()", None),
+ ("an element that can fail",   "let fs=@(&bad);sc{let h=spawn fs.get(0)};", "sc fs.get(0)()", "E4084"),
+ ("a map lookup",               'let fs=@("a":&w);sc{let h=spawn fs.get("a")};', 'sc fs.get("a")()', None),
+ ("a call in a closure body",   "sc{let g=fn():i64{spawn mk(4);<1};let q=g()};", "sc mk(4)()", "E4082"),
+ ("a call in an arena",         "sc{{arena spawn mk(4)}};", "sc mk(4)()", "E5003"),
 ]
 YES = [
  ("a statement",                "sc{spawn &w};io.println(\"done\");", ["sc w()"], "done"),
@@ -74,6 +89,13 @@ YES = [
  ("in a loop and an if",        'sc{lp(let i=0;i<3;i=i+1){if(i>0){spawn &w}}};io.println("done");', ["sc w()"], "done"),
  ("an sc block in an arena",    '{arena sc{let h=spawn &w;io.println("\\(h())")}};', ["sc w()"], "3"),
  ("an sc block in a closure",   'let g=fn():i64{let r=mut.0;sc{let h=spawn &w;r=h()};<r};io.println("\\(g())");', ["sc w()"], "3"),
+ ("a call (127.713)",           'sc{let h=spawn mk(4);io.println("\\(h())")};', ["sc mk(4)()"], "12"),
+ ("a call, a statement (127.713)", 'sc{spawn mk(4)};io.println("done");', ["sc mk(4)()"], "done"),
+ ("an array element (127.713)", 'let fs=@(&w;mk(5));sc{let h=spawn fs.get(1);io.println("\\(h())")};', ["sc fs.get(1)()"], "15"),
+ ("a map's getor (127.713)",    'let fs=@("a":&w);sc{let h=spawn fs.getor("a";mk(1));io.println("\\(h())")};', ['sc fs.getor("a";mk(1))()'], "3"),
+ ("a call given a closure (127.713)", 'sc{let h=spawn ap(fn():i64{<8});io.println("\\(h())")};', ["sc ap(fn():i64{<8})()"], "9"),
+ ("a task's result (127.713)",  'sc{let k=sc mk(3);let h=spawn k();io.println("\\(h())")};', ["sc k()()"], "9"),
+ ("a call given a task's result (127.713)", 'sc{let k=sc w();let h=spawn mk(k());io.println("\\(h())")};', ["sc mk(k())()"], "9"),
  ("two tasks",                  'sc{let a=spawn &w;let b=spawn &w;io.println("\\(a()+b())")};', ["sc w()", "sc w()"], "6"),
 ]
 bad = 0
