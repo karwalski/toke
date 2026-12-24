@@ -279,6 +279,11 @@ conversion. The input is checked before anything is converted, so the
 check also decides the depth limit above; bytes of 0x80 and above are not
 checked as UTF-8 and pass through.
 
+An object with two members of the same name (`{"a":1,"a":2}`, or `"a"` and
+`"\u0061"`) is `$yamlerr.$parse` too, with the byte offset of the second one: the
+keys of a YAML mapping must be unique, so no YAML holds both (127.704; until then
+the key was written twice, which a YAML parser refuses or reads as one value).
+
 ```toke
 m=app;
 i=io:std.io;
@@ -329,14 +334,14 @@ document and a `...` after it.
 | anything else: `yes`, `1.2.3`, `2001-12-14`, `1:30` | a string |
 
 A quoted scalar is always a string, its escapes decoded. A key is always a
-string, its text as written: `1: x` is `{"1":"x"}`. A key written twice is
-written twice.
+string, its text as written: `1: x` is `{"1":"x"}`.
 
 **Refused** with `$parse`: anchors, aliases, tags, `<<` merge keys and
 directives; block scalars (`|`, `>`); a scalar or a flow collection that goes
 over several lines; a collection as a key, `[a: 1]`, and `{a}` or `{a:1}` (YAML
 reads `a:1` as one word); a second document; a tab in the indentation; `.inf`
-and `.nan`, which JSON cannot hold, and a `0x` or `0o` integer of more than 64
+and `.nan`, which JSON cannot hold; two keys of one mapping with the same name,
+which YAML does not allow (`a` twice) or JSON cannot tell apart (`1` and `"1"`); a `0x` or `0o` integer of more than 64
 bits; control characters, text that is not UTF-8, and text with no document in
 it. More than **256** nested collections is `$toolarge`, as in `yaml.fromjson`.
 

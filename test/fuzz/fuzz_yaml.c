@@ -81,9 +81,10 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
     }
     StrYamlResult tj = yaml_to_json_at(input, &at);
     if (!tj.is_err) {
-        /* 127.704: what is returned is JSON, of at most 256 levels */
+        /* 127.704: what is returned is JSON of at most 256 levels, and no
+         * object in it has two members of the same name */
         StrYamlResult back = yaml_from_json_at(tj.ok, NULL);
-        if (back.is_err && strstr(back.err.msg, "not valid JSON")) abort();
+        if (back.is_err && back.err.kind == YAML_ERR_PARSE) abort();
         if (!back.is_err) free_result(back.ok);
         free_result(tj.ok);
     } else if ((tj.err.kind != YAML_ERR_TOOLARGE && tj.err.kind != YAML_ERR_PARSE)

@@ -21,12 +21,17 @@
 #   4. yaml.tojson(yaml.fromjson(j)) is j for 300 random nested documents;
 #   5. 256 levels convert, 257 are $toolarge;
 #   6. optional, with PyYAML: over 6,000 random texts, whatever yaml.tojson
-#      accepts, PyYAML (with the core schema) reads as the same value.
+#      accepts, PyYAML (with the core schema) reads as the same value;
+#   7. two keys of one mapping with the same name are refused (also in 3), and
+#      yaml.fromjson refuses two members of the same name: a reader would keep
+#      one of the two values.  20,000 distinct keys convert, and one more that
+#      repeats the first is refused at its own byte.
 #
 # Negative control: against the base (1617a97a) the program does not compile
 # (yaml.tojson was no error union).  C2750_OLD=1 calls it as a plain $str
-# there: 1, 2, 3, 4, 5 and 6 fail (every refused text yields a
-# document), and 3 cases of 1 pass.
+# there: each group fails (every refused text yields a document); 2 cases of
+# 1 and the two conversions of 20,000 keys in 7 pass.  Before keys were compared (69579db1) the
+# six texts of 3 with a repeated key, six cases of 7 and (with PyYAML) 6 fail.
 #
 # Story: 127.704
 set -uo pipefail
@@ -63,8 +68,7 @@ f=main():i64{
   lp(let i=0;i<(xs.len as i64);i=i+1){
     let x=xs.get(i);
     if(from){
-      let y=mt yaml.fromjson(x) {\$ok:y y;\$err:e "ERR"};
-      io.println(back(y))
+      io.println(mt yaml.fromjson(x) {\$ok:y back(y);\$err:e mt e {\$parse:m "from \(m)";\$type:m m;\$missing:m m;\$toolarge:m m}})
     }el{io.println(back(x))}
   };
   <0
@@ -78,6 +82,7 @@ fi
 cat > cases.py <<'PY'
 import sys
 P = "parse yaml.tojson: cannot read this YAML: "
+TWO = "a mapping with two keys of the same name at byte "
 ok = lambda y, j: (y, "ok " + j)
 no = lambda y, m: (y, P + m)
 G = {
@@ -99,7 +104,7 @@ G = {
   ok("'it''s'", '"it\'s"'),
   ok("1: a\ntrue: b\na b : c\n", '{"1":"a","true":"b","a b":"c"}'),
   ok("a:b", '"a:b"'),
-  ok("a: 1\na: 2\n", '{"a":1,"a":2}'),
+  ok("a: {a: 1}\nb: {a: 2}\nA: 3\n", '{"a":{"a":1},"b":{"a":2},"A":3}'),
  ],
  "2 core schema": [
   ok("[True, FALSE, Null, yes, tRUE, nULL]", '[true,false,null,"yes","tRUE","nULL"]'),
@@ -144,6 +149,12 @@ G = {
   no("a: .NaN", "JSON has no infinity or NaN at byte 3"),
   no("a: 0x1ffffffffffffffff", "an integer of more than 64 bits at byte 3"),
   no("a: \x02", "a control character at byte 3"),
+  no("a: 1\na: 2\n", TWO + "5"),
+  no("1: a\n\"1\": b\n", TWO + "5"),
+  no("'a': 1\nb: 2\n? \"\\x61\"\n: 3\na: 4\n", TWO + "14"),
+  no("[{b: 1, a: 2, b: 3}]", TWO + "14"),
+  no("x:\n  - c: {}\n    d: 1\n    c:\n", TWO + "26"),
+  no('"\\0": 1\n"\\0": 2\n', TWO + "8"),
  ],
 }
 g = [k for k in G if k[0] == sys.argv[1]][0]
@@ -190,6 +201,36 @@ toolarge yaml.tojson: the YAML nests more than 256 levels deep"
 if [ "${got}" = "${want}" ]; then pass "5 256 levels convert, 257 are \$toolarge"
 else fail "5 depth limit: $(printf '%s' "${got}" | cut -c1-120)"; fi
 
+# 7: the same name twice in one mapping
+python3 - <<'PY'
+ks = ["k%d" % (i * 7919 % 20000) for i in range(20000)]
+y = "".join(k + ": 1\n" for k in ks)
+open("dup.txt", "w").write("\x01".join([y, y + ks[0] + ": 2\n"]))
+j = "{" + ",".join('"%s":1' % k for k in ks)
+open("dupj.txt", "w").write("\x01".join([
+    '{"a":1,"a":2}', '[{"b":{"a":1},"a":2,"\\u0061":3}]', '{"a/b":1,"a\\/b":2}',
+    '{"\\ud83d\\ude00":1,"\U0001f600":2}', '{"a":{"a":1},"A":[{"a":1},{"a":2}]}', j + "}", j + ',"%s":2}' % ks[0]]))
+PY
+C2750_IN=dup.txt tk_run ./p > dup.out 2> err.txt
+C2750_MODE=json C2750_IN=dupj.txt tk_run ./p > dupj.out 2>> err.txt
+while IFS='|' read -r r m; do
+    if [ "$r" = PASS ]; then pass "7 $m"; else fail "7 $m"; fi
+done < <(python3 - <<'PY'
+import json
+def check(name, got, want): print(("PASS|%s" % name) if got == want else "FAIL|%s: got %s, want %s" % (name, ascii(got[:120]), ascii(want[:120])))
+o = open("dup.out").read().split("\n"); y = open("dup.txt").read().split("\x01")
+F = "from yaml.fromjson: YAML cannot hold an object with two members of the same name at byte "
+j = open("dupj.txt", encoding="utf-8").read().split("\x01"); b = open("dupj.out").read().split("\n") + [""] * 7
+check("20,000 distinct keys convert", str(o[0][:3] == "ok " and len(json.loads(o[0][3:]))), "20000")
+check("a repeat after 20,000 keys", o[1] if len(o) > 1 else "", "parse yaml.tojson: cannot read this YAML: a mapping with two keys of the same name at byte %d" % len(y[0]))
+for i, at in enumerate([7, 20, 9]): check("fromjson " + ascii(j[i]), b[i], F + str(at))
+check("fromjson " + ascii(j[3]), b[3], F + "18")
+check("fromjson: one name in several objects", b[4], "ok " + j[4])
+check("fromjson: 20,000 distinct names", b[5], "ok " + j[5])
+check("fromjson: a repeat after 20,000 names", b[6], F + str(len(j[5])))
+PY
+)
+
 if python3 -c 'import yaml' 2>/dev/null; then
     cat > fz.py <<'PY'
 import json, random, re, sys, yaml
@@ -206,6 +247,7 @@ L.add_constructor("x:float", sc(float)); L.add_constructor("x:null", sc(lambda s
 L.add_constructor("x:bool", sc(lambda s: s.lower() == "true"))
 def mp(l, n):
     if not all(isinstance(k, yaml.ScalarNode) for k, _ in n.value): raise yaml.YAMLError("key")
+    if len({k.value for k, _ in n.value}) < len(n.value): raise yaml.YAMLError("two keys of the same name")
     return {k.value: l.construct_object(v, deep=True) for k, v in n.value}
 L.add_constructor("tag:yaml.org,2002:map", mp)
 at = ["a", "x y", "1", "007", "0x1F", ".5", "1.", "True", "~", "yes", "a:b", "a#b", "'q'", "'it''s'", '"d\\n # x"', "''", "[]",

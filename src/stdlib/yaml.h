@@ -53,14 +53,17 @@ YamlArrayResult  yaml_arr(Yaml y, const char *key);
  * more than 256 MiB, and the JSON may nest at most 256 arrays or objects;
  * past either yaml_from_json_r returns YAML_ERR_TOOLARGE and no document, and
  * yaml_from_json returns NULL.  127.600: an input that is not JSON (RFC 8259)
- * is YAML_ERR_PARSE, with no document; yaml_from_json_at also stores the byte
- * offset of the first byte that is not JSON (or of the 257th level) in
+ * is YAML_ERR_PARSE, with no document, and so is an object with two members of
+ * the same name (127.704); yaml_from_json_at also stores the byte
+ * offset of the first byte that is not JSON (or of the 257th level, or of the
+ * second of two equal names) in
  * *err_at when err_at is not NULL. */
 StrYamlResult yaml_from_json_at(const char *json, size_t *err_at);
 StrYamlResult yaml_from_json_r(const char *json);
 const char *yaml_from_json(const char *json);
 /* 127.704: YAML -> JSON for nested block and one-line flow YAML (the subset is
- * described in yaml.c).  Anything else is YAML_ERR_PARSE, never a guess, with
+ * described in yaml.c).  Anything else, two keys of one mapping with the same
+ * name included, is YAML_ERR_PARSE, never a guess, with
  * the byte offset of what was refused in *err_at when err_at is not NULL; more
  * than 256 nested collections is YAML_ERR_TOOLARGE.  yaml_to_json returns NULL
  * for either. */

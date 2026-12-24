@@ -637,6 +637,8 @@ static const char YAML_JSON_TOOLARGE[] =
     "(1 MiB + 64 bytes per input byte, at most 256 MiB)";
 static const char YAML_JSON_TOODEEP[] =
     "yaml.fromjson: the JSON nests more than 256 levels deep";
+static const char YAML_JSON_REPEATED[] =
+    "yaml.fromjson: YAML cannot hold an object with two members of the same name";
 
 /* The most bytes yaml_from_json may return for an input of `inlen` bytes. */
 static size_t yaml_json_bound(size_t inlen) {
@@ -815,8 +817,64 @@ static int yaml_json_check(const char *json, YCheck *c) {
     return 1;
 }
 
+/*
+ * The keys of the mappings being converted (127.704).  YAML wants the keys of a
+ * mapping to be unique, and a JSON reader keeps one of two equal names, so a
+ * repeated key is refused both ways.  A converter adds each key as it writes
+ * it, and calls keys_repeated when the mapping ends, which takes that mapping's
+ * keys off again.  Keys are compared as written to the output, where equal
+ * strings have equal text, whatever escapes or quotes the input used.  Sorting
+ * keeps a hostile document at O(n log n).
+ */
+typedef struct {
+    size_t      off, len;  /* the key's text in the output buffer */
+    const char *s;         /* the same as a pointer, set to sort */
+    const char *at;        /* the key in the input */
+} YKey;
+
+typedef struct { YKey *v; size_t n, cap; } YKeys;
+
+/* 0 when out of memory. */
+static int keys_add(YKeys *ks, size_t off, size_t len, const char *at) {
+    if (ks->n == ks->cap) {
+        const size_t cap = ks->cap ? ks->cap * 2 : 16;
+        if (cap > SIZE_MAX / sizeof *ks->v) return 0;
+        YKey *v = realloc(ks->v, cap * sizeof *v);
+        if (!v) return 0;
+        ks->v = v;
+        ks->cap = cap;
+    }
+    ks->v[ks->n++] = (YKey){ off, len, NULL, at };
+    return 1;
+}
+
+static int key_cmp(const void *pa, const void *pb) {
+    const YKey *a = pa, *b = pb;
+    if (a->len != b->len) return a->len < b->len ? -1 : 1;
+    const int c = memcmp(a->s, b->s, a->len);
+    return c ? c : a->off < b->off ? -1 : a->off > b->off;
+}
+
+/* Take off the keys from `first` on, one mapping's; returns where the input
+ * first repeats one of them, or NULL. */
+static const char *keys_repeated(YKeys *ks, size_t first, const TkStrBuf *ob) {
+    const size_t n = ks->n - first;
+    ks->n = first;
+    if (n < 2 || ob->oom) return NULL;
+    YKey *v = ks->v + first;
+    const char *at = NULL;
+    for (size_t i = 0; i < n; i++) v[i].s = ob->buf + v[i].off;
+    qsort(v, n, sizeof *v, key_cmp);
+    for (size_t i = 1; i < n; i++)
+        if (v[i].len == v[i - 1].len && memcmp(v[i].s, v[i - 1].s, v[i].len) == 0
+            && (!at || v[i].at < at))
+            at = v[i].at;
+    return at;
+}
+
 /* Why the converter stopped (YSink.code). */
-enum { YJ_OK = 0, YJ_NOPROGRESS = 1, YJ_TOODEEP = 2, YJ_TOOLARGE = 3 };
+enum { YJ_OK = 0, YJ_NOPROGRESS = 1, YJ_TOODEEP = 2, YJ_TOOLARGE = 3,
+       YJ_REPEATED = 4, YJ_NOMEM = 5 };
 
 /* Where json_to_yaml_r writes: b NULL only counts. */
 typedef struct {
@@ -827,6 +885,8 @@ typedef struct {
     int       code;    /* YJ_*: nonzero stops every frame */
     int       lead;    /* the first byte produced is the newline that
                           yaml_from_json_r trims */
+    YKeys    *keys;    /* NULL: keys are not compared (the measuring pass) */
+    const char *at;    /* YJ_REPEATED: the second key, in the input */
 } YSink;
 
 static void ys_put(YSink *o, const char *s, size_t n) {
@@ -1010,11 +1070,15 @@ static void ys_string(YSink *o, const char **pp, int key) {
 
 static void ys_key(YSink *o, const char **pp, int indent) {
     const char *k = *pp;
-    YSink probe = { NULL, 0, 0, SIZE_MAX, YJ_OK, 0 };
+    YSink probe = { NULL, 0, 0, SIZE_MAX, YJ_OK, 0, NULL, NULL };
     ys_string(&probe, &k, 1);
     const int explicit_key = probe.chars > YAML_MAX_IMPLICIT_KEY;
     if (explicit_key) ys_put(o, "? ", 2);
+    const size_t off = o->n;
+    k = *pp;
     ys_string(o, pp, 1);
+    if (o->keys && !o->code && !keys_add(o->keys, off, o->n - off, k))
+        o->code = YJ_NOMEM;
     if (explicit_key) ys_line(o, indent);
     ys_put(o, ": ", 2);
 }
@@ -1035,7 +1099,7 @@ const char *yaml_enc(const char *v) {
     const int plain = !strpbrk(v, ":#[]{},&*!|>'\"%@\n")
                       && js_plain(v, SRC_STR, 1);
     TkStrBuf ob = TK_STRBUF_INIT;
-    YSink o = { &ob, 0, 0, SIZE_MAX, YJ_OK, 0 };
+    YSink o = { &ob, 0, 0, SIZE_MAX, YJ_OK, 0, NULL, NULL };
     ys_scalar(&o, v, SRC_STR, plain);
     return seal_buf(&ob, 0, "\"\"");
 }
@@ -1072,6 +1136,7 @@ static void json_to_yaml_r(const char **pp, YSink *o, int indent) {
         p++;
         p = json_skip_ws(p);
         if (*p == '}') { *pp = p + 1; ys_put(o, "{}", 2); return; }
+        const size_t first = o->keys ? o->keys->n : 0;
         while (*p && *p != '}') {
             /* Key */
             p = json_skip_ws(p);
@@ -1092,6 +1157,10 @@ static void json_to_yaml_r(const char **pp, YSink *o, int indent) {
             if (*p == ',') p++;
         }
         if (!o->code && *p == '}') p++;
+        if (!o->code && o->keys) {
+            o->at = keys_repeated(o->keys, first, o->b);
+            if (o->at) o->code = YJ_REPEATED;
+        }
         *pp = p;
         return;
     }
@@ -1144,6 +1213,8 @@ static StrYamlResult yaml_json_err(YamlErrKind kind, const char *msg) {
  *   - the input is not JSON (127.600): YAML_ERR_PARSE, message
  *     "yaml.fromjson: not valid JSON: <what>", and *err_at (when err_at is
  *     not NULL) the byte offset of the first byte that is not JSON;
+ *   - an object has two members of one name (127.704): YAML_ERR_PARSE, *err_at
+ *     the second, because a YAML mapping cannot hold both;
  *   - it nests more than 256 arrays or objects (127.577, counted by the
  *     check since 127.600): YAML_ERR_TOOLARGE, *err_at where the 257th opens;
  *   - the YAML would exceed yaml_json_bound() (127.577): YAML_ERR_TOOLARGE.
@@ -1166,7 +1237,7 @@ StrYamlResult yaml_from_json_at(const char *json, size_t *err_at) {
      * returned, which loses the leading newline a top-level mapping or
      * sequence starts with: count to one past it, then judge what is left. */
     const size_t bound = yaml_json_bound(tk_strlen(json));
-    YSink m = { NULL, 0, 0, bound + 1, YJ_OK, 0 };
+    YSink m = { NULL, 0, 0, bound + 1, YJ_OK, 0, NULL, NULL };
     const char *p = json;
     json_to_yaml_r(&p, &m, 0);
     if (m.code == YJ_TOODEEP)
@@ -1179,9 +1250,17 @@ StrYamlResult yaml_from_json_at(const char *json, size_t *err_at) {
     /* Pass 2: the same walk, into a buffer of exactly that size. */
     TkStrBuf ob = TK_STRBUF_INIT;
     if (strbuf_reserve(&ob, m.n) < 0) { strbuf_free(&ob); return res; }
-    YSink w = { &ob, 0, 0, m.limit, YJ_OK, 0 };
+    YKeys keys = { NULL, 0, 0 };
+    YSink w = { &ob, 0, 0, m.limit, YJ_OK, 0, &keys, NULL };
     p = json;
     json_to_yaml_r(&p, &w, 0);
+    free(keys.v);
+    if (w.code) {
+        strbuf_free(&ob);
+        if (w.code != YJ_REPEATED) return res;   /* YJ_NOMEM */
+        if (err_at) *err_at = (size_t)(w.at - json);
+        return yaml_json_err(YAML_ERR_PARSE, YAML_JSON_REPEATED);
+    }
     /* Trim the leading newline a top-level mapping starts with. */
     size_t skip = (!ob.oom && ob.len && ob.buf[0] == '\n') ? 1 : 0;
     res.ok = seal_buf(&ob, skip, "");
@@ -1218,7 +1297,8 @@ const char *yaml_from_json(const char *json) {
 /* Refused: anchors, aliases, tags, merge keys, directives, block       */
 /* scalars (| >), scalars and flow collections over several lines, a    */
 /* second document, keys that are collections, tabs as indentation, and */
-/* .inf and .nan, which JSON has no form for.                           */
+/* .inf and .nan, which JSON has no form for, and a mapping with two    */
+/* keys of the same name.                                               */
 /* ------------------------------------------------------------------ */
 
 typedef struct {
@@ -1231,12 +1311,14 @@ typedef struct {
     const char *at;      /* the byte that was refused */
     const char *why;     /* NULL: nothing refused so far */
     int         deep;    /* 1: refused by the depth limit */
+    YKeys       keys;    /* of the mappings being read */
 } TjRead;
 
 #define TJ_BAD(w) "yaml.tojson: cannot read this YAML: " w
 
 static const char YAML_TOJSON_TOODEEP[] =
     "yaml.tojson: the YAML nests more than 256 levels deep";
+static const char YAML_TOJSON_NOMEM[] = "yaml.tojson: out of memory";
 
 static int tj_fail(TjRead *t, const char *at, const char *why) {
     if (!t->why) { t->at = at; t->why = why; }
@@ -1457,6 +1539,21 @@ static int tj_key(TjRead *t, const char **pp, int flow) {
     return tj_string(t, p, e, 0);
 }
 
+/* The same for the key of a mapping, which is kept for tj_map_end. */
+static int tj_map_key(TjRead *t, const char **pp, int flow) {
+    const char *at = *pp;
+    const size_t off = t->ob->len;
+    if (!tj_key(t, pp, flow)) return 0;
+    return keys_add(&t->keys, off, t->ob->len - off, at)
+        || tj_fail(t, at, YAML_TOJSON_NOMEM);
+}
+
+/* The end of the mapping whose keys start at `first` in t->keys. */
+static int tj_map_end(TjRead *t, size_t first) {
+    const char *at = keys_repeated(&t->keys, first, t->ob);
+    return at ? tj_fail(t, at, TJ_BAD("a mapping with two keys of the same name")) : 1;
+}
+
 /* 1 when only a comment is left on the line after the scalar or collection
  * that ends at p.  A plain scalar stops at its comment's '#', past the blank
  * that makes it one. */
@@ -1480,6 +1577,7 @@ static int tj_flow(TjRead *t, const char **pp, int depth) {
     const char *p = *pp;
     const char open = *p, close = open == '[' ? ']' : '}';
     if (!tj_enter(t, p, depth)) return 0;
+    const size_t keys = t->keys.n;
     strbuf_putc(t->ob, open);
     p = skip_inline_ws(p + 1);
     for (int first = 1; *p != close; first = 0) {
@@ -1488,7 +1586,7 @@ static int tj_flow(TjRead *t, const char **pp, int depth) {
         if (!first) strbuf_putc(t->ob, ',');
         int empty = 0;
         if (open == '{') {
-            if (!tj_key(t, &p, 1)) return 0;
+            if (!tj_map_key(t, &p, 1)) return 0;
             p = skip_inline_ws(p);
             if (*p != ':')
                 return tj_fail(t, p, TJ_BAD("expected ': ' after a key in {...}"));
@@ -1507,7 +1605,7 @@ static int tj_flow(TjRead *t, const char **pp, int depth) {
     }
     strbuf_putc(t->ob, close);
     *pp = p + 1;
-    return 1;
+    return tj_map_end(t, keys);
 }
 
 /* The ':' of the `key: ` that starts at p on the current line, or NULL. */
@@ -1573,6 +1671,7 @@ static int tj_seq(TjRead *t, const char *p, int depth) {
 static int tj_map(TjRead *t, const char *p, int depth) {
     const ptrdiff_t col = p - t->line;
     if (!tj_enter(t, p, depth)) return 0;
+    const size_t keys = t->keys.n;
     strbuf_putc(t->ob, '{');
     for (;;) {
         const char *colon;
@@ -1581,7 +1680,7 @@ static int tj_map(TjRead *t, const char *p, int depth) {
             if (tj_ind(k, '-') || tj_ind(k, '?') || tj_colon(t, k)
                 || *k == '[' || *k == '{' || rest_blank(p + 1, t->eol))
                 return tj_fail(t, k, TJ_BAD("a key must be a scalar on the line of its '?'"));
-            if (!tj_key(t, &k, 0)) return 0;
+            if (!tj_map_key(t, &k, 0)) return 0;
             if (!tj_done(t, k))
                 return tj_fail(t, k, TJ_BAD("text after a key"));
             if (!tj_next(t, skip_newline(t->eol))) return 0;
@@ -1591,7 +1690,7 @@ static int tj_map(TjRead *t, const char *p, int depth) {
         } else {
             colon = tj_ind(p, '-') ? NULL : tj_colon(t, p);
             if (!colon) return tj_fail(t, p, TJ_BAD("expected 'key: value'"));
-            if (!tj_key(t, &p, 0)) return 0;
+            if (!tj_map_key(t, &p, 0)) return 0;
         }
         strbuf_putc(t->ob, ':');
         if (!tj_value(t, colon + 1, col, 1, depth)) return 0;
@@ -1601,7 +1700,7 @@ static int tj_map(TjRead *t, const char *p, int depth) {
     }
     if (t->ind > col) return tj_fail(t, t->txt, TJ_BAD("unexpected indentation"));
     strbuf_putc(t->ob, '}');
-    return 1;
+    return tj_map_end(t, keys);
 }
 
 /* The node at p on the current line; afterwards the current line is the first
@@ -1622,8 +1721,8 @@ static int tj_node(TjRead *t, const char *p, int depth) {
  * the text is not in the subset described above (YAML_ERR_PARSE; *err_at, when
  * err_at is not NULL, is the byte offset of what was refused) or nests more
  * than 256 collections (YAML_ERR_TOOLARGE).  Text with no document in it is
- * refused, as yaml_dec refuses the empty string.  A key written twice is
- * written twice, as yaml_from_json does.  The output is linear in the input (at
+ * refused, as yaml_dec refuses the empty string, and so is a mapping with two
+ * keys that are one JSON name (`a` twice, or `1` and `"1"`).  The output is linear in the input (at
  * most 6 bytes for one), so it needs no bound of its own.
  */
 StrYamlResult yaml_to_json_at(const char *yaml, size_t *err_at) {
@@ -1631,7 +1730,7 @@ StrYamlResult yaml_to_json_at(const char *yaml, size_t *err_at) {
     if (!yaml) return yaml_json_err(YAML_ERR_PARSE, TJ_BAD("null input"));
 
     TkStrBuf ob = TK_STRBUF_INIT;
-    TjRead t = { &ob, NULL, NULL, NULL, -1, 0, NULL, NULL, 0 };
+    TjRead t = { &ob, NULL, NULL, NULL, -1, 0, NULL, NULL, 0, { NULL, 0, 0 } };
     const char *p = yaml;
     while (*p && !t.why) {
         const char *at = p;
@@ -1648,6 +1747,7 @@ StrYamlResult yaml_to_json_at(const char *yaml, size_t *err_at) {
         else if (tj_node(&t, t.txt, 0) && t.ind >= 0)
             (void)tj_fail(&t, t.txt, TJ_BAD("text after the document's value"));
     }
+    free(t.keys.v);
     if (t.why) {
         strbuf_free(&ob);
         if (err_at) *err_at = (size_t)(t.at - yaml);
@@ -1655,7 +1755,7 @@ StrYamlResult yaml_to_json_at(const char *yaml, size_t *err_at) {
     }
     StrYamlResult r; r.is_err = 0; r.err = make_err(YAML_ERR_PARSE, NULL);
     r.ok = seal_buf(&ob, 0, NULL);
-    return r.ok ? r : yaml_json_err(YAML_ERR_PARSE, "yaml.tojson: out of memory");
+    return r.ok ? r : yaml_json_err(YAML_ERR_PARSE, YAML_TOJSON_NOMEM);
 }
 
 /* yaml_to_json — yaml_to_json_at's document, or NULL when it is refused. */
