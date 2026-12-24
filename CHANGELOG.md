@@ -1064,6 +1064,12 @@ Tests: `C1860`–`C1866`, `D605`–`D608` (`6055e9ca`, `c79119a7`, `e5678505`, `
 
 ### Fixed — code generation
 
+- **A fallible function called through a value returns its own type**
+  (127.730). `let gs=@(&f);let g=gs.get(0);mt g(0){$ok:v v;$err:e 0.0}` with
+  `f` answering `f64!$e` called it as a function returning an integer: an ok
+  1.5 came back as 0 at `-O0` and as its bits at `-O2`, a `bool` was read from
+  a register the callee had not set, and a `u8` of 250 was 4294967290 at
+  `-O2`. A function bound by name was not affected. Test: C2724.
 - **The result of a call can be called where it stands** (127.713). `mk(2)()` stopped the
   build with E9003, and with one argument, `mk(2)(5)` or `fs.get(0)(4)`, the program built
   and answered the argument. All three call the function value. Test: C2702.
