@@ -1018,7 +1018,6 @@ const StdlibDecl g_stdlib_decls[] = {
     {"tk_sc_start", "declare i64 @tk_sc_start(i64, i64, i64, i64)", 0},
     {"tk_sc_read", "declare i64 @tk_sc_read(i64)", 0},
     {"tk_sc_close", "declare void @tk_sc_close(i64)", 0},
-    {"tk_sc_arg", "declare i64 @tk_sc_arg(i64)", 0},
     /* arr/clipboard/crypto extras (loke) */
     {"tk_arr_join_w", "declare i64 @tk_arr_join_w(i64, i64)", 0},
     {"tk_clipboard_read_w", "declare i64 @tk_clipboard_read_w()", 0},

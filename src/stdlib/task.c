@@ -401,8 +401,7 @@ int64_t tk_task_cancel(int64_t scope)
 
 enum { SC_QUEUED = 0, SC_RUNNING = 1, SC_DONE = 2 };
 enum { SC_F_FALLIBLE = 1,   /* the call is T!E: its error state crosses */
-       SC_F_FNVAL = 2,      /* T is a function value: the task holds a reference */
-       SC_F_REF = 4 };      /* T is a str or a record */
+       SC_F_FNVAL = 2 };    /* T is a function value: the task holds a reference */
 #define SC_STACK_BYTES (8u << 20)   /* a main thread's stack: recursion that runs
                                      * in a direct call must run in a task (the
                                      * Darwin default for a thread is 512 KB) */
@@ -443,7 +442,6 @@ __attribute__((weak)) int64_t tk_err_take(void **copy, int64_t *len)
 __attribute__((weak)) void tk_err_put(int64_t slot, const void *copy, int64_t len)
 { (void)slot; (void)copy; (void)len; }
 __attribute__((weak)) int tk_err_push(tk_err_saved *sv) { (void)sv; return 1; }
-__attribute__((weak)) int64_t tk_sc_arg(int64_t v) { return v; }
 __attribute__((weak)) void tk_err_pop(const tk_err_saved *sv) { (void)sv; }
 
 /* RT011 (ADR-0017 D4.4): a task's descriptor could not be allocated. */
@@ -467,8 +465,6 @@ static void sc_run(tk_sctask *t)
     tk_err_saved sv;
     if (!tk_err_push(&sv)) sc_trap_rt011("an error box");
     t->result = t->fn(t->fv);
-    /* `mt g(){..;$err:e e}` answers the error box itself, freed below */
-    if (t->flags & SC_F_REF) t->result = tk_sc_arg(t->result);
     if (t->flags & SC_F_FALLIBLE) t->err_slot = tk_err_take(&t->err_box, &t->err_len);
     tk_err_pop(&sv);
     tk_clos_release(t->fv);   /* the task's reference to its thunk */

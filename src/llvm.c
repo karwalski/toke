@@ -3898,7 +3898,9 @@ static const char *arena_str(Ctx *c, const char *s) {
     p[l] = '\0';
     return p;
 }
-/* Evaluate operand `n` into the next slot; *vals gets its i64 word. */
+/* Evaluate operand `n` into the next slot; *vals gets its i64 word.  An
+ * `$err:e` binding is an operand like any other: the arm that passes it on
+ * already gave it a box and messages of its own (O3; 127.683). */
 static void sct_add(Ctx *c, SctInfo *si, int *vals, const Node *n) {
     if (!n || sct_is_pure(c, n)) return;
     SctSlot *s = &si->slot[si->nslot];
@@ -3926,16 +3928,6 @@ static void sct_add(Ctx *c, SctInfo *si, int *vals, const Node *n) {
     s->ty = canon_llvm_ty(ty);
     s->tag = arena_str(c, tag);
     v = coerce_value(c, v, ty, "i64");
-    /* An error binding, or a message out of one, is this thread's storage.
-     * `$err:e` is an i64 slot holding the box's address, a record is an i8*. */
-    TypeKind tk = n->rtype ? n->rtype->kind : TY_UNKNOWN;
-    if ((tk == TY_STRUCT || tk == TY_STR || tk == TY_UNKNOWN) && !s->isfn
-        && (!strcmp(s->ty, "i8*") || !strcmp(s->ty, "i64"))
-        && n->kind != NODE_STRUCT_LIT && n->kind != NODE_ARRAY_LIT && n->kind != NODE_MAP_LIT) {
-        int a = next_tmp(c);
-        fprintf(c->out, "  %%t%d = call i64 @tk_sc_arg(i64 %%t%d)\n", a, v);
-        v = a;
-    }
     vals[si->nslot++] = v;
 }
 static int emit_sc_start(Ctx *c, const Node *n) {
@@ -4014,8 +4006,7 @@ static int emit_sc_start(Ctx *c, const Node *n) {
     fvc_register(c, n, key, asym, sizeof asym);
     fprintf(c->out, "  %%t%d = ptrtoint i64 (i64)* @%s to i64\n", ap, asym);
     int flags = (ht && ht->elem && ht->elem->kind == TY_ERROR_TYPE ? 1 : 0)
-              | (tk_type_is_fnval(rt) ? 2 : 0)
-              | (rt && (rt->kind == TY_STR || rt->kind == TY_STRUCT) ? 4 : 0);
+              | (tk_type_is_fnval(rt) ? 2 : 0);
     fprintf(c->out, "  %%t%d = call i64 @tk_sc_start(i64 %%t%d, i64 %%t%d, i64 %%t%d, i64 %d)\n",
             t, c->sc_stack[c->sc_depth - 1], ap, fv, flags);
     return t;

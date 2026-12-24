@@ -292,35 +292,6 @@ void tk_err_pop(const tk_err_saved *sv)
     err_msg_heap = sv->heap;
 }
 
-/* A value passed to a task.  An `$err:e` binding points at this thread's
- * error box, and a std error's message may be in this thread's ring; both are
- * reused by later raises on this thread, which go on while the task runs.  The
- * task gets a private copy: of the box, with every word that points into the
- * ring replaced by a copy of that message (the box is untyped here, so the
- * ring's address range is the test), or of the message itself.  Any other
- * value is passed as it is.  The copies are never freed: the task may return
- * them. */
-static int64_t err_own_msg(int64_t w)
-{
-    uintptr_t r = (uintptr_t)err_msg_ring, p = (uintptr_t)w;
-    if (p < r || p >= r + sizeof err_msg_ring) return w;
-    return (int64_t)(intptr_t)strdup((const char *)p);   /* NULL reads as "" */
-}
-
-int64_t tk_sc_arg(int64_t v)
-{
-    if (v == 0 || v == 1) return v;
-    if (!err_buf || (void *)(intptr_t)v != err_buf) return err_own_msg(v);
-    int64_t *b = (int64_t *)malloc((size_t)err_cap);
-    if (!b) {
-        fprintf(stderr, "RT011: out of memory copying an error passed to an sc task\n");
-        exit(1);
-    }
-    memcpy(b, err_buf, (size_t)err_cap);
-    for (int64_t i = 0; i < err_cap / (int64_t)sizeof *b; i++) b[i] = err_own_msg(b[i]);
-    return (int64_t)(intptr_t)b;
-}
-
 /* ── Global argv storage ─────────────────────────────────────────── */
 
 static int    g_argc;

@@ -137,7 +137,7 @@ Because nothing can refer to a task after its block, the runtime releases the bl
 
 ### 3.4 Task Return Values
 
-A task's result is handed to the reader of its handle (`h()`) by the return rule (§2.3): a scalar by value, and a string, array, map or box by reference to the same allocation. Reading the handle again gives the same value. A task's error crosses explicitly: the error box and error status the task's call left in its worker's per-thread slots (§1.1) are copied into the task's descriptor before that worker runs anything else, and a read restores them into the reader's slots, so `!` and `mt` see what a direct call would have left. An error value passed **to** a task (`$err:e`) is copied out of the starting thread's error box when the task starts, because that box is reused by the thread's next error. *Proof obligation O3 of ADR-0017, discharged by 127.571 (C2482, C2484).*
+A task's result is handed to the reader of its handle (`h()`) by the return rule (§2.3): a scalar by value, and a string, array, map or box by reference to the same allocation. Reading the handle again gives the same value. A task's error crosses explicitly: the error box and error status the task's call left in its worker's per-thread slots (§1.1) are copied into the task's descriptor before that worker runs anything else, and a read restores them into the reader's slots, so `!` and `mt` see what a direct call would have left. An error value passed **to** a task (`$err:e`) does not point into the starting thread's error box, which the thread's next error reuses: a binding that leaves its `$err` arm has a box of its own (127.683). *Proof obligation O3 of ADR-0017, discharged by 127.571 (C2482, C2484).*
 
 ### 3.5 Tasks and `{arena}` Blocks
 
