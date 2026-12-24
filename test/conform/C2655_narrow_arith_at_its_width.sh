@@ -25,10 +25,13 @@
 # call, a map's getor, a std or imported byte array, another module's function
 # and a negation left the value with no type, so it was computed at 64 bits
 # (300 for 44) and an unsigned one read as negative (-56 for 200).  Case 13: a
-# u8 standing where an i64 is wanted was sign-extended.
+# u8 standing where an i64 is wanted was sign-extended.  Case 16 (127.721 (a)):
+# an `$err:e` binding had no type, so `e+100` was 300 and `e.b+k(1 as u8)` did
+# not build; 127.702 gave it the error's declared type.
 #
 # Negative control: TKC=<89af5b72's toke> -- 1-5, 7 and 8 red; 6 green.  Case 9
-# is red on 9985c0f3 as well, and 10 to 15 on d33336ae.
+# is red on 9985c0f3 as well, and 10 to 15 on d33336ae, 16 on
+# 613fa47e.
 #
 # Story: 127.632, 127.722
 
@@ -181,6 +184,25 @@ f=er2(y:u8):u8!u8{<mt er(y){$ok:v 1 as u8;$err:e $err(e)}};
 f=main():i64{let y=200 as u8;let g=fn(n:i64):i64{<n};
   io.println("\(id(y)) \(g(y)) \(ret(y)) \(ann(y)) \(mp(y)) \(mt er(y){$ok:v 0;$err:e e}) \(mt er2(y){$ok:v 0;$err:e e})");<0};')" \
   "200 200 200 600 200 200 200|"
+expect "16 an \$err binding and its narrow fields, from this module and another ${o}" "$(run2 "${o}" 'm=a.ty;
+t=$er{b:u8;s:i16};' 'm=a.mk;
+i=ty:a.ty;
+f=pe(n:i64):i64!$er{if(n>3){<$er{b:200 as u8;s:-32768 as i16}};<n};
+f=pb(n:i64):i64!u8{if(n>3){<$err(200 as u8)};<n};' 'm=main;
+i=ty:a.ty;
+i=mk:a.mk;
+i=io:std.io;
+t=$rec{b:u8;n:i64};
+f=r(x:i64):i64!$rec{if(x>3){<$rec{b:200 as u8;n:x}};<x};
+f=s(x:i64):i64!u8{if(x>3){<$err(200 as u8)};<x};
+f=k(x:u8):u8{<x};
+f=main():i64{
+  io.println(mt r(5){$ok:v "ok";$err:e "\(e.b+100) \(~e.b) \(e.b) \(e.b+k(1 as u8)) \(e.n+100)"});
+  io.println(mt s(5){$ok:v "ok";$err:e "\(e+100) \(~e) \(e) \(e+300)"});
+  let u=s(6);io.println(mt u{$ok:v "ok";$err:e "\(e+100)"});
+  io.println(mt mk.pe(5){$ok:v "ok";$err:e "\(e.b+100) \(e.s-1)"});
+  io.println(mt mk.pb(5){$ok:v "ok";$err:e "\(e+100) \(e)"});
+  <0};')" "44 55 200 201 105|44 55 200 500|44|44 32767|44 200|"
 done
 
 echo 'm=a.ty;t=$p{x:i64;b:u8};t=$q{z:i64};' > ty.tk

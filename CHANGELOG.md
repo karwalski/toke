@@ -984,8 +984,9 @@ Tests: `C1860`–`C1866`, `D605`–`D608` (`6055e9ca`, `c79119a7`, `e5678505`, `
   64-bit result came from a value or record field taken out with `!`, a
   closure's or another module's result, a map's `.getor`, an element of a std
   byte array (`str.bytes(s).get(0)+100`), a bound record field and a negation
-  (`-128 as i8` printed 128). Those are now at their width as well. Arithmetic
-  on an `$err:e` binding is not yet (127.721). Test: C2655.
+  (`-128 as i8` printed 128). Those are now at their width as well, and
+  so is arithmetic on an `$err:e` binding or a field of one (127.721, by the
+  type 127.702 gives it). Test: C2655.
 - **An unsigned narrow value is no longer read as negative** (127.632). A `u8`
   of 200 bound from `!` or a closure call printed -56, `v/3` was -18, and a
   `u8` passed, returned or stored where an `i64` is wanted became -56. Tests:
