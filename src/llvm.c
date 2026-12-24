@@ -306,6 +306,11 @@ static void mangle_fn_name(const Ctx *c, char *buf, int sz) {
      * -Wstringop-truncation); truncation is intended, as before. */
     snprintf(buf, (size_t)sz, "%s", tmp);
 }
+/* The error type of a `T!E` as the emitter compares it: `byte` is another
+ * spelling of u8 (semantics.md), not another error type (127.725). */
+static void err_name_canon(char *nm) {
+    if (!strcmp(nm, "byte")) memcpy(nm, "u8", 3);
+}
 
 /*
  * extract_module_prefix — Build the module prefix string from the AST.
@@ -1271,8 +1276,10 @@ static void prepass_funcs(Ctx *c, const Node *n) {
         if (n->children[i]->kind == NODE_RETURN_SPEC) {
             const Node *rs = n->children[i];
             /* 114.41: capture the T!$E error type name (children[1]). */
-            if (rs->child_count > 1 && rs->children[1])
+            if (rs->child_count > 1 && rs->children[1]) {
                 tok_cp(c->src, rs->children[1], err_tn, sizeof err_tn);
+                err_name_canon(err_tn);
+            }
             if (rs->child_count > 0) {
                 ret = resolve_llvm_type(c, rs->children[0]);
                 tok_cp(c->src, rs->children[0], ret_tn, sizeof ret_tn);
@@ -2084,6 +2091,7 @@ static void load_tki_funcs(Ctx *c, const char *tki_path, const char *module) {
                         if (elen > 0 && elen < NAME_BUF) {
                             memcpy(sig->err_type_name, eq1 + 1, (size_t)elen);
                             sig->err_type_name[elen] = '\0';
+                            err_name_canon(sig->err_type_name);
                         }}}
             }
             /* Extract param types */
@@ -3356,8 +3364,11 @@ static const char *scalar_err_type(const char *t);
 static void mark_scalar_err(Ctx *c, const char *lname);
 static int fn_err_is_ok(Ctx *c, const Node *rs) {
     const Node *ok = rs->children[0], *er = rs->children[1];
-    if (!ok || !er || ok->kind != er->kind || !la_same_ident(c, ok, er)) return 0;
-    char t[NAME_BUF]; tok_cp(c->src, er, t, sizeof t);
+    if (!ok || !er || ok->kind != er->kind) return 0;
+    char t[NAME_BUF], o[NAME_BUF];
+    tok_cp(c->src, er, t, sizeof t); err_name_canon(t);
+    tok_cp(c->src, ok, o, sizeof o); err_name_canon(o);
+    if (strcmp(o, t)) return 0;
     return scalar_err_type(t) || !strcmp(t, "str");
 }
 /* 127.700: the declared type of what arm `arm` of match `m` binds, when that
@@ -14466,6 +14477,7 @@ static void emit_toplevel(Ctx *c, const Node *n)
                  * error return `<$E{...}` can stash the typed payload. */
                 if (rs->child_count > 1 && rs->children[1]) {
                     tok_cp(c->src, rs->children[1], c->cur_fn_err, NAME_BUF);
+                    err_name_canon(c->cur_fn_err);
                     c->cur_fn_err_is_ok = fn_err_is_ok(c, rs);   /* 127.700 */
                 }
             }
@@ -15084,6 +15096,7 @@ static void emit_lifted_closure(Ctx *c, const Node *clos, int cid) {
         if (clos->children[i]->kind == NODE_RETURN_SPEC &&
             clos->children[i]->child_count > 1 && clos->children[i]->children[1]) {
             tok_cp(c->src, clos->children[i]->children[1], c->cur_fn_err, NAME_BUF);
+            err_name_canon(c->cur_fn_err);
             c->cur_fn_err_is_ok = fn_err_is_ok(c, clos->children[i]);   /* 127.700 */
         }
     strncpy(c->cur_fn_name, "closure", NAME_BUF - 1); c->cur_fn_name[NAME_BUF - 1] = '\0';
@@ -15201,6 +15214,7 @@ static void emit_sct_thunk(Ctx *c, const SctInfo *si, int id) {
         const char *en = ht->elem->name;
         if (en && en[0] == '$') en++;
         snprintf(c->cur_fn_err, NAME_BUF, "%s", en && en[0] ? en : "str");
+        err_name_canon(c->cur_fn_err);
     }
     /* `<E!` returns a result and nothing else, also when T is E's own type
      * (`str!$str`, 127.700). */

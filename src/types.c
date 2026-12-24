@@ -333,13 +333,17 @@ static int scalar_int_type(const Type *t) {
 /* The error-type name map_get_union gives a map lookup's union: compared by
  * pointer, as a user type may be named `err` too (127.602). */
 static const char MAP_LOOKUP_ERR[] = "err";
+/* An error type's name as it is compared: no '$', and `byte` is u8
+ * (semantics.md), which an interface may spell either way (127.725). */
+static const char *err_name_canon(const char *nm) {
+    if (nm[0] == '$') nm++;
+    return strcmp(nm, "byte") ? nm : "u8";
+}
 static int err_names_differ(const Type *a, const Type *b) {
     const char *x = a->name, *y = b->name;
     if (!x || !y) return 0;
-    if (x == MAP_LOOKUP_ERR) x = "none";
-    if (y == MAP_LOOKUP_ERR) y = "none";
-    if (x[0] == '$') x++;
-    if (y[0] == '$') y++;
+    x = x == MAP_LOOKUP_ERR ? "none" : err_name_canon(x);
+    y = y == MAP_LOOKUP_ERR ? "none" : err_name_canon(y);
     if (x[0] == '?' || y[0] == '?'
         || strchr(x, '.') || strchr(y, '.')) return 0;
     return strcmp(x, y) != 0;
@@ -8803,7 +8807,7 @@ static void reraise_named_check(Ctx *cx, const Node *node, const char *from,
     const char *dot = strrchr(from, '.');     /* std.llmtool's `llm.llmerr` */
     const char *fn = dot ? dot + 1 : from;
     if (fn[0] == '$') fn++;
-    if (!*fn || !strcmp(fn, to)) return;
+    if (!*fn || !strcmp(err_name_canon(fn), err_name_canon(to))) return;
     int fs = reraise_any_shape(cx, fn);
     int bare = fs >= 4;                               /* spelled without a '$' */
     if (!fs) return;                          /* an error type not known here */
@@ -8926,7 +8930,7 @@ static void check_reraise_type(Ctx *cx, const Node *node, const Type *inner) {
     }
     const char *fn = from[0] == '$' ? from + 1 : from;
     const char *to = cx->fn_ret->name[0] == '$' ? cx->fn_ret->name + 1 : cx->fn_ret->name;
-    if (!*fn || !strcmp(fn, to)) return;
+    if (!*fn || !strcmp(err_name_canon(fn), err_name_canon(to))) return;
     int fs = reraise_err_shape(cx, fn), ts = reraise_err_shape(cx, to);
     if ((!fs || !ts) && reraise_any_shape(cx, fn)) {
         /* 127.696: a str, a scalar or `$none` on either side.  A str error
