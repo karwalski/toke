@@ -822,6 +822,7 @@ enum { YJ_OK = 0, YJ_NOPROGRESS = 1, YJ_TOODEEP = 2, YJ_TOOLARGE = 3 };
 typedef struct {
     TkStrBuf *b;
     size_t    n;       /* bytes produced so far */
+    size_t    chars;   /* the same in characters (127.706) */
     size_t    limit;   /* yaml_json_bound of the input, + 1 (see below) */
     int       code;    /* YJ_*: nonzero stops every frame */
     int       lead;    /* the first byte produced is the newline that
@@ -833,6 +834,8 @@ static void ys_put(YSink *o, const char *s, size_t n) {
     if (n > o->limit - o->n) { o->code = YJ_TOOLARGE; return; }
     if (o->n == 0 && n > 0) o->lead = s[0] == '\n';
     o->n += n;
+    for (size_t i = 0; i < n; i++)
+        o->chars += ((unsigned char)s[i] & 0xC0) != 0x80;
     if (o->b) strbuf_appendn(o->b, s, n);
 }
 
@@ -997,6 +1000,26 @@ static void ys_string(YSink *o, const char **pp, int key) {
 }
 
 /*
+ * 127.706: write the key whose opening quote is at *pp, with its ':'.  YAML
+ * allows `key: value` only when the key as written, quotes and escapes
+ * included, is at most 1,024 characters; until then a longer one was written
+ * that way all the same, and a YAML parser refused the document.  It is now an
+ * explicit key, `? key`, with `: value` on the next line.
+ */
+#define YAML_MAX_IMPLICIT_KEY 1024u
+
+static void ys_key(YSink *o, const char **pp, int indent) {
+    const char *k = *pp;
+    YSink probe = { NULL, 0, 0, SIZE_MAX, YJ_OK, 0 };
+    ys_string(&probe, &k, 1);
+    const int explicit_key = probe.chars > YAML_MAX_IMPLICIT_KEY;
+    if (explicit_key) ys_put(o, "? ", 2);
+    ys_string(o, pp, 1);
+    if (explicit_key) ys_line(o, indent);
+    ys_put(o, ": ", 2);
+}
+
+/*
  * yaml_enc — a string as a YAML scalar that reads back as the same string.
  *
  * 127.703: it put quotes round a value and escaped nothing inside them, so a
@@ -1012,7 +1035,7 @@ const char *yaml_enc(const char *v) {
     const int plain = !strpbrk(v, ":#[]{},&*!|>'\"%@\n")
                       && js_plain(v, SRC_STR, 1);
     TkStrBuf ob = TK_STRBUF_INIT;
-    YSink o = { &ob, 0, SIZE_MAX, YJ_OK, 0 };
+    YSink o = { &ob, 0, 0, SIZE_MAX, YJ_OK, 0 };
     ys_scalar(&o, v, SRC_STR, plain);
     return seal_buf(&ob, 0, "\"\"");
 }
@@ -1054,8 +1077,7 @@ static void json_to_yaml_r(const char **pp, YSink *o, int indent) {
             p = json_skip_ws(p);
             if (*p != '"') break;
             ys_line(o, indent);
-            ys_string(o, &p, 1);
-            ys_put(o, ": ", 2);
+            ys_key(o, &p, indent);
             p = json_skip_ws(p);
             if (*p == ':') p++;
             p = json_skip_ws(p);
@@ -1144,7 +1166,7 @@ StrYamlResult yaml_from_json_at(const char *json, size_t *err_at) {
      * returned, which loses the leading newline a top-level mapping or
      * sequence starts with: count to one past it, then judge what is left. */
     const size_t bound = yaml_json_bound(tk_strlen(json));
-    YSink m = { NULL, 0, bound + 1, YJ_OK, 0 };
+    YSink m = { NULL, 0, 0, bound + 1, YJ_OK, 0 };
     const char *p = json;
     json_to_yaml_r(&p, &m, 0);
     if (m.code == YJ_TOODEEP)
@@ -1157,7 +1179,7 @@ StrYamlResult yaml_from_json_at(const char *json, size_t *err_at) {
     /* Pass 2: the same walk, into a buffer of exactly that size. */
     TkStrBuf ob = TK_STRBUF_INIT;
     if (strbuf_reserve(&ob, m.n) < 0) { strbuf_free(&ob); return res; }
-    YSink w = { &ob, 0, m.limit, YJ_OK, 0 };
+    YSink w = { &ob, 0, 0, m.limit, YJ_OK, 0 };
     p = json;
     json_to_yaml_r(&p, &w, 0);
     /* Trim the leading newline a top-level mapping starts with. */

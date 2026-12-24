@@ -1131,6 +1131,9 @@ Tests: `C1860`–`C1866`, `D605`–`D608` (`6055e9ca`, `c79119a7`, `e5678505`, `
 - **`sse.emit` writes `retry` in full** (127.685). The `u64` went through a C
   int: `5000000000` was sent as `retry: 705032704`, and `4294967295` sent no
   `retry` line. Test: C2671.
+- **`yaml.fromjson` writes a key of more than 1,024 characters as an explicit key**
+  (127.706): `? key`, then `: value` on the next line. YAML allows no longer key in
+  `key: value`, so a YAML parser refused the document. std.yaml reads both forms.
 - **The std.yaml accessors do not read a comment as part of the value** (127.704):
   `yaml.str` of `a: x # note` was `x # note`, and `yaml.bool` of `c: true # on` was
   `$type`.

@@ -172,7 +172,7 @@ for j in '[]' '{}' '[1]' '[""]'; do
 done
 python3 -c 'print("{\"" + "k" * 1100 + "\":1,\"a: " + "k" * 1100 + "\":\"x\"}", end="")' > long.json
 if [ "$(C2670_MODE=json C2670_IN=long.json tk_run ./p 2>&1)" = "$(cat long.json)" ]; then
-    pass "std.yaml reads back keys of 1,100 characters (YAML itself allows 1,024: 127.706)"
+    pass "std.yaml reads back keys of 1,100 characters (explicit keys: 127.706)"
 else fail "std.yaml reads back keys of 1,100 characters"; fi
 if python3 -c 'import yaml' 2>/dev/null; then
     for d in seq map nest; do

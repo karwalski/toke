@@ -222,10 +222,12 @@ words `true`, `false`, `null`, `yes`, `no`, `on`, `off`, `y` and `n` in any
 case, which YAML 1.1 reads as a bool or null; and a key holding any `:`.
 `\u0000` and an unpaired surrogate keep their escape.
 
-One exception: YAML allows a `key: value` key at most 1,024 characters, its
-quotes and escapes included. A longer key is still written that way, which
-`std.yaml` reads back but a YAML parser refuses (127.706). `yaml.enc` cannot
-know that its result will be used as a key, so the same holds for it.
+YAML allows a `key: value` key at most 1,024 characters, its quotes and escapes
+included. A longer key is written as an explicit key, `? key` with `: value` on
+the next line, which the accessors and `yaml.tojson` read too (127.706; until
+then it was written on one line, which a YAML parser refuses). `yaml.enc`
+cannot know that its result will be used as a key: write one longer than that
+in the `? ` form yourself.
 
 Until 127.640 the bytes between the quotes were copied as they were, so `"true"`
 became a bool, an escape stayed as text, and a key holding `\"` lost the rest of the document.
