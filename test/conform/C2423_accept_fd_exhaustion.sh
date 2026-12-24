@@ -47,7 +47,9 @@
 #      three servers, two on all interfaces, were still listening 12 hours
 #      after a run was killed).  A watcher thread in each process polls for
 #      its starter, needing no descriptor; an alarm() bounds it anyway.
-#      Section e uses the probe's "hold" argument, which never finds the port.
+#      Section e uses the probe's "hold" argument, which never finds the port;
+#   f. a connection taken after a descriptor freed is served, not refused, even
+#      when the accept() before it failed EMFILE.
 #
 # Negative control: C2423_STDLIB=<a src/stdlib tree, with its stdlib/ .tki
 # tree at ../../stdlib> and TK_CONFORM_RUN_SECS=10.  At fddf326b
@@ -486,6 +488,45 @@ for bin in $(printf '%s\n' ${RUNS} | sed 's/^[a-z]*/probe/' | sort -u); do
         gone "${bin} e: the test shell gone: its server exits" "${HS}"
     else fail "${bin} e: probe did not start"; kill -9 "${shell}" 2>/dev/null; fi
 done
+
+# f. A descriptor frees between the failed accept() and the refusal: the waiting
+# connection is served.  (Without this, c. was served a 503 when the machine was
+# loaded: the server was still handling the third connection's EMFILE.)
+cat > late.c <<'EOF'
+#include <arpa/inet.h>
+#include <errno.h>
+#include <netinet/in.h>
+#include <stdio.h>
+#include <sys/socket.h>
+static int g_fail = 1;                      /* accept() calls left to fail */
+static int late_accept(int srv, struct sockaddr *a, socklen_t *l) {
+    if (g_fail) { g_fail--; errno = EMFILE; return -1; }
+    return accept(srv, a, l);
+}
+#define accept late_accept
+#include "tk_accept.h"
+int main(void) {
+    struct sockaddr_in a, p; socklen_t al = sizeof a, pl = sizeof p;
+    memset(&a, 0, sizeof a); memset(&p, 0, sizeof p);
+    a.sin_family = AF_INET; a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    int srv = socket(AF_INET, SOCK_STREAM, 0), c = socket(AF_INET, SOCK_STREAM, 0);
+    if (bind(srv, (struct sockaddr *)&a, sizeof a) || listen(srv, 4) ||
+        getsockname(srv, (struct sockaddr *)&a, &al) ||
+        connect(c, (struct sockaddr *)&a, sizeof a)) return 2;
+    TkAcceptGuard g; int wait_ms = 0;
+    tk_accept_guard_init(&g, "router", TK_ACCEPT_REFUSAL_503);
+    (void)tk_accept_wait;
+    int fd = tk_accept(&g, srv, (struct sockaddr *)&p, &pl, &wait_ms);
+    printf("served %d peer %d spare %d refused %llu\n", fd >= 0, p.sin_port != 0, g.spare >= 0, g.refused);
+    return 0;
+}
+EOF
+if tk_build "${CC}" -std=c99 -D_GNU_SOURCE -Wall -Wextra -I"${S}" -o late late.c >late.cl 2>&1; then
+    late="$(tk_run ./late 2>late.err)"
+    if [ "${late}" = "served 1 peer 1 spare 1 refused 0" ] && grep -q "kind=accept_resumed server=router refused=0" late.err; then
+        pass "f: a descriptor freed before the refusal: the connection is served"
+    else fail "f: got '${late}'"; fi
+else fail "f: compile"; sed 's/^/      | /' late.cl | head -10; fi
 
 echo "------------------------------------------------------------"
 echo "C2423: ${PASS} passed, ${FAIL} failed"

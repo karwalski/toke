@@ -1161,6 +1161,10 @@ Tests: `C1860`–`C1866`, `D605`–`D608` (`6055e9ca`, `c79119a7`, `e5678505`, `
   accept, as `http.serve` does. `router.serve` also returns `$err` when its
   listener fails for good; it used to retry for ever. C2423 now runs Linux's
   order on every host.
+- **A connection that arrives as a descriptor frees is served, not answered
+  `503`** (127.720). When `accept()` had just failed for want of a descriptor,
+  `http.serve`, `router.serve` and `tls.listen` refused the next waiting
+  connection even if one had become free meanwhile. Test: C2423 f.
 - **A `std.csv` or `std.ocr` failure belongs to the call that failed, in
   every task** (127.598; the 127.594 rule for `std.file`). `csv.c` kept one
   process-wide last-error record (`g_csv_err` / `g_csv_kind` /
