@@ -17,8 +17,10 @@
 #     self tail call, a closure, a function reference, sum returns matched
 #     directly and through a parameter, error unions (a fallible callee, a
 #     fallible caller using slots, `!` propagation), boxes that escape into a
-#     struct field and an array, and a std.task job whose body uses slots on
-#     a worker thread and a spawned struct-returning function reference.
+#     struct field and an array, and `sc` tasks: one whose body uses slots on
+#     a worker thread, and struct-returning ones whose result is bound
+#     (`let q=h()`), read by field (`h2().y`) and outlives its block.  The
+#     program runs with every pool size, 0 (inline at the read) included.
 #   Part 2: the qualified call form across modules (`lib.mkq(..)`, a
 #     multi-module build), where the callee module's own calls use slots and
 #     the importer reaches the wrappers.
@@ -28,10 +30,12 @@
 #     loop of three slot calls makes fewer than 100 mallocs (TK_MEM_STATS=1);
 #     the base made 300,004.
 #
-# `sc E` is not lowered on this base (E9036 until 127.571), so the task form
-#   is std.task; when 127.571 lands, add `sc mk(..)` here.
+# A task's box is read by another thread after the call has returned, so the
+#   call must go through `@f` (a null slot, a malloc'd box), never `@f.rs`.
+#   Negative control (127.669): with `.rs` planted in the thunk's call the IR
+#   assertion fails.
 #
-# Story: 127.236
+# Story: 127.236; the task form is `sc` since 127.669
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
@@ -48,7 +52,6 @@ bad() { echo "  FAIL: $1"; FAIL=$((FAIL + 1)); }
 cat > p.tk <<'TOKE'
 m=p;
 i=io:std.io;
-i=task:std.task;
 t=P{x:i64;y:i64};
 t=H{p:P;n:i64};
 t=$shape{$circle:i64;$sq:i64};
@@ -85,7 +88,6 @@ f=job():i64{
   let r=swap(q);
   <sx(r)
 };
-f=mk0():P{<mk(8;9)};
 f=main():i64{
   let a=mk(1;2);
   (io.println("direct \(sx(a)) \(sx(swap(a))) \(mk(3;4).y)"));
@@ -119,10 +121,20 @@ f=main():i64{
   let k0=keep.get(0);
   let k2=keep.get(2);
   (io.println("escape \(hh.p.x) \(hh.n) \(k0.y) \(k2.y)"));
-  let ts=task.scope();
-  let t1=task.spawn(ts;&job);
-  let rc=task.awaitall(ts);
-  (io.println("task \(task.result(t1))"));
+  let far=mut.mk(0;0);
+  sc{
+    let h=sc mk(8;9);
+    let h2=sc swap(a);
+    let hj=sc job();
+    let hs=mut.@(sc():P);
+    lp(let j=0;j<40;j=j+1){hs=hs.append(sc fwd(j))};
+    let q=h();
+    let t=mut.0;
+    lp(let j=0;j<hs.len;j=j+1){t=t+hs.get(j)().y};
+    far=hs.get(39)();
+    (io.println("task \(hj()) \(q.x) \(q.y) \(h2().x) \(h2().y) \(t)"))
+  };
+  (io.println("after \(far.x) \(far.y)"));
   <0
 };
 TOKE
@@ -135,22 +147,27 @@ swapped 2 1
 sum 9 5 4
 err 8 -5 403
 escape 11 7 0 4
-task 605'
+task 605 8 9 2 1 820
+after 39 40'
 
 # ── Part 1: -O0 and -O2 ──────────────────────────────────────────────────
 for o in -O0 -O2; do
     if "${TKC}" ${o} --out p${o} p.tk > b${o}.log 2>&1; then
-        got="$(./p${o} 2>&1)"; rc=$?
-        if [ "${rc}" -eq 0 ] && [ "${got}" = "${want}" ]; then ok "${o}: exact output"
+        for n in 0 1 8; do
+            got="$(TK_SC_WORKERS=${n} ./p${o} 2>&1)"; rc=$?
+            if [ "${rc}" -ne 0 ] || [ "${got}" != "${want}" ]; then break; fi
+        done
+        if [ "${rc}" -eq 0 ] && [ "${got}" = "${want}" ]; then ok "${o}: exact output with 0, 1 and 8 workers"
         else bad "${o}: rc=${rc}, output differs:"; diff <(printf '%s\n' "${want}") <(printf '%s\n' "${got}") | head -6 | sed 's/^/        /'; fi
     else bad "${o}: p.tk did not build"; grep -v '"warning"' b${o}.log | head -3 | sed 's/^/        /'; fi
 done
-# The task adapter reaches the wrapper, never an entry point with a slot.
+# The task's thunk reaches the wrapper, never an entry point with a slot.
 if "${TKC}" --emit-llvm p.tk --out p.ll > ir.log 2>&1; then
-    if grep -qE '^define internal fastcc i64 @p_mk0\.rs\(' p.ll && grep -q 'define dso_local fastcc i64 @p_mk0()' p.ll &&
-       ! grep -E 'tk_task_spawn|__tk_fvc_' p.ll | grep '\.rs' >/dev/null; then
-        ok "the spawned &mk0 and its adapter name the @p_mk0 wrapper"
-    else bad "the task path names a .rs entry point, or mk0 has no wrapper"; fi
+    awk '/^define .*__tk_sct_/{f=1} f{print} /^}/{f=0}' p.ll > thunks.ll
+    n="$(grep -cE 'call fastcc i64 @p_(mk|swap|fwd)\(' thunks.ll)"
+    if [ "${n}" -eq 3 ] && ! grep -q '\.rs' thunks.ll && grep -q 'call fastcc i64 @p_mk\.rs(' p.ll; then
+        ok "the tasks of mk, swap and fwd call the @f wrappers; a direct call has a slot"
+    else bad "a task thunk names a .rs entry point, or misses a wrapper (${n}/3)"; fi
 else bad "p.tk did not lower"; fi
 
 # ── Part 2: the qualified call form across modules ──────────────────────
