@@ -81,15 +81,16 @@ the keys, the more it helps. Compared with compact JSON a single record always g
 by 7 bytes, and so do two records of one key of at most one byte, by 1 or 2; from three
 records on the form is always shorter.
 
-**Size in tokens** does not follow the bytes: a form that is shorter in bytes can take more
-tokens than compact JSON, because a tokenizer has single tokens for much of JSON's
-punctuation. In the records counted for `docs/metrics-baseline.md` ("tkc --compress") a
-single record always took more tokens; two records of a name and a city took more; records
-like `{"delta":-1}` took more up to the sixth, in less than half the bytes; and records whose
-only key is `""` took more at every size counted, 200 records included. So no number of
-records is sure to help. Such input is still compressed, not refused: `tkc` has no
-tokenizer, and what it accepts depends on the shape of the input alone. If tokens are what
-you pay for, count both texts with your model's tokenizer and send the smaller one.
+**Size in tokens** does not follow the bytes, in either direction, because a tokenizer has
+single tokens for much of JSON's punctuation. In the records counted for
+`docs/metrics-baseline.md` ("tkc --compress") most single records took more tokens than
+compact JSON, but one of an id and nine `true` or `false` fields took fewer, in 7 bytes more;
+two records of a name and a city took more; records like `{"delta":-1}` took more up to the
+sixth, in less than half the bytes; and records whose only key is `""` took more at every
+size counted, 200 records included. So no number of records is sure to help. Such input is
+still compressed, not refused: `tkc` has no tokenizer, and what it accepts depends on the
+shape of the input alone. If tokens are what you pay for, count both texts with your model's
+tokenizer and send the smaller one.
 
 Everything below this line is generated from the compiler's own help text by
 `scripts/render_cli_reference.py`: `tkc --help` for the flags, `tkc pkg --help` and

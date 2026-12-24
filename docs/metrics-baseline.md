@@ -534,7 +534,7 @@ is not measured (story 131.156); no claim about model edit accuracy may cite thi
 
 ## 2026-12-24 — tkc --compress on JSON records (story 131.168)
 
-Deterministic: no model was run. Token counts of three generated record sets, each as compact
+Deterministic: no model was run. Token counts of generated record sets, each as compact
 JSON (`JSON.stringify(records)`), as pretty-printed JSON (indent 2) and in the form
 `tkc --compress` writes (branch `feature/compress-json-records`), made with gpt-tokenizer
 4.1.2 as toke-mcp installs it. N is the number of records in one input; each row is one
@@ -546,6 +546,8 @@ input, and the baseline is the same records as JSON. Record `i`, from 0:
 - long values: `` {id:i+1, t:`Order ${i+1} was delivered late to ${C[i%5]}, and ${P[i%5]} asked
   for a refund of the shipping cost.`} `` on one line, with `C` = Oslo, Rome, Lima, Perth,
   Kyoto and `P` = Alice Moore, Bob Tan, Carla Diaz, Dev Patel, Erin Walsh
+- many flags: `{id:i+7, active:true, verified:true, admin:false, deleted:false, locked:false,
+  public:true, archived:false, pinned:true, starred:false}`
 
 | Records | N | Tokenizer | Pretty JSON, tokens | Compact JSON, tokens | Compressed, tokens |
 |---|---|---|---|---|---|
@@ -564,6 +566,14 @@ input, and the baseline is the same records as JSON. Record `i`, from 0:
 | long values | 5 | cl100k_base | 187 | 142 | 125 |
 | long values | 20 | cl100k_base | 742 | 562 | 470 |
 | long values | 200 | cl100k_base | 7,402 | 5,602 | 4,610 |
+| many flags | 1 | cl100k_base | 70 | 45 | 40 |
+| many flags | 2 | cl100k_base | 138 | 88 | 51 |
+| many flags | 5 | cl100k_base | 342 | 217 | 84 |
+| many flags | 20 | cl100k_base | 1,362 | 862 | 249 |
+| many flags | 200 | cl100k_base | 13,602 | 8,602 | 2,229 |
+
+So a single record can take more tokens or fewer: one with several `true`, `false` or `null`
+fields took fewer, though its form is 7 bytes longer.
 
 Records chosen because they do worse, found by a sweep of 33 kinds of value under 16 keys.
 Their forms are shorter in bytes than the compact JSON from the second or third record on,
