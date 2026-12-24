@@ -187,7 +187,7 @@ f=f64(y:$yamlval;key:$str):f64!$yamlerr
 f=bool(y:$yamlval;key:$str):bool!$yamlerr
 f=arr(y:$yamlval;key:$str):@$yamlval!$yamlerr
 f=fromjson(s:$str):$str!$yamlerr
-f=tojson(s:$str):$str
+f=tojson(s:$str):$str!$yamlerr
 ```
 
 `$yamlerr` is `$parse`, `$type`, `$missing` or `$toolarge` (each `$str`).
@@ -201,6 +201,13 @@ are decoded, and text a YAML reader would take for something else is
 double-quoted (127.640).  One exception: a mapping key written in more than
 1,024 characters reads back only in `std.yaml`, because YAML does not allow one
 there (127.706).
+
+`tojson` reads nested block collections, one-line flow collections and scalars,
+comments and explicit keys, with plain scalars typed by the YAML 1.2 core schema.
+Everything else (anchors, aliases, tags, block scalars, multi-line scalars, a
+second document, `.inf` and `.nan`) is `$parse` with the byte offset, never a
+guess, and more than 256 nested collections is `$toolarge` (127.704;
+`docs/stdlib/yaml.md`).
 
 ### std.i18n
 

@@ -5,8 +5,9 @@
 /*
  * yaml.h — C interface for the std.yaml standard library module.
  *
- * Minimal YAML parser/emitter for toke. Handles flat key-value mappings
- * and simple sequences. No anchors, aliases, or multi-document streams.
+ * Minimal YAML parser/emitter for toke.  The accessors read flat mappings and
+ * simple sequences; yaml_to_json reads nested ones.  No anchors, aliases, tags,
+ * block scalars or multi-document streams.
  *
  * Type mappings:
  *   Yaml           = struct { const char *raw; }
@@ -58,6 +59,12 @@ YamlArrayResult  yaml_arr(Yaml y, const char *key);
 StrYamlResult yaml_from_json_at(const char *json, size_t *err_at);
 StrYamlResult yaml_from_json_r(const char *json);
 const char *yaml_from_json(const char *json);
+/* 127.704: YAML -> JSON for nested block and one-line flow YAML (the subset is
+ * described in yaml.c).  Anything else is YAML_ERR_PARSE, never a guess, with
+ * the byte offset of what was refused in *err_at when err_at is not NULL; more
+ * than 256 nested collections is YAML_ERR_TOOLARGE.  yaml_to_json returns NULL
+ * for either. */
+StrYamlResult yaml_to_json_at(const char *yaml, size_t *err_at);
 const char *yaml_to_json(const char *yaml);
 
 #endif /* TK_STDLIB_YAML_H */

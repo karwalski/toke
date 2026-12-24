@@ -64,6 +64,7 @@ build on 3.3.0; stay on toke 3.2.0 until the matching ooke is out if you use ook
 | 38 | **An `$err:e` binding has the matched call's error type, and `T!E` with another `E` is another type** (127.702). `let q=mt f(){$ok:v v;$err:e e};<q` returned the error's address as an ok value. It is E4011, for a call by name or through a function value, an `if` of calls and a `mut` binding; an `$err` arm that calls something yielding a record, str, array or map is compared too. Returning or assigning a union of another error type is E4031. | 127.702 (batch Z352) | `$err:e <e` raises the error; `f()!$e` re-raises it; or yield an ok value from the arm. |
 | 39 | **Calling a value that is not a function is E4031** (127.713). `let x=3;x(2)` answered 2. | 127.713 (batch Z352) | Call the function meant. |
 | 40 | **`std.task` and the `spawn` form are withdrawn: E2038** (127.572, ADR-0017 stage S5). `sc` is the one concurrency construct. The import, each `task.*` call through any alias of it and each `spawn X` in an `sc` block are reported in one run, each message naming its replacement. `stdlib/task.tki`, the `tk_task_*` entry points and their wrappers are gone; E4081 (row 14) is retired, its number never reused. No program in ooke, toke-website's sources or toke-test-programs used either surface. | 127.572 | No import. `task.scope()` becomes a block `sc{..}`; `task.spawn(s;&f)` and `spawn &f` become `sc f()` (or `sc f(x)`: arguments are allowed); drop `task.awaitall`; `task.result(h)` becomes `h()` inside the block and has `f`'s own type, so `math.frombits` goes; `task.cancel` has no replacement. `spawn X` carries the exact `fix` when `X` is a name, a closure, a call or an element (`spawn mk(4)` -> `sc mk(4)()`) of a function taking no parameters that cannot fail and `sc X()` is legal in that place; otherwise it carries none. |
+| 41 | **`yaml.tojson` is `$str!$yamlerr`** (127.704, design.md: no silent wrong answers). It read lines, not structure, and could not say so: `a:` over an indented `b: 1` gave `{"a":"","b":1}`, `[]` the string `"[]"`, `a: 1 # note` the string `"1 # note"`, and an anchor, a block scalar or a second document was turned into text. It now converts nested block YAML, one-line flow collections, comments and explicit keys, types plain scalars by the YAML 1.2 core schema (`~` and an empty value are `null`, `True` is `true`, `007` is `7`, `0x1F` is `31`; `yes` stays a string), and refuses everything else with `$parse` and the byte offset, or `$toolarge` past 256 levels. | 127.704 (batch Z356) | Match it: `mt yaml.tojson(y) {$ok:j j;$err:e ..}`, or `yaml.tojson(y)!$e`. A program that read `""` for an empty value gets `null`. |
 
 Measured before the flip with this checker against main `685aa852` (rows 127.319, 127.323
 and 127.462, batch Z211): 92 of 695 toke-tree sources and 15 of 509 documentation programs;
@@ -1130,6 +1131,9 @@ Tests: `C1860`–`C1866`, `D605`–`D608` (`6055e9ca`, `c79119a7`, `e5678505`, `
 - **`sse.emit` writes `retry` in full** (127.685). The `u64` went through a C
   int: `5000000000` was sent as `retry: 705032704`, and `4294967295` sent no
   `retry` line. Test: C2671.
+- **The std.yaml accessors do not read a comment as part of the value** (127.704):
+  `yaml.str` of `a: x # note` was `x # note`, and `yaml.bool` of `c: true # on` was
+  `$type`.
 - **`yaml.enc` escapes what it quotes, and quotes what YAML would not read as a
   string** (127.703). It put quotes round `C:\new\table` and left the
   backslashes bare, so the text meant a line break and a tab; `a "b": c` gave

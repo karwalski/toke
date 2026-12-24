@@ -35,14 +35,18 @@
  * 127.600: an input that is not JSON is YAML_ERR_PARSE, also with no
  * document, and the offset yaml_from_json_at reports lies inside the input.
  *
+ * 127.704: yaml_to_json_at returns JSON or one of the same two errors, never
+ * both and never text yaml_from_json_at does not accept as JSON.
+ *
  * Build:  make fuzz-yaml   (requires clang with -fsanitize=fuzzer)
- * Story:  120.22, 127.555, 127.577, 127.600
+ * Story:  120.22, 127.555, 127.577, 127.600, 127.704
  */
 
 #include <stdint.h>
 #include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
+#include "../../src/stdlib/tk_c99_string.h" /* C99 strstr on glibc */
 
 #include <sanitizer/allocator_interface.h>
 
@@ -75,7 +79,17 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
                || fj.ok || !fj.err.msg || at > size) {
         abort();   /* the two errors (127.577, 127.600), no document with them */
     }
-    free_result(yaml_to_json(input));
+    StrYamlResult tj = yaml_to_json_at(input, &at);
+    if (!tj.is_err) {
+        /* 127.704: what is returned is JSON, of at most 256 levels */
+        StrYamlResult back = yaml_from_json_at(tj.ok, NULL);
+        if (back.is_err && strstr(back.err.msg, "not valid JSON")) abort();
+        if (!back.is_err) free_result(back.ok);
+        free_result(tj.ok);
+    } else if ((tj.err.kind != YAML_ERR_TOOLARGE && tj.err.kind != YAML_ERR_PARSE)
+               || tj.ok || !tj.err.msg || at > size) {
+        abort();
+    }
 
     free(input);
     return 0;

@@ -201,10 +201,18 @@ int64_t tk_yaml_fromjson_w(int64_t json) {
     return (int64_t)(intptr_t)r.ok;
 }
 
+/* 127.704: yaml.tojson(y:$str):$str!$yamlerr.  It returned a plain $str, so
+ * YAML it did not understand came back as wrong JSON.  Raised as
+ * tk_yaml_fromjson_w raises. */
 int64_t tk_yaml_tojson_w(int64_t v) {
-    if (!v) return 0;
-    const char *s = yaml_to_json((const char *)(intptr_t)v);
-    return (int64_t)(intptr_t)s;
+    if (!v) return yaml_raise(YAML_ERR_PARSE, "yaml.tojson: null input");
+    size_t at = 0;
+    StrYamlResult r = yaml_to_json_at((const char *)(intptr_t)v, &at);
+    if (r.is_err && r.err.kind == YAML_ERR_PARSE)
+        return yaml_raise(r.err.kind, tk_err_msg("%s at byte %zu", r.err.msg, at));
+    if (r.is_err) return yaml_raise(r.err.kind, r.err.msg);
+    tk_current_error = 0;   /* 127.123: an ok return MUST clear the slot. */
+    return (int64_t)(intptr_t)r.ok;
 }
 
 /* ── undocumented wrappers moved verbatim from tk_web_glue.c ───────── */

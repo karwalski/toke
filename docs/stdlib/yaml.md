@@ -7,7 +7,7 @@ order: 41
 
 **Status: Implemented** -- C runtime backing.
 
-The `std.yaml` module provides functions for parsing and emitting YAML, one of toke's secondary serialization formats. It handles flat key-value mappings, simple sequences, and scalar types. YAML is particularly suited for nested configuration data where its indentation-based structure provides natural readability.
+The `std.yaml` module provides functions for parsing and emitting YAML, one of toke's secondary serialization formats. The accessors (`yaml.str`, `yaml.i64`, ...) read flat key-value mappings, simple sequences, and scalar types; `yaml.fromjson` and `yaml.tojson` convert nested documents. YAML is particularly suited for nested configuration data where its indentation-based structure provides natural readability.
 
 YAML is a **secondary format** in toke's serialization hierarchy: TOON (default) > YAML (secondary) > JSON (secondary). See [Data Formats](/docs/reference/data-formats) for the full strategy.
 
@@ -27,10 +27,10 @@ A sum type representing YAML operation failures.
 
 | Variant | Field Type | Meaning |
 |---------|------------|---------|
-| $parse | $str | The input string is not valid YAML (for `yaml.fromjson`, not valid JSON: see below) |
+| $parse | $str | The input string is not valid YAML (for `yaml.fromjson`, not valid JSON; for `yaml.tojson`, not YAML it reads: see below) |
 | $type | $str | The value exists but is not the expected type |
 | $missing | $str | The requested key does not exist in the mapping |
-| $toolarge | $str | `yaml.fromjson`: the YAML would exceed the output bound, or the JSON nests more than 256 arrays or objects deep (see below) |
+| $toolarge | $str | `yaml.fromjson`: the YAML would exceed the output bound, or the JSON nests more than 256 arrays or objects deep; `yaml.tojson`: the YAML does (see below) |
 
 Every `!$yamlerr` function binds its variant in the `$err` arm, and the
 variant's message names the call and, for an accessor, the key:
@@ -120,7 +120,9 @@ f=demo():i64{
 Extracts a string value by key. Surrounding quotes are stripped, and the
 escapes of a quoted value are decoded: `msg: "a\nb"` is `a`, a newline, `b`
 (127.640; the escapes came back as text before). Every accessor finds a quoted
-key by the text it stands for: `yaml.str(y;"a: b")` reads `"a: b": x`.
+key by the text it stands for: `yaml.str(y;"a: b")` reads `"a: b": x`. A comment
+after the value (a blank, then `#`) is not part of it, for every accessor
+(127.704).
 
 ```toke
 m=app;
@@ -291,23 +293,69 @@ f=demo():i64{
 };
 ```
 
-### yaml.tojson(y: $str): $str
+### yaml.tojson(y: $str): $str!$yamlerr
 
-Converts YAML format back to JSON: a flat mapping or a flat sequence. The
-result is always JSON. A quoted scalar is a string, its escapes decoded; a
-plain one is a number, `true`, `false` or `null` when it is written as JSON
-writes them (`1.5`, `1e5`), else a string (`1.2.3`, `01`). So
-`yaml.tojson` of `yaml.fromjson`'s output for a flat document of scalars is
-the same document, `{}` and `[]` included. Until 127.640 a quoted `"42"` became
-the number 42, `[]` became `{}`, and a plain `1.2.3` or a string holding a quote
-made text that was not JSON.
+Converts YAML to the JSON it means, nested as deep as the YAML is, or returns
+an error. It never guesses: what it does not read is `$yamlerr.$parse`, with the
+reason and the byte offset, counted from 0.
+
+```text
+yaml.tojson: cannot read this YAML: anchors are not supported at byte 3
+```
+
+| YAML | JSON |
+|------|------|
+| `a:`, then `b: 1` indented under it, then `c: []` | `{"a":{"b":1},"c":[]}` |
+| `a: 1 # note` | `{"a":1}` |
+| `- a: 1`, then `b: x` under the `a` | `[{"a":1,"b":"x"}]` |
+| `a: [1, "x, y", {b: c}]` | `{"a":[1,"x, y",{"b":"c"}]}` |
+
+**Read.** Block mappings and sequences in any combination, `- a: 1` and
+`- - 1` included, and a sequence at the same column as its key; an explicit key
+(`? key`, then `: value` on the next line); flow collections, quoted and plain
+scalars that end on the line they start on; comments; one `---` line before the
+document and a `...` after it.
+
+**Plain scalars** follow the YAML 1.2 core schema:
+
+| Written plain | JSON |
+|------|------|
+| nothing, `~`, `null`, `Null`, `NULL` | `null` |
+| `true`, `True`, `TRUE`, and `false` likewise | `true`, `false` |
+| `12`, `+1`, `007`, `0x1F`, `0o17` | `12`, `1`, `7`, `31`, `15` |
+| `1.5`, `.5`, `1.`, `1e5` | `1.5`, `0.5`, `1.0`, `1e5` |
+| anything else: `yes`, `1.2.3`, `2001-12-14`, `1:30` | a string |
+
+A quoted scalar is always a string, its escapes decoded. A key is always a
+string, its text as written: `1: x` is `{"1":"x"}`. A key written twice is
+written twice.
+
+**Refused** with `$parse`: anchors, aliases, tags, `<<` merge keys and
+directives; block scalars (`|`, `>`); a scalar or a flow collection that goes
+over several lines; a collection as a key, `[a: 1]`, and `{a}` or `{a:1}` (YAML
+reads `a:1` as one word); a second document; a tab in the indentation; `.inf`
+and `.nan`, which JSON cannot hold, and a `0x` or `0o` integer of more than 64
+bits; control characters, text that is not UTF-8, and text with no document in
+it. More than **256** nested collections is `$toolarge`, as in `yaml.fromjson`.
+
+So `yaml.tojson` of `yaml.fromjson`'s output is the same document, whatever
+its shape. Until 127.704 the function returned a plain `$str` and read lines, not
+structure: `a:` over an indented `b: 1` gave `{"a":"","b":1}`, `[]` became the
+string `"[]"`, and a comment became part of the value.
 
 ```toke
 m=app;
+i=io:std.io;
 i=yaml:std.yaml;
 f=demo():i64{
-  let y="name: Alice\nage: 30\n";
-  let j=yaml.tojson(y);
+  let y="name: Alice\ntags:\n  - a\n  - b\n";
+  let j=mt yaml.tojson(y) {$ok:s s;$err:e mt e {
+    $parse:m m;
+    $type:m m;
+    $missing:m m;
+    $toolarge:m m
+  }};
+  io.println(j);
   < 0
 };
 ```
@@ -327,7 +375,7 @@ f=main():i64{
   let port=mt yaml.i64(config;"port") {$ok:n n;$err:e 8080};
   let debug=mt yaml.bool(config;"debug") {$ok:b b;$err:e false};
   log.info(host;@());
-  let jsondata=yaml.tojson("key: value\ncount: 42\n");
+  let jsondata=mt yaml.tojson("key: value\ncount: 42\n") {$ok:s s;$err:e "{}"};
   log.info(jsondata;@());
   <0
 };
