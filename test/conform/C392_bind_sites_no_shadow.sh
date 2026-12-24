@@ -127,14 +127,15 @@ static int reaches(int A, int port) {
  * waited for under the hang guard (TK_CONFORM_RUN_SECS, default 120), and a
  * child still running there is a server that started: "started (hang guard)". */
 static const char *router_try(const char *host, int port, int probe) {
+    const char *g = getenv("TK_CONFORM_RUN_SECS");
+    long guard = (g && atol(g) > 0) ? atol(g) : 120;
     pid_t pid = fork();
     if (pid == 0) {
+        alarm((unsigned)guard + 30);   /* 127.693: if this probe is killed first, the server still ends */
         TkRouter *r = router_new();
         TkRouterErr e = router_serve(r, host, (uint64_t)port);
         _exit(e.failed ? 10 : 11);
     }
-    const char *g = getenv("TK_CONFORM_RUN_SECS");
-    long guard = (g && atol(g) > 0) ? atol(g) : 120;
     for (long i = 0; i < guard * 10; i++) {
         int st;
         if (waitpid(pid, &st, WNOHANG) == pid)
@@ -245,9 +246,13 @@ s=socket.socket(); s.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)
 s.bind(("0.0.0.0",0)); s.listen(8)
 pid=os.fork()
 if pid==0:
-    time.sleep(3600); os._exit(0)   # 127.566: was 30 s, which a slow build outlasted
+    sh=int(sys.argv[1])             # 127.693: listen until stopped or the test shell is gone
+    while True:
+        try: os.kill(sh,0)
+        except ProcessLookupError: os._exit(0)
+        time.sleep(0.2)
 print(s.getsockname()[1], pid); sys.stdout.flush(); os._exit(0)
-' 2>/dev/null)
+' "$$" 2>/dev/null)
 SRV="${A_PID:-}"
 case4() {
     if [ -z "${P:-}" ]; then

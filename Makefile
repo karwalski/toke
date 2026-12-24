@@ -1383,7 +1383,8 @@ check-examples: $(BIN)
 # min(min(x)) == min(x), min(fmt(x)) == min(x), fmt(fmt(x)) == fmt(x), no E9037
 # decline, and --min / --fmt parse to the source's AST. --selftest is the
 # negative control (fake compilers that break each property). 131.160: --pretty
-# is held to the same properties as --fmt.
+# is held to the same properties as --fmt. 131.164: so is --expand, except
+# idempotence (its notes are comments a second run keeps and adds to).
 check-min-fmt: $(BIN)
 	@python3 scripts/check_min_fmt.py --selftest
 	@python3 scripts/check_min_fmt.py

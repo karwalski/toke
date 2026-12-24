@@ -29,7 +29,8 @@
  * Decompression reverses passes 3 then 2.
  *
  * The compressed stream carries a 4-byte magic prefix "TK:P" so that
- * decompress_text() can detect and reject non-compressed input.
+ * decompress_text() can detect and reject non-compressed input.  "TK:RAW:"
+ * marks input carried byte for byte after it (csv_verbatim).
  *
  * Stories: 13.1.1, 13.1.4, 13.1.5
  */
@@ -49,6 +50,10 @@
 
 #define CSV_MAGIC       "TK:CSV:"
 #define CSV_MAGIC_LEN   7
+
+/* What follows is the input itself (127.691); decompress_text() strips it. */
+#define RAW_MAGIC       "TK:RAW:"
+#define RAW_MAGIC_LEN   7
 
 /*
  * Maximum number of distinct non-placeholder words tracked for
@@ -358,6 +363,15 @@ int decompress_text(const char *input, size_t len, char *out_buf, size_t out_cap
     if (len == 0) {
         out_buf[0] = '\0';
         return 0;
+    }
+
+    if (len >= RAW_MAGIC_LEN && memcmp(input, RAW_MAGIC, RAW_MAGIC_LEN) == 0) {
+        input += RAW_MAGIC_LEN;                    /* csv_verbatim: input as is */
+        len -= RAW_MAGIC_LEN;
+        if (out_cap <= len) return -1;
+        memcpy(out_buf, input, len);
+        out_buf[len] = '\0';
+        return (int)len;
     }
 
     /* Verify and skip magic prefix */
@@ -724,95 +738,117 @@ int compress_json(const char *input, size_t len, char *out_buf)
 
 /* ── compress_csv ───────────────────────────────────────────────────── */
 
+/* How a CSV field ended (csv_field). */
+enum { CSV_COMMA = 0, CSV_EOL = 1, CSV_UNHOLDABLE = -1 };
+
+/*
+ * csv_field — Read one RFC 4180 field at input[*pos], write its value (outer
+ * quotes off, "" as ") at out_buf[*out], and step *pos past what ended it.
+ * Spaces are part of the value, as in std.csv.  Returns CSV_COMMA, CSV_EOL
+ * (LF, CRLF or end of input) or CSV_UNHOLDABLE when the TK:CSV form cannot
+ * hold the field: a value with a tab or line break, or with a comma in the
+ * header (header != 0), or quoting RFC 4180 does not define (a quote inside
+ * an unquoted field, text after a closing quote, an unterminated quote).
+ */
+static int csv_field(const char *input, size_t len, size_t *pos,
+                     char *out_buf, int *out, int header)
+{
+    size_t p = *pos;
+    int quoted = p < len && input[p] == '"';
+    if (quoted) p++;
+    for (;; p++) {
+        if (p >= len) {
+            if (quoted) return CSV_UNHOLDABLE;
+            break;
+        }
+        char c = input[p];
+        if (quoted && c == '"') {
+            if (p + 1 >= len || input[p + 1] != '"') { p++; break; }
+            p++;                                   /* "" is one " */
+        } else if (c == '"') {
+            return CSV_UNHOLDABLE;
+        } else if (!quoted && (c == ',' || c == '\n' || c == '\r')) {
+            break;
+        } else if (c == '\t' || c == '\n' || c == '\r' || (header && c == ',')) {
+            return CSV_UNHOLDABLE;
+        }
+        out_buf[(*out)++] = c;
+    }
+    int end = CSV_EOL;
+    if (p < len) {
+        if (input[p] == ',') end = CSV_COMMA;
+        else if (input[p] == '\r' && p + 1 < len && input[p + 1] == '\n') p++;
+        else if (input[p] != '\n') return CSV_UNHOLDABLE;
+        p++;
+    }
+    *pos = p;
+    return end;
+}
+
+/*
+ * csv_verbatim — The fallback for CSV the TK:CSV form cannot hold: the input
+ * itself, which carries no magic and which decompress_text() returns as is.
+ * Not compress_text(): its prose form changes case and whitespace, which are
+ * data here (127.691).  Input that itself starts like a magic ("TK:") would be
+ * read as that form, so it goes behind RAW_MAGIC, which decompress_text()
+ * strips.
+ */
+static int csv_verbatim(const char *input, size_t len, char *out_buf)
+{
+    size_t out = 0;
+    if (len >= 3 && memcmp(input, "TK:", 3) == 0) {
+        memcpy(out_buf, RAW_MAGIC, RAW_MAGIC_LEN);
+        out = RAW_MAGIC_LEN;
+    }
+    memcpy(out_buf + out, input, len);
+    out += len;
+    out_buf[out] = '\0';
+    return (int)out;
+}
+
+/* csv_header — Write the header's names, comma-separated, at out_buf[*out]
+ * and return how many there are, or CSV_UNHOLDABLE. */
+static int csv_header(const char *input, size_t len, size_t *pos,
+                      char *out_buf, int *out)
+{
+    int ncols = 1, end;
+    while ((end = csv_field(input, len, pos, out_buf, out, 1)) == CSV_COMMA) {
+        out_buf[(*out)++] = ',';
+        ncols++;
+    }
+    return end == CSV_UNHOLDABLE ? end : ncols;
+}
+
 int compress_csv(const char *input, size_t len, char *out_buf)
 {
     if (!input || !out_buf || len == 0) return -1;
 
+    /* The column count comes before the names, so read the header twice:
+     * once to count (its text is overwritten), once to keep. */
     size_t pos = 0;
-
-    /* Parse header row */
-    char headers[32][MAX_WORD_LEN + 1];
-    int  ncols = 0;
-
-    /* Read first line as header */
-    size_t line_start = pos;
-    while (pos < len && input[pos] != '\n') pos++;
-    size_t header_end = pos;
-    if (pos < len) pos++; /* skip \n */
-
-    /* Split header by commas */
-    size_t hp = line_start;
-    while (hp <= header_end && ncols < 32) {
-        size_t field_start = hp;
-        while (hp < header_end && input[hp] != ',') hp++;
-        size_t field_len = hp - field_start;
-        /* Strip surrounding whitespace */
-        while (field_len > 0 && isspace((unsigned char)input[field_start]))
-            { field_start++; field_len--; }
-        while (field_len > 0 && isspace((unsigned char)input[field_start + field_len - 1]))
-            field_len--;
-        /* Strip surrounding quotes */
-        if (field_len >= 2 && input[field_start] == '"' &&
-            input[field_start + field_len - 1] == '"') {
-            field_start++; field_len -= 2;
-        }
-        size_t copy_len = field_len < MAX_WORD_LEN ? field_len : MAX_WORD_LEN;
-        memcpy(headers[ncols], input + field_start, copy_len);
-        headers[ncols][copy_len] = '\0';
-        ncols++;
-        /* 127.675: the field that reaches the line end is the last one.
-         * Looping on `hp <= header_end` without stopping here re-read the
-         * line end as empty fields until ncols hit 32. */
-        if (hp >= header_end) break;
-        hp++; /* skip , */
-    }
-
-    if (ncols == 0) return compress_text(input, len, out_buf);
-
-    /* Emit CSV magic header */
-    int out = snprintf(out_buf, CSV_MAGIC_LEN + 8, "%s%d ", CSV_MAGIC, ncols);
-    for (int i = 0; i < ncols; i++) {
-        int kl = (int)strlen(headers[i]);
-        memcpy(out_buf + out, headers[i], (size_t)kl);
-        out += kl;
-        if (i < ncols - 1) out_buf[out++] = ',';
-    }
+    int out = 0;
+    int ncols = csv_header(input, len, &pos, out_buf, &out);
+    if (ncols < 0) return csv_verbatim(input, len, out_buf);
+    pos = 0;
+    out = snprintf(out_buf, CSV_MAGIC_LEN + 16, "%s%d ", CSV_MAGIC, ncols);
+    csv_header(input, len, &pos, out_buf, &out);
     out_buf[out++] = '\n';
 
-    /* Emit data rows as tab-separated tuples */
+    /* Data rows as tab-separated tuples.  A short row is not padded to ncols
+     * (127.675: padding made a one-byte row cost ncols bytes, past the
+     * caller's len-bounded buffer); a row longer than the header has values
+     * the header does not name, so the form cannot hold it (127.691). */
     while (pos < len) {
-        size_t row_start = pos;
-        while (pos < len && input[pos] != '\n') pos++;
-        size_t row_end = pos;
-        if (pos < len) pos++;
-
-        if (row_end == row_start) continue; /* skip blank lines */
-
-        size_t rp = row_start;
-        int col = 0;
-        while (rp <= row_end && col < ncols) {
-            size_t field_start = rp;
-            while (rp < row_end && input[rp] != ',') rp++;
-            size_t field_len = rp - field_start;
-            while (field_len > 0 && isspace((unsigned char)input[field_start]))
-                { field_start++; field_len--; }
-            while (field_len > 0 &&
-                   isspace((unsigned char)input[field_start + field_len - 1]))
-                field_len--;
-            if (field_len >= 2 && input[field_start] == '"' &&
-                input[field_start + field_len - 1] == '"') {
-                field_start++; field_len -= 2;
-            }
-            memcpy(out_buf + out, input + field_start, field_len);
-            out += (int)field_len;
-            col++;
-            /* 127.675: stop at the row's last field.  A short row is not
-             * padded to ncols: padding made a one-byte row cost ncols
-             * bytes, past the caller's len-bounded buffer. */
-            if (rp >= row_end || col >= ncols) break;
-            out_buf[out++] = '\t';
-            rp++; /* skip , */
+        if (ncols > 1 && input[pos] == '\n') { pos++; continue; }   /* blank line */
+        if (ncols > 1 && input[pos] == '\r' && pos + 1 < len && input[pos + 1] == '\n') {
+            pos += 2; continue;
         }
+        int col = 1, end;
+        while ((end = csv_field(input, len, &pos, out_buf, &out, 0)) == CSV_COMMA) {
+            if (++col > ncols) return csv_verbatim(input, len, out_buf);
+            out_buf[out++] = '\t';
+        }
+        if (end == CSV_UNHOLDABLE) return csv_verbatim(input, len, out_buf);
         out_buf[out++] = '\n';
     }
 

@@ -327,7 +327,8 @@ static const char *const HELP_SECTIONS[] = {
     "  --min               Emit the single-line canonical (minified) form and exit\n"
     "  --pretty            As --fmt, with more whitespace for human readability;\n"
     "                      declines as --fmt does\n"
-    "  --expand            Expand abbreviated identifiers as inline comments\n"
+    "  --expand            Expand abbreviated identifiers as inline (* *) comments;\n"
+    "                      the output is the same program, or declines as --fmt does\n"
     "  --sourcemap         Emit .map source map alongside --fmt/--pretty output\n"
     "  --dump-ast          Dump parsed AST as JSON to stdout and exit\n"
     "  --python-view       Print a read-only Python-like view of the source (display only)\n"
@@ -1632,9 +1633,9 @@ have_ast:
         char *formatted = tkc_format_pretty(ast, sbuf, opts);
         if (!formatted) { rc = EINTERNAL; goto done; }
         /* 131.160: --pretty prints the program, so it is the same program
-         * (E9037 otherwise).  --expand adds notes that are not toke comments
-         * (display only, 131.164), so its text is not checked. */
-        if (!expand && (rc = fmt_token_decline(sbuf, slen, formatted, profile, "--pretty")) != 0) {
+         * (E9037 otherwise).  131.164: so is --expand's: its notes are
+         * (* comments *), which are not tokens. */
+        if ((rc = fmt_token_decline(sbuf, slen, formatted, profile, mode)) != 0) {
             free(formatted);
             goto done;
         }

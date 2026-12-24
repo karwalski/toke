@@ -65,6 +65,7 @@ int compress_text(const char *input, size_t len, char *out_buf);
 
 /*
  * decompress_text — Reverse compress_text, restoring byte-identical output.
+ *                   Input after TK:RAW: (see compress_csv) is returned as is.
  *
  * input   : compressed buffer as produced by compress_text()
  * len     : length of compressed buffer
@@ -106,7 +107,14 @@ int compress_json(const char *input, size_t len, char *out_buf);
  *   <val1>\t<val2>\t...\n
  *   (one line per data row)
  *
- * Falls back to compress_text() if no header row can be parsed.
+ * Fields are read by the RFC 4180 rules std.csv uses, and a value is written
+ * without its quotes ("" as ").  Input the form cannot hold is returned
+ * unchanged, without the magic (127.691): a row longer than the header, a
+ * value with a tab or line break, a column name with a comma, or malformed
+ * quoting.  decompress_text() returns such output as it is.  The exception is
+ * such input that itself begins with "TK:" and so looks like a compressed
+ * form: it is returned after the prefix TK:RAW:, which decompress_text()
+ * removes, so the round trip is byte-identical there too.
  *
  * input   : CSV input buffer
  * len     : length in bytes

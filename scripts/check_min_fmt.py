@@ -25,6 +25,10 @@ For every git-tracked ``.tk`` file in this tree, with ``min`` = ``tkc --min``,
      --pretty only adds spaces and blank lines to --fmt's layout, but it has
      printed another program (a top-level `let` dropped, `&a.f` as `&a`,
      `a.0` as `a.get(0)`) where --fmt did not.
+  7. 131.164: --expand is held to 2, 4 and 5: its notes are `(* *)` comments,
+     which --min drops and the parser never sees (as `/* */` they did not
+     lex).  Not to 3: a second run reads the first run's notes as the source's
+     comments, hoists them to their own lines and adds notes again.
 
 A file --min cannot lex, or --fmt cannot parse, is skipped and counted (the
 negative fixtures under test/); every other file must pass them all.
@@ -48,7 +52,7 @@ import sys
 import tempfile
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-DECLINED = 4  # TKC_EXIT_DECLINED (E9037 for --fmt / --pretty)
+DECLINED = 4  # TKC_EXIT_DECLINED (E9037 for --fmt / --pretty / --expand)
 
 
 def tracked_tk(root: str) -> list[str]:
@@ -112,22 +116,23 @@ def check_text(tkc: Tkc, name: str, text: str) -> tuple[str, list[str]]:
     ast = ast_shape(tkc, text)
     if ast is not None and ast_shape(tkc, mn) != ast:
         probs.append(f"{name}: ast(min(x)) != ast(x): --min changed the program")
-    for mode, short in (("--fmt", "fmt"), ("--pretty", "pretty")):
+    for mode, short in (("--fmt", "fmt"), ("--pretty", "pretty"), ("--expand", "expand")):
         rc, fm = tkc.run(mode, text)
         if rc == DECLINED:
             probs.append(f"{name}: {mode} declined (E9037): the formatter would change the tokens")
             continue
         if rc != 0 and mode == "--fmt":
             return "skip-fmt", probs
-        if rc != 0:     # --fmt parsed it, so --pretty must too
+        if rc != 0:     # --fmt parsed it, so the others must too
             probs.append(f"{name}: {mode} failed (rc {rc}) where --fmt did not")
             continue
         rc, fmn = tkc.run("--min", fm)
         if rc != 0 or fmn != mn:
             probs.append(f"{name}: min({short}(x)) != min(x) (rc {rc}) {first_diff(mn, fmn)}")
-        rc, ff = tkc.run(mode, fm)
-        if rc != 0 or ff != fm:
-            probs.append(f"{name}: {short}({short}(x)) != {short}(x) (rc {rc}) {first_diff(fm, ff)}")
+        if mode != "--expand":
+            rc, ff = tkc.run(mode, fm)
+            if rc != 0 or ff != fm:
+                probs.append(f"{name}: {short}({short}(x)) != {short}(x) (rc {rc}) {first_diff(fm, ff)}")
         if ast is not None and ast_shape(tkc, fm) != ast:
             probs.append(f"{name}: ast({short}(x)) != ast(x): {mode} changed the program")
     return "ok", probs
@@ -147,6 +152,8 @@ FAKES = {
                                  'tr -d "*" < "$2"\n'),
     # 131.160: --pretty declines (E9037)
     "--pretty declined": 'if [ "$1" = --min ] || [ "$1" = --fmt ]; then cat "$2"; exit 0; fi\nexit 4\n',
+    # 131.164: --expand writes a note that is tokens, not a comment
+    "min(expand(x)) != min(x)": 'cat "$2"; [ "$1" = --expand ] && echo "/* index */"; exit 0\n',
 }
 
 

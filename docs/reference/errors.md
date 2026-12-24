@@ -1939,7 +1939,7 @@ f=main():i64{sc{let h=sc w();};<0};
 
 ### E9037
 
-**`--fmt` / `--pretty` declined; source echoed unchanged**
+**`--fmt` / `--pretty` / `--expand` declined; source echoed unchanged**
 
 | Field    | Value |
 |----------|-------|
@@ -1958,7 +1958,8 @@ it with the source. Under `--legacy` --fmt declines on every program that
 uses legacy spellings: the formatter writes the default syntax, and that
 conversion is `--migrate`'s job. No `fix`: there is nothing to repair in the
 program. `--pretty` makes the same promise and declines the same way (story
-131.160); `--expand` does not, because its notes are for display only.
+131.160), and so does `--expand`, whose notes are `(* *)` comments and so not
+tokens (story 131.164).
 
 ### E9038
 
