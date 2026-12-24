@@ -1027,6 +1027,10 @@ Tests: `C1860`–`C1866`, `D605`–`D608` (`6055e9ca`, `c79119a7`, `e5678505`, `
 
 ### Fixed — code generation
 
+- **`!` in a function whose result is a narrow integer builds** (127.722). In
+  `f=g(x:i64):u8!$e{let q=r(x)!$e;<q}` (and `i8` to `i32`) the failure path returned a
+  null pointer, so the build stopped with E9003. It returns 0 at the result's width, beside
+  the error, as the `i64`, `bool` and float results do. Test: C2655 case 9.
 - **`!` on a `void!E` std call propagates the failure** (127.637).
   `sse.emit`, `sse.emitdata`, `ws.send`, `ws.sendbytes`, `router.serve` and
   `dashboard.serve` return a status word (0 for success, -1 for failure,

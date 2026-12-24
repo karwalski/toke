@@ -18,9 +18,13 @@
 # is the big-endian read it says it is (case 6), `y<300` is true, and
 # `let v:u8=y+300` is E4031 (case 8).  On a real u8 those were cut to 8 bits.
 #
-# Negative control: TKC=<89af5b72's toke> -- 1-5, 7 and 8 red; 6 green.
+# `!` in a function whose result is a narrow integer (case 9, 127.722) returned
+# `i8* null` on the failure path, which clang refused (E9003).
 #
-# Story: 127.632
+# Negative control: TKC=<89af5b72's toke> -- 1-5, 7 and 8 red; 6 green.  Case 9
+# is red on 9985c0f3 as well.
+#
+# Story: 127.632, 127.722
 
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -86,6 +90,19 @@ f=g(y:u8;k:i8;w:i64):i64{
   io.println(\"\\(y<300) \\(300>y) \\(k<w) \\(y==w) \\(y<<1) \\(~y) \\(~k)\");<y+w};
 f=main():i64{io.println(\"\\(g(200 as u8;-100 as i8;200))\");<0};")" \
   "400 400 500 -100 1 200 13107200 100 -300|true true true true 400 55 99|400|"
+
+expect "9 \`!\` in a function with a narrow result ${o}" "$(run "${o}" 'm=a;
+i=io:std.io;
+t=$rec{b:u8;n:i64};
+f=r(x:i64):u8!$rec{if(x>3){<$rec{b:200 as u8;n:x}};<(x+249) as u8};
+f=p8(x:i64):u8!$rec{let q=r(x)!$rec;<q+5};
+f=p16(x:i64):i16!$rec{let q=r(x)!$rec;<(q as i16)+5};
+f=p32(x:i64):i32!$rec{let q=r(x)!$rec;<(q as i32)+5};
+f=main():i64{
+  io.println(mt p8(2){$ok:v "\(v)";$err:e "err \(e.n)"});io.println(mt p8(5){$ok:v "\(v)";$err:e "err \(e.n)"});
+  io.println(mt p16(2){$ok:v "\(v)";$err:e "err \(e.n)"});io.println(mt p16(6){$ok:v "\(v)";$err:e "err \(e.n)"});
+  io.println(mt p32(2){$ok:v "\(v)";$err:e "err \(e.n)"});io.println(mt p32(7){$ok:v "\(v)";$err:e "err \(e.n)"});
+  <0};')" "0|err 5|256|err 6|256|err 7|"
 done
 
 printf '%s\n' 'm=a;' 'f=g(y:u8):u8{let v:u8=y+300;<v};' 'f=h(y:u8):u8{let v:u8=y+255;<v%128};' 'f=main():i64{<0};' > c.tk

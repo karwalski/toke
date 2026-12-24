@@ -8730,6 +8730,8 @@ static int emit_expr(Ctx *c, const Node *n)
               fprintf(c->out, "  ret double 0.0\n");
           else if (!strcmp(rt, "float"))
               fprintf(c->out, "  ret float 0.0\n");
+          else if (rt[0] == 'i' && strcmp(rt, "i8*"))   /* 127.722: u8/i16/i32/.. */
+              fprintf(c->out, "  ret %s 0\n", rt);
           else
               fprintf(c->out, "  ret i8* null\n");
         }
