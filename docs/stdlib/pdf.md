@@ -262,6 +262,12 @@ f=report(e:$pdferr):i64{
 
 They are compile-time constants deliberately, for the reason [std.zip](/docs/stdlib/zip) gives: a bound settable from toke is under the control of whichever code path is handling the hostile input.
 
+**Concurrent tasks.** A failure's variant and message travel with that call's
+result: two `sc` tasks that call `std.pdf` at once each get their own
+`$pdferr`. Until 127.645 the C runtime kept one process-wide last-error record,
+so one task's `$err` arm could bind the other's variant and message. The
+record now belongs to the calling thread.
+
 ## See Also
 
 - [ADR-0015](/docs/decisions/ADR-0015/) -- why no C++ library is vendored

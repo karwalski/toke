@@ -72,7 +72,18 @@ int64_t tk_csv_readeropts_w(int64_t data, int64_t opts);
 int64_t tk_csv_opts_w(int64_t delim, int64_t quote, int64_t encoding, int64_t bom, int64_t ragged, int64_t hasheader);
 int64_t tk_csv_next_w(int64_t reader);
 int64_t tk_csv_close_w(int64_t reader);
+/* 127.646 gave every recognition an options argument; a control tree from
+ * before it has none. */
+#ifdef OCR_LANGUAGES_SIZE
+int64_t tk_ocr_runsraw_w(int64_t px, int64_t width, int64_t height, int64_t channels, int64_t opts);
+static int64_t g_opts[2] = { (int64_t)(intptr_t)"", 0 };
+#  define GLUE_RAW(px, w, h, ch) tk_ocr_runsraw_w(px, w, h, ch, (int64_t)(intptr_t)g_opts)
+#  define CORE_RAW(px, w, h, ch) ocr_recognize_raw(px, w, h, ch, NULL)
+#else
 int64_t tk_ocr_runsraw_w(int64_t px, int64_t width, int64_t height, int64_t channels);
+#  define GLUE_RAW tk_ocr_runsraw_w
+#  define CORE_RAW ocr_recognize_raw
+#endif
 
 #define NT    8
 #define ITERS 1500
@@ -149,20 +160,20 @@ static void ocr_run(int t, int glue) {
     for (int i = 0; i < ITERS; i++) {
         if (t & 1) {
             if (glue) {
-                (void)tk_ocr_runsraw_w(tk_bytes_pack(px, dim * dim * 2), dim, dim, 2);
+                (void)GLUE_RAW(tk_bytes_pack(px, dim * dim * 2), dim, dim, 2);
                 int64_t *b = (int64_t *)(intptr_t)tk_current_error;
                 if (!b || b[0] != (avail ? OCR_ERR_BADIMAGE : OCR_ERR_NOENGINE) - 1) bad(t, "channels=2 tag", b ? (const char *)(intptr_t)b[1] : "");
-            } else if (!ocr_recognize_raw(px, dim, dim, 2)) {
+            } else if (!CORE_RAW(px, dim, dim, 2)) {
                 if (ocr_lasterr_code() != (avail ? OCR_ERR_BADIMAGE : OCR_ERR_NOENGINE)) bad(t, "channels=2 kind", ocr_lasterr());
             }
         }
         if (glue) {
-            (void)tk_ocr_runsraw_w(tk_bytes_pack(px, dim * dim), dim, dim, 1);
+            (void)GLUE_RAW(tk_bytes_pack(px, dim * dim), dim, dim, 1);
             int64_t *b = (int64_t *)(intptr_t)tk_current_error;
             if (!b) { bad(t, "no error raised", ""); continue; }
             ocr_check(t, (TkOcrErr)(b[0] + 1), (const char *)(intptr_t)b[1], dim, avail);
         } else {
-            TkOcrPage *p = ocr_recognize_raw(px, dim, dim, 1);
+            TkOcrPage *p = CORE_RAW(px, dim, dim, 1);
             if (p) { bad(t, "tiny image recognised", ""); ocr_page_free(p); continue; }
             ocr_check(t, ocr_lasterr_code(), ocr_lasterr(), dim, avail);
         }

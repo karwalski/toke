@@ -58,7 +58,24 @@ f=demo():i64{
 
 ### yaml.enc(v: $str): $str
 
-Encodes a value as a YAML string, adding quotes if the value contains special characters (`:`, `#`, `[`, `]`, etc.).
+Writes a string as a YAML scalar that reads back as the same string: `yaml.str`,
+`yaml.arr` and the key lookup return `v`, and so does a YAML parser. The text
+is double-quoted, with YAML's escapes, when it holds one of
+``: # [ ] { } , & * ! | > ' " % @`` or a line break, and in every case where
+`yaml.fromjson` quotes a key (see **Strings** there). Anything else is
+returned as it is. So the result can stand as a value, as a key, or inside
+`[...]` and `{...}`.
+
+| `v` | `yaml.enc(v)` |
+|-----|---------------|
+| `hello`, `a\b` | `hello`, `a\b` |
+| `key: value` | `"key: value"` |
+| `C:\new` | `"C:\\new"` |
+| `true`, `42`, `- x` | `"true"`, `"42"`, `"- x"` |
+
+The argument is always a string: to write a number or a bool, put its text in
+the document without `yaml.enc`. Until 127.703 the text between the quotes was
+not escaped, and `true`, `42` and `- x` were written plain.
 
 ```toke
 m=app;
@@ -100,7 +117,10 @@ f=demo():i64{
 
 ### yaml.str(y: $yamlval; key: $str): $str!$yamlerr
 
-Extracts a string value by key. Automatically strips surrounding quotes.
+Extracts a string value by key. Surrounding quotes are stripped, and the
+escapes of a quoted value are decoded: `msg: "a\nb"` is `a`, a newline, `b`
+(127.640; the escapes came back as text before). Every accessor finds a quoted
+key by the text it stands for: `yaml.str(y;"a: b")` reads `"a: b": x`.
 
 ```toke
 m=app;
@@ -152,7 +172,8 @@ f=demo(y:$yamlval):bool{
 
 ### yaml.arr(y: $yamlval; key: $str): @($yamlval)!$yamlerr
 
-Extracts a YAML sequence as an array of `$yamlval` values.
+Extracts a YAML sequence as an array of `$yamlval` values. A quoted item is
+stripped and decoded as `yaml.str` does.
 
 ```toke
 m=app;
@@ -178,6 +199,34 @@ f=demo():i64{
   < 0
 };
 ```
+
+**Strings.** YAML reads back the same string. The JSON escapes are decoded,
+and the text is written as a plain scalar when that reads back as itself, else
+double-quoted with YAML's escapes; keys follow the same rule.
+
+| JSON | YAML |
+|------|------|
+| `{"name":"Alice","note":"it's"}` | `name: Alice`, `note: it's` |
+| `["\u00e9"]` | `- é` |
+| `["line\nbreak"]` | `- "line\nbreak"` |
+| `{"t":"true","n":"42","e":""}` | `t: "true"`, `"n": "42"`, `e: ""` |
+| `{"k":"a: b","h":"#x"}` | `k: "a: b"`, `h: "#x"` |
+
+Quoted are: the empty string; text that starts with a digit, a sign, a `.` or a
+YAML indicator (so every number, date and time); text holding `: `, ` #` or a
+character YAML does not take as it is (control characters, line separators, a
+byte order mark); text with a space at either end or a `:` at the end; the
+words `true`, `false`, `null`, `yes`, `no`, `on`, `off`, `y` and `n` in any
+case, which YAML 1.1 reads as a bool or null; and a key holding any `:`.
+`\u0000` and an unpaired surrogate keep their escape.
+
+One exception: YAML allows a `key: value` key at most 1,024 characters, its
+quotes and escapes included. A longer key is still written that way, which
+`std.yaml` reads back but a YAML parser refuses (127.706). `yaml.enc` cannot
+know that its result will be used as a key, so the same holds for it.
+
+Until 127.640 the bytes between the quotes were copied as they were, so `"true"`
+became a bool, an escape stayed as text, and a key holding `\"` lost the rest of the document.
 
 **Output bound.** Every element is indented two columns per level of
 nesting, so the YAML can be far longer than the JSON: a 60 KB array nested
@@ -244,7 +293,14 @@ f=demo():i64{
 
 ### yaml.tojson(y: $str): $str
 
-Converts YAML format back to JSON.
+Converts YAML format back to JSON: a flat mapping or a flat sequence. The
+result is always JSON. A quoted scalar is a string, its escapes decoded; a
+plain one is a number, `true`, `false` or `null` when it is written as JSON
+writes them (`1.5`, `1e5`), else a string (`1.2.3`, `01`). So
+`yaml.tojson` of `yaml.fromjson`'s output for a flat document of scalars is
+the same document, `{}` and `[]` included. Until 127.640 a quoted `"42"` became
+the number 42, `[]` became `{}`, and a plain `1.2.3` or a string holding a quote
+made text that was not JSON.
 
 ```toke
 m=app;

@@ -40,16 +40,20 @@ struct TkSseCtx {
  * ----------------------------------------------------------------------- */
 
 /*
- * count_lines — count the number of '\n'-delimited lines in s.
- * A string with no '\n' is 1 line.  An empty string is 1 line.
+ * next_line — the end of the line that starts at p (before end), with *next
+ * set to the start of the following line, or NULL when this is the last one.
+ *
+ * 127.684: a line ends at CR LF, LF or CR, the three line endings the WHATWG
+ * event-stream rules give a client.  Splitting at LF alone put a lone CR on
+ * the wire inside a data line, where the client ends the line and reads what
+ * follows as a field of its own ("a\revent: forged").
  */
-static int __attribute__((unused)) count_lines(const char *s)
+static const char *next_line(const char *p, const char *end, const char **next)
 {
-    int n = 1;
-    for (; *s; s++) {
-        if (*s == '\n') n++;
-    }
-    return n;
+    while (p < end && *p != '\n' && *p != '\r') p++;
+    if (p == end) *next = NULL;
+    else          *next = p + (*p == '\r' && p + 1 < end && p[1] == '\n' ? 2 : 1);
+    return p;
 }
 
 /*
@@ -61,18 +65,11 @@ static int __attribute__((unused)) count_lines(const char *s)
  */
 static size_t data_block_size(const char *data)
 {
-    /* "data: " = 6 chars, "\n" = 1 char per line */
     const size_t prefix_len = 6; /* strlen("data: ") */
+    const char *end = data + tk_strlen(data);
     size_t total = 0;
-    const char *p = data;
-    const char *end = data + tk_strlen(data);   /* the last line ends here */
-    while (1) {
-        const char *nl = memchr(p, '\n', (size_t)(end - p));
-        size_t line_len = nl ? (size_t)(nl - p) : (size_t)(end - p);
-        total += prefix_len + line_len + 1; /* "data: " + line + "\n" */
-        if (!nl) break;
-        p = nl + 1;
-    }
+    for (const char *p = data, *next; p; p = next)
+        total += prefix_len + (size_t)(next_line(p, end, &next) - p) + 1;
     return total;
 }
 
@@ -82,19 +79,22 @@ static size_t data_block_size(const char *data)
  */
 static void append_data_lines(char *buf, size_t *pos, const char *data)
 {
-    const char *p = data;
     const char *end = data + tk_strlen(data);
-    while (1) {
-        const char *nl = memchr(p, '\n', (size_t)(end - p));
-        size_t line_len = nl ? (size_t)(nl - p) : (size_t)(end - p);
+    for (const char *p = data, *next; p; p = next) {
+        size_t line_len = (size_t)(next_line(p, end, &next) - p);
         memcpy(buf + *pos, "data: ", 6);
         *pos += 6;
         memcpy(buf + *pos, p, line_len);
         *pos += line_len;
         buf[(*pos)++] = '\n';
-        if (!nl) break;
-        p = nl + 1;
     }
+}
+
+/* 1 when s can be the value of a one-line field: no CR, LF or NUL. */
+static int one_line(const char *s)
+{
+    size_t n = tk_strlen(s);
+    return !memchr(s, '\n', n) && !memchr(s, '\r', n) && !memchr(s, '\0', n);
 }
 
 /* -----------------------------------------------------------------------
@@ -114,9 +114,17 @@ void sse_free(TkSseCtx *ctx)
     if (ctx) free(ctx);
 }
 
+const char *sse_event_error(const TkSseEvent *ev)
+{
+    if (ev->id && !one_line(ev->id))       return "id contains a line break or NUL";
+    if (ev->event && !one_line(ev->event)) return "event contains a line break or NUL";
+    return NULL;
+}
+
 const char *sse_emit(TkSseCtx *ctx, TkSseEvent ev)
 {
     if (!ctx || ctx->closed) return NULL;
+    if (sse_event_error(&ev)) return NULL;
 
     /* Calculate required buffer size. */
     size_t needed = 0;
@@ -139,9 +147,9 @@ const char *sse_emit(TkSseCtx *ctx, TkSseEvent ev)
         needed += 4 + tk_strlen(ev.id) + 1; /* "id: " + id + "\n" */
     }
 
-    /* retry: <ms>\n  — at most "retry: 2147483647\n" = 20 chars */
-    if (ev.retry >= 0) {
-        needed += 22;
+    /* retry: <ms>\n  — "retry: " + 20 digits (2^64 - 1) + "\n" */
+    if (ev.has_retry) {
+        needed += 28;
     }
 
     /* trailing blank line */
@@ -184,8 +192,9 @@ const char *sse_emit(TkSseCtx *ctx, TkSseEvent ev)
     }
 
     /* retry: */
-    if (ev.retry >= 0) {
-        int written = snprintf(buf + pos, needed - pos, "retry: %d\n", ev.retry);
+    if (ev.has_retry) {
+        int written = snprintf(buf + pos, needed - pos, "retry: %llu\n",
+                               (unsigned long long)ev.retry);
         if (written > 0) pos += (size_t)written;
     }
 
@@ -202,7 +211,8 @@ const char *sse_emitdata(TkSseCtx *ctx, const char *data)
     ev.event = NULL;
     ev.data  = data;
     ev.id    = NULL;
-    ev.retry = -1;
+    ev.retry = 0;
+    ev.has_retry = 0;
     return sse_emit(ctx, ev);
 }
 

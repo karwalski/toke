@@ -26,13 +26,20 @@ typedef struct TkSseCtx TkSseCtx;
 /*
  * TkSseEvent — describes a single SSE event block.
  *
- * Fields set to NULL (or retry == -1) are omitted from the output.
+ * Fields set to NULL (or has_retry == 0) are omitted from the output.
+ *
+ * 127.684: event and id are one line each on the wire, so a value holding a
+ * CR, LF or NUL is refused (sse_event_error): written as it was, it put
+ * fields, or a whole second event, of the caller's data on the stream.
+ * 127.685: retry is the full u64 toke declares, with its own "set" flag; it
+ * was an int, and 5000000000 went out as 705032704.
  */
 typedef struct {
     const char *event;  /* event name, NULL = omitted                        */
-    const char *data;   /* data field; embedded '\n' → multiple data: lines  */
+    const char *data;   /* data field; CR LF, LF or CR → multiple data: lines */
     const char *id;     /* id field, NULL = omitted                          */
-    int         retry;  /* retry interval in ms; -1 = omitted                */
+    uint64_t    retry;  /* retry interval in ms, when has_retry              */
+    int         has_retry; /* 0 = no retry field                             */
 } TkSseEvent;
 
 /* sse_new — allocate and initialise a new SSE context.
@@ -42,8 +49,13 @@ TkSseCtx   *sse_new(void);
 /* sse_free — release all resources owned by ctx. */
 void        sse_free(TkSseCtx *ctx);
 
+/* sse_event_error — why sse_emit refuses ev ("id contains a line break or
+ * NUL"), or NULL when it accepts it.  A string literal. */
+const char *sse_event_error(const TkSseEvent *ev);
+
 /* sse_emit — format ev as an SSE event block.
- * Returns a heap-allocated string the caller must free, or NULL on error.
+ * Returns a heap-allocated string the caller must free, or NULL on error
+ * (sse_event_error, or no memory).
  * Has no effect (returns NULL) if the context is closed. */
 const char *sse_emit(TkSseCtx *ctx, TkSseEvent ev);
 

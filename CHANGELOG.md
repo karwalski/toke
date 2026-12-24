@@ -55,6 +55,7 @@ toke 3.2.0 already accepts, so it builds on both.
 | 31 | **An empty answer from std.analytics is `$ok` with zero elements, not `$dferr`** (127.635, design.md: errors are values for failures). The C cores return no array for an empty result and the glue read that as failure: `analytics.anomalies` with no row past the threshold, on a constant column (standard deviation 0) or on an empty column was `$dferr` (`no row reaches the threshold in column: v`, `empty column: v`); `analytics.describe` of a frame with no numeric column was `$dferr` (`no numeric column`); `analytics.groupstats` and `analytics.timeseries` on a frame with no rows were `$dferr` (`empty dataframe`). So a program could not tell "nothing matched" from "the call failed". Each is now `$ok @()`. `$dferr` is kept for a null dataframe, an absent column, a column of the wrong type, a `window` that is not positive and allocation failure; the anomalies core flags its allocation failure (`AnomalyResult.oom`), which it returned as the same empty result before. docs/stdlib/analytics.md said `anomalies` fails only for an absent or non-numeric column and `describe` only when allocation fails, and now says what an empty answer is. Measured: no source in the toke tree, ooke (127.599 branch), the website or toke-test-programs calls std.analytics; the corpus was not measured. Tests: C2597, C2588 case 1. | 127.635 | Read an empty result in the `$ok` arm (`r.len==0`); the `$err` arm now means the call failed. |
 | 32 | **`!` re-raising a map lookup's miss into a sum, or a std error into a record it is not laid out as, is E4076** (127.631, the gaps 127.587 left). `m.get(k)!$myerr` with `$myerr` a sum checked clean and the caller's variant match trapped RT012: a miss carries no error value, so there is no variant to re-raise. `t=$myerr{code:i64;why:$str}` over `toml.load`'s `$tomlerr{msg:$str}`, or over a `str` error, checked clean and `e.code` trapped RT005. Each is now **E4076**, no `fix`, directly or through a `let`. A record of the same layout still passes through. The error type counts even when only the callee's interface imports its module (`std.llmtool`'s `$llmerr` without `std.llm`), and the message then names the module to import. **Not yet judged (127.696):** a std *sum* (`file.read(p)!$configerr`) or a map miss into a record, which arrive with no payload. Measured with `--check` against `a48914e2` (10,963 sources: the toke tree, ooke `main`, the website, toke-test-programs, toke-corpus): 0 new E4076. | 127.631 | Match the error and return a value of the function's own type: `let v=mt m.get(k){$ok:v v;$err:e <$myerr{$bad:0}}`; or declare the function with the std error type. |
 | 33 | **`m.set(k;v)` is judged against the map's `@(K:V)`: a wrong key or value type is E4031** (127.670). `a.set(0;"x")` on an `@i64` was E4031 and the same store on a map checked clean: `@("a":1)` then `.set("b";"x")` stored a string's address where readers load an integer, and `.set(2;3)` handed an integer key to the string-key reader (RT006). The rules are the array store's: an integer literal narrows, `u64` widens to `i64`, no int-to-float promotion, and an empty `@()` is an array, never a map. One E4031 per call, the key first, no `fix`; a map of unknown type is left alone. Measured as row 32: 0 programs newly refused (one corpus audit file, already refused, reports the key instead of the argument). | 127.670 | Store a value of the map's value type, or build the map with the type meant. |
+| 34 | **Every std.ocr recognition takes its settings as an argument; `ocr.setlanguages` and `ocr.setfast` are gone** (127.646, design.md: no hidden state, no global mutable state). The setters wrote process-wide statics that every recognition read, so one `sc` task could change the language or the level another task was recognising with, and two at once were a data race (a supported language was refused while another thread refilled the list). `ocr.runs`, `runsfile`, `runsraw`, `text` and `textfile` take a last argument `$ocropts{langs:$str;fast:bool}`; `langs:""` is the engine's default, as before. A tag the engine does not have is that call's `$ocrerr.$nolanguage`, naming the tag; `setlanguages` answered `false` and dropped the reason. A call without the argument is **E4026**, a setter **E4027**, no `fix`. In C, `ocr_recognize_*` take a `const TkOcrOpts *` (NULL: the defaults) and `ocr_languages` writes to the caller's buffer. | 127.646 | `ocr.text(b)` -> `ocr.text(b;$ocropts{langs:"";fast:false})`; put what was passed to `ocr.setlanguages` in `langs` and to `ocr.setfast` in `fast` of each call. No use in ooke, the website, toke-ocr or toke-mcp; loke is not checked out here. Tests: C2673, C033. |
 
 Measured before the flip with this checker against main `685aa852` (rows 127.319, 127.323
 and 127.462, batch Z211): 92 of 695 toke-tree sources and 15 of 509 documentation programs;
@@ -303,6 +304,15 @@ programs only, never a recommendation, a `--fix` rule or a diagnostic `fix`.
 
 ### Security fixes
 
+- **`sse.emit` refuses a CR, LF or NUL in `id` and `event`, and splits `data`
+  at CR as well as LF** (127.684). A value from a user could put fields, or a
+  whole second event, on the stream: `id:"1\ndata: forged\n\ndata: second"`
+  did both, and `data:"a\revent: forged"` forged an event field, because a
+  client ends a line at a lone CR too. The refusal is a `$sseerr` and writes
+  nothing; `sse.emitdata` shares the split. A CR LF in `data` is now one line
+  ending (`data: a` then LF, not CR LF; a client reads the same text). In C,
+  `TkSseEvent.retry` is a `uint64_t` with a `has_retry` flag, and
+  `sse_event_error` says why an event is refused. Test: C2671.
 - **`tpl.render` no longer turns 64 KB of data into hundreds of megabytes**
   (127.579). An `{{#each}}` writes its body once per item, so the output grows
   with (body + values) x items while the input grows with body + items:
@@ -1032,6 +1042,36 @@ Tests: `C1860`–`C1866`, `D605`–`D608` (`6055e9ca`, `c79119a7`, `e5678505`, `
 
 ### Fixed — standard library
 
+- **A `std.zip`, `std.xlsx` or `std.pdf` failure belongs to the task whose
+  call failed** (127.645, the 127.598 rule for `std.csv` and `std.ocr`). Each
+  module kept one process-wide last-error record that its glue read back to
+  build the `$err` box, so with two `sc` tasks failing at once one task's arm
+  could bind the other's variant and message, or an empty one. The records are
+  thread-local. Test: C2672 (8 threads, and under ThreadSanitizer).
+- **`sse.emit` writes `retry` in full** (127.685). The `u64` went through a C
+  int: `5000000000` was sent as `retry: 705032704`, and `4294967295` sent no
+  `retry` line. Test: C2671.
+- **`yaml.enc` escapes what it quotes, and quotes what YAML would not read as a
+  string** (127.703). It put quotes round `C:\new\table` and left the
+  backslashes bare, so the text meant a line break and a tab; `a "b": c` gave
+  `"a "b": c"`, which is not YAML; and `true`, `42` and `- x` were written
+  plain. It now uses `yaml.fromjson`'s writer, and every string comes back from
+  `yaml.str`, `yaml.arr` and the key lookup as itself. A program that used
+  `yaml.enc` to write a number or a bool gets a quoted string: write the number
+  or bool without it. Test: C2674.
+- **`yaml.fromjson` writes every string so that YAML reads the same string
+  back, and std.yaml's readers decode it** (127.640). The converter copied the
+  bytes between a JSON string's quotes: a key holding `\"` lost the rest of
+  the document (`{"a\"b":1,"c":2}` gave `a\: `), `["\u00e9"]` gave the text
+  `\u00e9`, and `"true"`, `"42"`, `""`, `"#x"` and `"a: b"` were written plain,
+  where YAML reads a bool, a number, null, a comment and an error. Escapes are
+  now decoded, and a key or string whose plain form would not read back as
+  itself is double-quoted; other strings are written as before. The readers
+  follow: `yaml.str` and `yaml.arr` decode a quoted scalar's escapes
+  (`"a\nb"` came back with a backslash in it), every accessor finds a quoted
+  key, and `yaml.tojson` keeps a quoted `"42"` a string and always writes JSON
+  (a plain `1.2.3`, or a string holding a quote, did not). Test: C2670, which
+  round-trips about 2,000 strings and checks them with PyYAML when present.
 - **A std module's declared std imports are registered with it, so their
   records read** (127.636). std.llmtool's interface imports std.llm and
   declares `llmtool.parsetoolcalls(str):toolcall!llm.llmerr`, but record

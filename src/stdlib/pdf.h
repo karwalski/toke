@@ -297,7 +297,8 @@ int pdf_page_has_text(TkPdfDoc *doc, uint32_t n);
 char *pdf_page_text(TkPdfDoc *doc, uint32_t n);
 
 /*
- * pdf_lasterr / pdf_lasterr_kind — why the most recent pdf_* call failed.
+ * pdf_lasterr / pdf_lasterr_kind — why the most recent pdf_* call on the
+ * calling thread failed (127.645; a call on another thread never changes it).
  *
  * kind is one of the TK_PDF_E_* strings and is what a program should
  * switch on; the message is prose for a human and is not stable.

@@ -131,7 +131,7 @@ int main(int argc, char **argv)
 
     /* sse: sealed inputs, malloc'd events */
     TkSseCtx *ctx = sse_new();
-    TkSseEvent ev = { tks_strdup("upd"), tks_strdup("one\ntwo\nthree"), tks_strdup("7"), 50 };
+    TkSseEvent ev = { tks_strdup("upd"), tks_strdup("one\ntwo\nthree"), tks_strdup("7"), 50, 1 };
     char *e1 = (char *)sse_emit(ctx, ev);
     CHECK(e1 && strcmp(e1, "event: upd\ndata: one\ndata: two\ndata: three\nid: 7\nretry: 50\n\n") == 0 &&
           tks_hdrlen(e1) < 0, "sse_emit: exact wire bytes from sealed inputs; malloc'd, free()d");

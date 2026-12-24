@@ -96,14 +96,144 @@ static const char *skip_newline(const char *p) {
     return p;
 }
 
+/* ------------------------------------------------------------------ */
+/* Quoted scalars (127.640)                                             */
+/*                                                                      */
+/* yaml.fromjson writes a string as a double-quoted scalar when its     */
+/* plain form would not read back as the same string, so the readers    */
+/* below must read that form: until 127.640 they stripped the quotes    */
+/* and left the escapes as text, and never matched a quoted key.        */
+/* ------------------------------------------------------------------ */
+
+/* s is an opening quote; the byte after its closing quote, or NULL when the
+ * scalar does not close before e.  In "..." a backslash escapes the next
+ * byte; in '...' a quote is written ''. */
+static const char *quoted_end(const char *s, const char *e) {
+    const char q = *s++;
+    while (s < e) {
+        if (q == '"' && *s == '\\') { s += 2; continue; }
+        if (*s == q) {
+            if (q == '\'' && s + 1 < e && s[1] == q) { s += 2; continue; }
+            return s + 1;
+        }
+        s++;
+    }
+    return NULL;
+}
+
+/* The n hex digits at s (all before e), or -1. */
+static int64_t hex_n(const char *s, const char *e, int n) {
+    int64_t v = 0;
+    if (e - s < n) return -1;
+    for (int i = 0; i < n; i++) {
+        const char c = s[i];
+        int d;
+        if (c >= '0' && c <= '9')      d = c - '0';
+        else if (c >= 'a' && c <= 'f') d = c - 'a' + 10;
+        else if (c >= 'A' && c <= 'F') d = c - 'A' + 10;
+        else return -1;
+        v = v * 16 + d;
+    }
+    return v;
+}
+
+/* Append the text of the quoted scalar whose body (without its quotes) is
+ * s..e, q its quote: the YAML 1.2 (5.7) escapes in "...", '' in '...'.  A
+ * \uD8xx\uDCxx pair is one code point, as JSON writes it; U+0000 and a lone
+ * surrogate become U+FFFD, as std.json's do, since a str can hold neither.  A
+ * backslash that starts no YAML escape stays as it is written. */
+static void append_unquoted(TkStrBuf *b, const char *s, const char *e, char q) {
+    while (s < e) {
+        if (q == '\'' && *s == '\'' && s + 1 < e && s[1] == '\'') {
+            strbuf_putc(b, '\''); s += 2; continue;
+        }
+        if (q != '"' || *s != '\\' || s + 1 >= e) {
+            strbuf_putc(b, *s++); continue;
+        }
+        const char c = s[1];
+        int64_t cp = -1;
+        int digits = 0;
+        switch (c) {
+        case '0':  cp = 0;      break;
+        case 'a':  cp = 0x07;   break;
+        case 'b':  cp = 0x08;   break;
+        case 't':  cp = 0x09;   break;
+        case 'n':  cp = 0x0A;   break;
+        case 'v':  cp = 0x0B;   break;
+        case 'f':  cp = 0x0C;   break;
+        case 'r':  cp = 0x0D;   break;
+        case 'e':  cp = 0x1B;   break;
+        case ' ': case '"': case '/': case '\\': cp = c; break;
+        case 'N':  cp = 0x85;   break;
+        case '_':  cp = 0xA0;   break;
+        case 'L':  cp = 0x2028; break;
+        case 'P':  cp = 0x2029; break;
+        case 'x':  digits = 2;  break;
+        case 'u':  digits = 4;  break;
+        case 'U':  digits = 8;  break;
+        default:   break;
+        }
+        if (digits) cp = hex_n(s + 2, e, digits);
+        if (cp < 0 || cp > 0x10FFFF) {          /* no YAML escape */
+            strbuf_putc(b, *s++); continue;
+        }
+        s += 2 + digits;
+        if (digits == 4 && cp >= 0xD800 && cp <= 0xDBFF && e - s >= 6
+            && s[0] == '\\' && s[1] == 'u') {
+            const int64_t lo = hex_n(s + 2, e, 4);
+            if (lo >= 0xDC00 && lo <= 0xDFFF) {
+                cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
+                s += 6;
+            }
+        }
+        if (cp == 0 || (cp >= 0xD800 && cp <= 0xDFFF)) cp = 0xFFFD;
+        strbuf_append_utf8(b, (uint32_t)cp);
+    }
+}
+
+/* Strip the quotes of the scalar *s..*e; its quote character, or 0 when it is
+ * plain. */
+static char strip_quotes(const char **s, const char **e) {
+    if (*e - *s < 2) return 0;
+    const char q = **s;
+    if ((q != '"' && q != '\'') || (*e)[-1] != q) return 0;
+    (*s)++; (*e)--;
+    return q;
+}
+
+/* When the line line..eol starts with the key `key`, plain or quoted, the byte
+ * after its ':'; else NULL. */
+static const char *match_key(const char *line, const char *eol,
+                             const char *key, size_t klen) {
+    if (*line != '"' && *line != '\'') {
+        if ((size_t)(eol - line) >= klen + 1 && strncmp(line, key, klen) == 0
+            && line[klen] == ':')
+            return line + klen + 1;
+        return NULL;
+    }
+    const char *qe = quoted_end(line, eol);
+    if (!qe) return NULL;
+    const char *colon = skip_inline_ws(qe);
+    if (colon >= eol || *colon != ':') return NULL;
+    TkStrBuf b = TK_STRBUF_INIT;
+    append_unquoted(&b, line + 1, qe - 1, *line);
+    const int same = !b.oom && b.len == klen
+                     && (klen == 0 || memcmp(b.buf, key, klen) == 0);
+    strbuf_free(&b);
+    return same ? colon + 1 : NULL;
+}
+
 /*
  * Find a key in YAML mapping.
  * Scans for "key: value" lines at the top indentation level.
- * Sets *val_start to the first char of value, *val_end past it.
+ * Sets *val_start to the first char of value, *val_end past it, and *quote to
+ * the quote character stripped from around it (0: a plain value or a block).
  */
 static int find_yaml_key(const char *raw, const char *key,
-                         const char **val_start, const char **val_end) {
+                         const char **val_start, const char **val_end,
+                         char *quote) {
     size_t klen = tk_strlen(key);
+    *quote = 0;
     const char *p = raw;
 
     while (*p) {
@@ -111,11 +241,9 @@ static int find_yaml_key(const char *raw, const char *key,
         const char *eol = find_eol(line);
 
         /* Check if this line starts with "key:" */
-        if ((size_t)(eol - line) >= klen + 1 &&
-            strncmp(line, key, klen) == 0 &&
-            line[klen] == ':') {
-
-            const char *vs = skip_inline_ws(line + klen + 1);
+        const char *after = match_key(line, eol, key, klen);
+        if (after) {
+            const char *vs = skip_inline_ws(after);
 
             /* Handle inline value */
             if (vs < eol && *vs != '\0' && *vs != '\n') {
@@ -124,12 +252,7 @@ static int find_yaml_key(const char *raw, const char *key,
                 /* Trim trailing whitespace */
                 while (ve > vs && (*(ve - 1) == ' ' || *(ve - 1) == '\t')) ve--;
                 /* Strip surrounding quotes if present */
-                if (ve - vs >= 2 &&
-                    ((*vs == '"' && *(ve - 1) == '"') ||
-                     (*vs == '\'' && *(ve - 1) == '\''))) {
-                    vs++;
-                    ve--;
-                }
+                *quote = strip_quotes(&vs, &ve);
                 *val_start = vs;
                 *val_end = ve;
                 return 1;
@@ -165,37 +288,6 @@ static int find_yaml_key(const char *raw, const char *key,
 /* Public API                                                           */
 /* ------------------------------------------------------------------ */
 
-/* yaml_enc — encode a value to YAML string */
-const char *yaml_enc(const char *v) {
-    if (!v) return "null";
-    /* Check if value needs quoting */
-    int needs_quote = 0;
-    const char *p = v;
-    if (*p == '\0') needs_quote = 1;
-    while (*p && !needs_quote) {
-        if (*p == ':' || *p == '#' || *p == '[' || *p == ']' ||
-            *p == '{' || *p == '}' || *p == ',' || *p == '&' ||
-            *p == '*' || *p == '!' || *p == '|' || *p == '>' ||
-            *p == '\'' || *p == '"' || *p == '%' || *p == '@' ||
-            *p == '\n') {
-            needs_quote = 1;
-        }
-        p++;
-    }
-    size_t n = tk_strlen(v);
-    if (needs_quote) {
-        char *buf = tks_alloc(n + 2);
-        if (!buf) return "\"\"";
-        buf[0] = '"';
-        memcpy(buf + 1, v, n);
-        buf[n + 1] = '"';
-        buf[n + 2] = '\0';
-        return tks_seal(buf, n + 2);
-    }
-    char *buf = tks_dup(v, n);
-    return buf ? buf : "";
-}
-
 /* yaml_dec — validate and store raw YAML string */
 YamlResult yaml_dec(const char *s) {
     YamlResult r = {0};
@@ -213,11 +305,19 @@ YamlResult yaml_dec(const char *s) {
 StrYamlResult yaml_str(Yaml y, const char *key) {
     StrYamlResult r = {0};
     const char *vs, *ve;
-    if (!find_yaml_key(y.raw, key, &vs, &ve)) {
+    char quote;
+    if (!find_yaml_key(y.raw, key, &vs, &ve, &quote)) {
         r.is_err = 1; r.err = make_err(YAML_ERR_MISSING, key); return r;
     }
-    size_t len = (size_t)(ve - vs);
-    char *buf = tks_dup(vs, len);
+    char *buf;
+    if (quote) {                       /* 127.640: the text it stands for */
+        TkStrBuf b = TK_STRBUF_INIT;
+        append_unquoted(&b, vs, ve, quote);
+        buf = b.oom ? NULL : tks_dup(strbuf_cstr(&b), b.len);
+        strbuf_free(&b);
+    } else {
+        buf = tks_dup(vs, (size_t)(ve - vs));
+    }
     if (!buf) { r.is_err = 1; r.err = make_err(YAML_ERR_PARSE, "oom"); return r; }
     r.is_err = 0; r.ok = buf; return r;
 }
@@ -226,7 +326,8 @@ StrYamlResult yaml_str(Yaml y, const char *key) {
 I64YamlResult yaml_i64(Yaml y, const char *key) {
     I64YamlResult r = {0};
     const char *vs, *ve;
-    if (!find_yaml_key(y.raw, key, &vs, &ve)) {
+    char quote;
+    if (!find_yaml_key(y.raw, key, &vs, &ve, &quote)) {
         r.is_err = 1; r.err = make_err(YAML_ERR_MISSING, key); return r;
     }
     char *end; errno = 0;
@@ -241,7 +342,8 @@ I64YamlResult yaml_i64(Yaml y, const char *key) {
 F64YamlResult yaml_f64(Yaml y, const char *key) {
     F64YamlResult r = {0};
     const char *vs, *ve;
-    if (!find_yaml_key(y.raw, key, &vs, &ve)) {
+    char quote;
+    if (!find_yaml_key(y.raw, key, &vs, &ve, &quote)) {
         r.is_err = 1; r.err = make_err(YAML_ERR_MISSING, key); return r;
     }
     char *end; errno = 0;
@@ -256,7 +358,8 @@ F64YamlResult yaml_f64(Yaml y, const char *key) {
 BoolYamlResult yaml_bool(Yaml y, const char *key) {
     BoolYamlResult r = {0};
     const char *vs, *ve;
-    if (!find_yaml_key(y.raw, key, &vs, &ve)) {
+    char quote;
+    if (!find_yaml_key(y.raw, key, &vs, &ve, &quote)) {
         r.is_err = 1; r.err = make_err(YAML_ERR_MISSING, key); return r;
     }
     size_t len = (size_t)(ve - vs);
@@ -297,7 +400,8 @@ static int yaml_is_seq_item(const char *line, const char *end) {
 YamlArrayResult yaml_arr(Yaml y, const char *key) {
     YamlArrayResult r = {0};
     const char *vs, *ve;
-    if (!find_yaml_key(y.raw, key, &vs, &ve)) {
+    char quote;
+    if (!find_yaml_key(y.raw, key, &vs, &ve, &quote)) {
         r.is_err = 1; r.err = make_err(YAML_ERR_MISSING, key); return r;
     }
 
@@ -327,21 +431,16 @@ YamlArrayResult yaml_arr(Yaml y, const char *key) {
             if (eol > ve) eol = ve;
             /* Trim trailing whitespace */
             while (eol > item && (*(eol - 1) == ' ' || *(eol - 1) == '\t')) eol--;
-            size_t len = eol > item ? (size_t)(eol - item) : 0;
-            char *val = (char *)malloc(len + 1);
+            if (eol < item) eol = item;
+            const char q = strip_quotes(&item, &eol);
+            TkStrBuf b = TK_STRBUF_INIT;
+            append_unquoted(&b, item, eol, q);
+            char *val = strbuf_take(&b);
             if (!val) {
                 /* 121.41: this was unchecked -- memcpy through NULL. */
                 for (uint64_t i = 0; i < idx; i++) free((char *)arr[i].raw);
                 free(arr);
                 r.is_err = 1; r.err = make_err(YAML_ERR_PARSE, "oom"); return r;
-            }
-            memcpy(val, item, len);
-            val[len] = '\0';
-            /* Strip quotes */
-            if (len >= 2 && ((val[0] == '"' && val[len - 1] == '"') ||
-                             (val[0] == '\'' && val[len - 1] == '\''))) {
-                memmove(val, val + 1, len - 2);
-                val[len - 2] = '\0';
             }
             arr[idx].raw = val;
             idx++;
@@ -695,6 +794,176 @@ static void ys_line(YSink *o, int indent) {
     }
 }
 
+/*
+ * 127.640: a JSON string as a YAML scalar.  json_to_yaml_r copied the bytes
+ * between the quotes: escapes stayed as escape text ("\u00e9" gave \u00e9 in
+ * a plain scalar, where YAML has no escapes), a key's \" ended the key scan and
+ * lost the rest of the document, and the strings "true", "42", "" and "#x"
+ * were written plain, where YAML reads a bool, a number, null and a comment.
+ *
+ * The string is walked as code points, twice, with no allocation: js_plain
+ * decides whether the text can stand as a plain scalar, and ys_string writes
+ * it, plain or double-quoted.  Every escape written (\" \\ \b \f \n \r \t
+ * \uXXXX) means the same in YAML and in JSON.
+ */
+
+/* What the walk reads: the body of a JSON string, up to its closing quote and
+ * with its escapes decoded, or (127.703, yaml.enc) a str as it is. */
+typedef enum { SRC_JSON, SRC_STR } StrSrc;
+
+static int js_end(const char *p, StrSrc src) {
+    return *p == '\0' || (src == SRC_JSON && *p == '"');
+}
+
+/* The next code point at *pp (not at the end), a JSON string's escapes decoded
+ * and a surrogate pair joined; *pp moves past it.  A byte that is not part of
+ * well-formed UTF-8 is returned as 0x110000 + byte: it is passed through. */
+#define JS_RAW 0x110000u
+
+static uint32_t js_next(const char **pp, StrSrc src) {
+    const unsigned char *p = (const unsigned char *)*pp;
+    if (*p == '\\' && src == SRC_JSON) {
+        const char c = (char)p[1];
+        *pp += c ? 2 : 1;
+        switch (c) {
+        case 'b': return '\b';
+        case 'f': return '\f';
+        case 'n': return '\n';
+        case 'r': return '\r';
+        case 't': return '\t';
+        case 'u': break;
+        case 0:   return '\\';
+        default:  return (unsigned char)c;       /* \" \\ \/ */
+        }
+        long cp = strbuf_hex4_(*pp);
+        if (cp < 0) return 'u';                 /* refused by yaml_json_check */
+        *pp += 4;
+        if (cp >= 0xD800 && cp <= 0xDBFF && (*pp)[0] == '\\' && (*pp)[1] == 'u') {
+            const long lo = strbuf_hex4_(*pp + 2);
+            if (lo >= 0xDC00 && lo <= 0xDFFF) {
+                cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
+                *pp += 6;
+            }
+        }
+        return (uint32_t)cp;
+    }
+    if (*p < 0x80) { (*pp)++; return *p; }
+    int n = *p >= 0xF0 && *p <= 0xF4 ? 3 : *p >= 0xE0 && *p < 0xF0 ? 2
+          : *p >= 0xC2 && *p < 0xE0 ? 1 : 0;
+    uint32_t cp = n == 3 ? *p & 0x07u : n == 2 ? *p & 0x0Fu : *p & 0x1Fu;
+    for (int i = 1; i <= n; i++) {
+        if ((p[i] & 0xC0) != 0x80) { n = 0; break; }
+        cp = cp << 6 | (p[i] & 0x3Fu);
+    }
+    if (n == 0 || (n == 2 && (cp < 0x800 || (cp >= 0xD800 && cp <= 0xDFFF)))
+        || (n == 3 && (cp < 0x10000 || cp > 0x10FFFF))) {
+        (*pp)++;
+        return JS_RAW + *p;
+    }
+    *pp += n + 1;
+    return cp;
+}
+
+/* 1 when YAML does not allow the code point as it is (5.1), or one of its
+ * versions reads it as a line break (NEL, LS, PS) or a byte order mark. */
+static int js_must_escape(uint32_t cp) {
+    return cp < 0x20 || (cp >= 0x7F && cp <= 0x9F) || (cp >= 0xD800 && cp <= 0xDFFF)
+        || cp == 0x2028 || cp == 0x2029 || cp == 0xFEFF
+        || cp == 0xFFFE || cp == 0xFFFF;
+}
+
+/* 1 when the string at p, written as a plain scalar, reads back as
+ * the same string in YAML 1.1 and 1.2 and in this file's own readers.  The
+ * test errs towards 0: a string quoted needlessly is still that string.
+ * Refused: the empty string; a character that must be escaped; a first
+ * character that is an indicator, a digit or a sign (numbers, dates and
+ * times, .inf, ~, <<, =); ": ", " #", a leading or trailing space, a trailing
+ * ':'; and the words YAML 1.1 or 1.2 reads as null or a bool.  A key holding
+ * any ':' is refused too, since find_yaml_key and yaml_to_json end a plain
+ * key at its first ':'. */
+static int js_plain(const char *p, StrSrc src, int key) {
+    static const char *const words[] = {
+        "true", "false", "null", "yes", "no", "on", "off", "y", "n"
+    };
+    char w[6];                       /* the text, lower-cased, while short */
+    size_t n = 0;
+    uint32_t prev = 0;
+    while (!js_end(p, src)) {
+        const uint32_t cp = js_next(&p, src);
+        if (js_must_escape(cp)) return 0;
+        if (n == 0 && cp < 0x80 && strchr("-?:,[]{}#&*!|>'\"%@`=~<+. 0123456789", (int)cp))
+            return 0;
+        if (cp == ':' && key) return 0;
+        if ((prev == ':' && cp == ' ') || (prev == ' ' && cp == '#')) return 0;
+        if (n < sizeof w) w[n] = cp < 0x80 ? (char)tolower((int)cp) : '?';
+        n++;
+        prev = cp;
+    }
+    if (n == 0 || prev == ' ' || prev == ':') return 0;
+    if (n < sizeof w) {
+        w[n] = '\0';
+        for (size_t i = 0; i < sizeof words / sizeof *words; i++)
+            if (strcmp(w, words[i]) == 0) return 0;
+    }
+    return 1;
+}
+
+/* Write the string at p, plain or double-quoted; returns its end. */
+static const char *ys_scalar(YSink *o, const char *p, StrSrc src, int plain) {
+    if (!plain) ys_put(o, "\"", 1);
+    while (!js_end(p, src)) {
+        const char *at = p;
+        const uint32_t cp = js_next(&p, src);
+        char u[8];
+        const char *esc = plain ? NULL
+            : cp == '"' ? "\\\"" : cp == '\\' ? "\\\\" : cp == '\n' ? "\\n"
+            : cp == '\r' ? "\\r" : cp == '\t' ? "\\t" : cp == '\b' ? "\\b"
+            : cp == '\f' ? "\\f" : NULL;
+        if (!esc && js_must_escape(cp)) {
+            snprintf(u, sizeof u, "\\u%04x", (unsigned)(cp & 0xFFFFu));
+            esc = u;
+        }
+        if (esc) { ys_put(o, esc, tk_strlen(esc)); continue; }
+        if (*at != '\\') { ys_put(o, at, (size_t)(p - at)); continue; }
+        /* a JSON escape whose character stands for itself in YAML, or a
+         * backslash in plain text */
+        char enc[8];
+        TkStrBuf b = { enc, 0, sizeof enc, 0 };
+        strbuf_append_utf8(&b, cp);
+        ys_put(o, enc, b.len);
+    }
+    if (!plain) ys_put(o, "\"", 1);
+    return p;
+}
+
+/* Write the JSON string whose opening quote is at *pp; *pp moves past it. */
+static void ys_string(YSink *o, const char **pp, int key) {
+    const char *p = *pp + 1;
+    p = ys_scalar(o, p, SRC_JSON, js_plain(p, SRC_JSON, key));
+    *pp = *p == '"' ? p + 1 : p;
+}
+
+/*
+ * yaml_enc — a string as a YAML scalar that reads back as the same string.
+ *
+ * 127.703: it put quotes round a value and escaped nothing inside them, so a
+ * quoted C:\new\table came back from yaml_str with a line break and a tab once
+ * yaml_str decoded escapes (127.640); and true, 42 and "- x" were left plain.
+ * It now writes with yaml_from_json's writer.  The caller pastes the text
+ * where it likes, so it must be good as a key and inside [...] or {...} too:
+ * a value holding any of the characters below is quoted, as it always was,
+ * where yaml_from_json writes http://x plain.
+ */
+const char *yaml_enc(const char *v) {
+    if (!v) return "null";
+    const int plain = !strpbrk(v, ":#[]{},&*!|>'\"%@\n")
+                      && js_plain(v, SRC_STR, 1);
+    TkStrBuf ob = TK_STRBUF_INIT;
+    YSink o = { &ob, 0, SIZE_MAX, YJ_OK, 0 };
+    ys_scalar(&o, v, SRC_STR, plain);
+    return seal_buf(&ob, 0, "\"\"");
+}
+
 /* Recursive JSON-to-YAML with indentation.
  *
  * 127.542: every loop iteration below must consume input.  An element that
@@ -731,13 +1000,9 @@ static void json_to_yaml_r(const char **pp, YSink *o, int indent) {
             /* Key */
             p = json_skip_ws(p);
             if (*p != '"') break;
-            p++;
-            const char *ks = p;
-            while (*p && *p != '"') p++;
             ys_line(o, indent);
-            ys_put(o, ks, (size_t)(p - ks));
+            ys_string(o, &p, 1);
             ys_put(o, ": ", 2);
-            if (*p == '"') p++;
             p = json_skip_ws(p);
             if (*p == ':') p++;
             p = json_skip_ws(p);
@@ -778,11 +1043,7 @@ static void json_to_yaml_r(const char **pp, YSink *o, int indent) {
     }
 
     if (*p == '"') {
-        p++;
-        const char *vs = p;
-        while (*p && !(*p == '"' && *(p - 1) != '\\')) p++;
-        ys_put(o, vs, (size_t)(p - vs));
-        if (*p == '"') p++;
+        ys_string(o, &p, 0);
         *pp = p;
         return;
     }
@@ -864,6 +1125,34 @@ const char *yaml_from_json(const char *json) {
     return r.is_err ? NULL : r.ok;
 }
 
+/* Append the scalar s..e as JSON (127.640: a quoted scalar is a string, its
+ * escapes decoded and written as JSON's; a plain one is a number, true, false
+ * or null when it is written as JSON writes them, else a string).  Until then
+ * "42" in quotes became the number 42, and a plain 1.2.3, or a string holding
+ * a quote or a backslash, made text that is not JSON. */
+static void tojson_scalar(TkStrBuf *ob, const char *s, const char *e, int key) {
+    const char q = strip_quotes(&s, &e);
+    const size_t n = (size_t)(e - s);
+    if (!q && !key && n > 0) {
+        YCheck c;
+        const char *p = s;
+        if ((n == 4 && strncmp(s, "true", 4) == 0)
+            || (n == 5 && strncmp(s, "false", 5) == 0)
+            || (n == 4 && strncmp(s, "null", 4) == 0)
+            || (yc_number(&c, &p) && p == e)) {
+            strbuf_appendn(ob, s, n);
+            return;
+        }
+    }
+    TkStrBuf b = TK_STRBUF_INIT;
+    append_unquoted(&b, s, e, q);
+    if (b.oom) ob->oom = 1;
+    strbuf_putc(ob, '"');
+    strbuf_append_json(ob, strbuf_cstr(&b));
+    strbuf_putc(ob, '"');
+    strbuf_free(&b);
+}
+
 /*
  * yaml_to_json — convert simple YAML back to JSON.
  * Handles flat mappings and simple sequences.
@@ -876,7 +1165,12 @@ const char *yaml_to_json(const char *yaml_str) {
 
     /* Detect if top-level is a sequence or mapping */
     const char *first_line = skip_inline_ws(p);
-    if (*first_line == '-') {
+    if (first_line[0] == '[' && first_line[1] == ']'
+        && *json_skip_ws(first_line + 2) == '\0') {
+        /* The whole document is [], as yaml_from_json writes an empty array;
+         * it came back as {} until 127.640. */
+        strbuf_appendn(&ob, "[]", 2);
+    } else if (*first_line == '-') {
         /* Sequence */
         strbuf_appendf(&ob, "[");
         int first = 1;
@@ -889,32 +1183,9 @@ const char *yaml_to_json(const char *yaml_str) {
                 if (!first) strbuf_appendf(&ob, ",");
                 first = 0;
                 const char *item = skip_inline_ws(line + 1);
-                if (*item == ' ') item++;
                 const char *ie = eol;
                 while (ie > item && (*(ie - 1) == ' ' || *(ie - 1) == '\t')) ie--;
-                /* Check if numeric/bool/null */
-                int is_num = 1;
-                const char *check = item;
-                if (check < ie && *check == '-') check++;
-                if (check == ie) is_num = 0;
-                while (check < ie) {
-                    if (*check != '.' && !isdigit((unsigned char)*check)) { is_num = 0; break; }
-                    check++;
-                }
-                size_t ilen = (size_t)(ie - item);
-                int is_bool = (ilen == 4 && strncmp(item, "true", 4) == 0) ||
-                              (ilen == 5 && strncmp(item, "false", 5) == 0) ||
-                              (ilen == 4 && strncmp(item, "null", 4) == 0);
-                if (is_num || is_bool) {
-                    strbuf_appendf(&ob, "%.*s", (int)ilen, item);
-                } else {
-                    /* Strip quotes if present */
-                    if (ilen >= 2 && ((*item == '"' && *(ie - 1) == '"') ||
-                                      (*item == '\'' && *(ie - 1) == '\''))) {
-                        item++; ie--; ilen -= 2;
-                    }
-                    strbuf_appendf(&ob, "\"%.*s\"", (int)ilen, item);
-                }
+                tojson_scalar(&ob, item, ie, 0);
             }
             p = skip_newline(eol);
         }
@@ -928,8 +1199,10 @@ const char *yaml_to_json(const char *yaml_str) {
             const char *eol = find_eol(line);
             if (line >= eol) { p = skip_newline(eol); continue; }
 
-            /* Find colon */
-            const char *colon = line;
+            /* Find the colon after the key; one inside a quoted key is text */
+            const char *colon = NULL;
+            if (*line == '"' || *line == '\'') colon = quoted_end(line, eol);
+            if (!colon) colon = line;
             while (colon < eol && *colon != ':') colon++;
             if (colon >= eol) { p = skip_newline(eol); continue; }
 
@@ -939,34 +1212,14 @@ const char *yaml_to_json(const char *yaml_str) {
             /* Key */
             const char *ke = colon;
             while (ke > line && (*(ke - 1) == ' ' || *(ke - 1) == '\t')) ke--;
-            strbuf_appendf(&ob, "\"%.*s\":", (int)(ke - line), line);
+            tojson_scalar(&ob, line, ke, 1);
+            strbuf_putc(&ob, ':');
 
             /* Value */
             const char *vs = skip_inline_ws(colon + 1);
             const char *ve = eol;
             while (ve > vs && (*(ve - 1) == ' ' || *(ve - 1) == '\t')) ve--;
-            /* Strip quotes */
-            size_t vlen = (size_t)(ve - vs);
-            if (vlen >= 2 && ((*vs == '"' && *(ve - 1) == '"') ||
-                              (*vs == '\'' && *(ve - 1) == '\''))) {
-                vs++; ve--; vlen -= 2;
-            }
-            int is_num = 1;
-            const char *check = vs;
-            if (check < ve && *check == '-') check++;
-            if (check == ve) is_num = 0;
-            while (check < ve) {
-                if (*check != '.' && !isdigit((unsigned char)*check)) { is_num = 0; break; }
-                check++;
-            }
-            int is_bool = (vlen == 4 && strncmp(vs, "true", 4) == 0) ||
-                          (vlen == 5 && strncmp(vs, "false", 5) == 0) ||
-                          (vlen == 4 && strncmp(vs, "null", 4) == 0);
-            if (is_num || is_bool) {
-                strbuf_appendf(&ob, "%.*s", (int)vlen, vs);
-            } else {
-                strbuf_appendf(&ob, "\"%.*s\"", (int)vlen, vs);
-            }
+            tojson_scalar(&ob, vs, ve, 0);
 
             p = skip_newline(eol);
         }

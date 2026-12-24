@@ -584,13 +584,14 @@ point returns an int or a handle -- so only its readers change.  Every str
 sealed copy (`tks_dup` of the C-string length) made in the glue; a cell
 whose four strings cannot all be made no longer frees the ones that were.
 `ocr.languages` used to hand toke `ocr.c`'s static list buffer itself, which
-every `ocr_languages()` call (`ocr.setlanguages` makes one) clears and
-refills under a string the program still held; it is now a copy.
+every `ocr_languages()` call (a language check makes one) cleared and
+refilled under a string the program still held; it is now a copy, and since
+127.646 the list is written to the caller's buffer and there is no static.
 `ocr.engine` and `xlsx.datesystem` stay string literals.  Left as they are,
 on purpose: the workbook's names, rels, shared strings and cells (the book's
 and sheet's own malloc'd storage, freed by `xlsx_close` / `xlsx_sheet_free`),
 the runs' text and the `ocr_page_text` join (freed by `ocr_page_free` and the
-glue), `ocr.c`'s static error and language buffers, and `log.c`'s strdup'd
+glue), `ocr.c`'s static error buffer, and `log.c`'s strdup'd
 sink paths, split dir/stem/ext and redacted copies (the log's own storage).
 `test-stdlib-log` links `str.c`; the hand-built harnesses that compiled
 `log.c` or `ocr.c` without it (C205, and C033's `-U__APPLE__` no-engine
