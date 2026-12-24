@@ -8710,8 +8710,8 @@ int map_lit_typed_empty(const Node *n) {
  * can lay out and the callee is a user function -- a local one (or a function
  * value) whose type infer() knows, or `alias.fn` from a user module's
  * interface.  A std.* callee and a map lookup's miss are judged below
- * (reraise_named_check, reraise_map_miss_check).  `!$none`, `!str` and a type the
- * checker cannot resolve are not judged.
+ * (reraise_named_check, reraise_map_miss_check).  `!$none` keeps no payload, so
+ * any error goes into it; a type the checker cannot resolve is not judged.
  *
  * No `fix`: the repair is a choice -- declare the function with the callee's
  * error type, or match the error and return a value of this function's type.
@@ -8785,10 +8785,9 @@ static int reraise_records_agree(const Type *a, const Type *b) {
  * and `e.code` trapped RT005 (127.631).  A record or a str error cannot
  * become a variant of a sum or a record of another layout, nor can a variant
  * of a different sum become one of this sum's, any more than a user error
- * can (127.225): E4076, judged as the user -> user re-raise is.  A std SUM
- * into a record (`file.read(p)!$configerr`) arrives as the same nil and is
- * NOT judged yet: ooke's sources use it at 15 sites whose callers read no
- * field, and they migrate first (127.696).  The error type of a std call is
+ * can (127.225): E4076, judged as the user -> user re-raise is.  So is a sum
+ * into a record (`file.read(p)!$configerr`, the same nil), and a str, a scalar
+ * or `$none` on either side (127.696).  The error type of a std call is
  * its interface's "error" key or the spelling after '!'; of any other operand
  * that is not a call (`let r=toml.load(s); r!$serr`), the union type the
  * checker gave it.  A record whose fields have the same types in the same
