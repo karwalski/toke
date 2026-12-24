@@ -21,7 +21,9 @@
  * EMFILE or ENFILE the loop closes the spare, accepts the waiting connection
  * into the slot that frees, refuses it (plain HTTP: a 503 with
  * `Connection: close`; TLS: a close, as no handshake can be afforded) and
- * takes the spare back.  Each pending connection is therefore one event and
+ * takes the spare back (when the spare can be taken back beside that
+ * connection, a descriptor has freed meanwhile, and it is served instead).
+ * Each pending connection is therefore one event and
  * one refusal, the listener stops being readable, and the loop sleeps in
  * poll()/accept() until the next connection: no spin, no timer.  The client
  * learns at once that the server is out of descriptors instead of waiting in
@@ -131,6 +133,17 @@ static inline void tk_accept_report_start(TkAcceptGuard *g, int err)
     fflush(stderr);
 }
 
+/* A connection was accepted: end the episode, if one is in progress. */
+static inline void tk_accept_report_end(TkAcceptGuard *g)
+{
+    if (!g->exhausted) return;
+    fprintf(stderr, "DIAGNOSTIC: kind=accept_resumed server=%s refused=%llu\n",
+            g->server, g->refused);
+    fflush(stderr);
+    g->exhausted = 0;
+    g->refused   = 0;
+}
+
 /* Refuse the connection on fd: say why (best effort, never blocking, never
  * SIGPIPE), stop sending, take what the client already sent so the close is
  * a FIN rather than a reset that could discard the answer, and close. */
@@ -165,17 +178,12 @@ static inline void tk_accept_refuse(TkAcceptGuard *g, int fd)
 static inline int tk_accept(TkAcceptGuard *g, int srv, struct sockaddr *addr,
                             socklen_t *alen, int *wait_ms)
 {
+    const socklen_t cap = alen ? *alen : 0;
     *wait_ms = 0;
     if (g->spare < 0) g->spare = tk_accept_take_spare();
     int fd = accept(srv, addr, alen);
     if (fd >= 0) {
-        if (g->exhausted) {
-            fprintf(stderr, "DIAGNOSTIC: kind=accept_resumed server=%s refused=%llu\n",
-                    g->server, g->refused);
-            fflush(stderr);
-            g->exhausted = 0;
-            g->refused   = 0;
-        }
+        tk_accept_report_end(g);
         return fd;
     }
     int err = errno;
@@ -196,10 +204,19 @@ static inline int tk_accept(TkAcceptGuard *g, int srv, struct sockaddr *addr,
         struct pollfd pf;
         pf.fd = srv; pf.events = POLLIN; pf.revents = 0;
         if (poll(&pf, 1, 0) > 0 && (pf.revents & POLLIN)) {
-            int c = accept(srv, NULL, NULL);
-            if (c >= 0) { tk_accept_refuse(g, c); g->refused++; }
+            if (alen) *alen = cap;
+            int c = accept(srv, addr, alen);
+            if (c >= 0) {
+                /* Descriptors may have freed since the first accept() failed.
+                 * If the spare can be taken back beside this connection they
+                 * have, and the connection is served, not refused. */
+                g->spare = tk_accept_take_spare();
+                if (g->spare >= 0) { tk_accept_report_end(g); return c; }
+                tk_accept_refuse(g, c);
+                g->refused++;
+            }
         }
-        g->spare = tk_accept_take_spare();
+        if (g->spare < 0) g->spare = tk_accept_take_spare();
         if (g->spare >= 0) { errno = EAGAIN; return -1; }
     }
     *wait_ms = TK_ACCEPT_BACKOFF_MS;
