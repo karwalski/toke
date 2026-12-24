@@ -71,10 +71,10 @@ P0/P1" counts only rows whose priority cell states one.
 | 118 | Library corpus: v0.4 rebuild | 1 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 1 |
 | 121 | Security fix backlog (from Epic 120) | 1 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 1 |
 | 122 | Extended security hardening, PQC | 1 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 1 |
-| 127 | Compiler and diagnostic findings | 75 | 8 | 13 | 21 | 3 | 30 | 0 | 2 | 13 |
-| 128 | Training strategy reset | 15 | 0 | 1 | 9 | 4 | 1 | 0 | 8 | 4 |
+| 127 | Compiler and diagnostic findings | 74 | 8 | 13 | 21 | 3 | 29 | 0 | 2 | 13 |
+| 128 | Training strategy reset | 16 | 0 | 1 | 9 | 4 | 2 | 0 | 8 | 4 |
 | 130 | Workspace audit and cleanup | 2 | 0 | 0 | 2 | 0 | 0 | 0 | 0 | 1 |
-| 131 | Token-efficient-by-default toke, corpus rewrite | 31 | 1 | 1 | 22 | 3 | 4 | 0 | 4 | 20 |
+| 131 | Token-efficient-by-default toke, corpus rewrite | 32 | 1 | 1 | 22 | 3 | 5 | 0 | 4 | 20 |
 | 132 | Awareness and discoverability | 9 | 0 | 1 | 7 | 1 | 0 | 0 | 1 | 5 |
 | 133 | Competitive review vs KERN / KERN-py | 3 | 0 | 0 | 3 | 0 | 0 | 0 | 0 | 1 |
 | 134 | ooke uplift and website relaunch | 2 | 0 | 0 | 2 | 0 | 0 | 0 | 0 | 0 |
@@ -82,7 +82,7 @@ P0/P1" counts only rows whose priority cell states one.
 | 138 | loke's 2026-09-27 handoff | 4 | 1 | 1 | 1 | 0 | 1 | 0 | 1 | 1 |
 | 139 | toke-ocr | 10 | 0 | 3 | 3 | 0 | 4 | 0 | 0 | 2 |
 | 140 | Anthropic-terms hold: work Claude does not do, prepared for the owner to run by hand (2026-12-23) | 4 | 0 | 0 | 2 | 0 | 2 | 0 | 1 | 1 |
-| **Total** | | **168** | **10** | **22** | **83** | **11** | **42** | **0** | **17** | **51** |
+| **Total** | | **169** | **10** | **22** | **83** | **11** | **43** | **0** | **17** | **51** |
 
 "Other open" is the status `open`, which the tracker's status list does not define;
 `make check-progress` rejects it (132.139), and the two Epic 128 rows that carry it are
