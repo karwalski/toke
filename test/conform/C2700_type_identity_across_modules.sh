@@ -260,6 +260,65 @@ f=main():i64{io.println("\(fn(r:p.$res):i64{<r.code}(mk()))");<0};
 E
 expect "the own type for the other, in an interpolation" "$(build -O0 pr.tk ipx.tk)" '6:E4031:p.res:res'
 
+# 8. values infer() leaves untyped: of a type whose module is not imported,
+# and arrays and maps of records.  $foo is a type of the program's own.
+for w in "fa pr" "fb qr"; do
+    set -- ${w}
+    cat > "$1.tk" <<E
+m=$1;
+i=x:$2;
+t=\$bo{r:x.\$res;n:i64};
+f=mk():x.\$res{<x.mk()};
+f=bx():\$bo{<\$bo{r:x.mk();n:1}};
+f=arr():@(x.\$res){<@(x.mk())};
+f=mp():@(\$str:x.\$res){<@("k":x.mk())};
+f=may(n:i64):x.\$res!\$str{if(n<0){<\$err("no")};<x.mk()};
+f=fail(n:i64):i64!x.\$bad{let v=x.fail(n)!x.\$bad;<v};
+f=rd(r:x.\$res):i64{<r.code};
+f=rda(r:@(x.\$res)):i64{<r.get(0).code};
+f=rdm(r:@(\$str:x.\$res)):i64{<mt r.get("k"){\$ok:v v.code;\$err:e 0}};
+E
+done
+un() {   # <expected> <statements of main>
+    printf 'm=un;\ni=a:fa;\ni=b:fb;\ni=io:std.io;\nt=$foo{q:$str;w:i64};\nf=lr(r:$foo):i64{<r.w};\nf=main():i64{%s;<0};\n' "$2" > un.tk
+    expect "untyped: $2" "$(build -O0 pr.tk qr.tk fa.tk fb.tk un.tk)" "$1"
+}
+un '7:E4031:pr.res:qr.res' 'let v=a.rd(b.mk())'
+un '7:E4031:qr.res:pr.res' 'let v=b.rd(a.bx().r)'
+un '7:E4031:@(pr.res):@(qr.res)' 'let v=a.rda(b.arr())'
+un '7:E4031:@(str:pr.res):@(str:qr.res)' 'let v=a.rdm(b.mp())'
+un '7:E4031:pr.res:qr.res' 'let r=b.mk();let v=a.rd(r)'
+un '7:E4031:pr.res:qr.res' 'let v=a.rd(b.arr().get(0))'
+un '7:E4031:pr.res:qr.res' 'let v=mt b.may(1){$ok:z a.rd(z);$err:e 0}'
+un '7:E4031:@(pr.res):@(qr.res)' 'let v=a.rda(@(b.mk()))'
+un '7:E4031:@(pr.res):@(qr.res)' 'let l=mut.a.arr();l=b.arr()'
+un '7:E4031:pr.res:qr.res' 'let l=a.arr();let k=l.push(b.mk())'
+un '7:E4031:pr.res:qr.res' 'let l=@(a.mk();b.mk())'
+un '7:E4011:pr.res:qr.res' 'let v=if(true){a.mk()}el{b.mk()}'
+un '7:E4011:pr.res:qr.res' 'let v=mt a.may(1){$ok:z z;$err:e b.mk()}'
+un '7:E4031:foo:pr.res' 'let v=lr(a.mk())'
+un '7:E4031:foo:pr.res' 'let v:$foo=a.mk()'
+un '7:E4031:pr.res:i64' 'let v=a.rd(4)'
+un '16 20
+rc=0' 'io.println("\(a.rd(a.mk())+a.rda(a.arr())+a.rdm(a.mp())+a.rd(a.bx().r)) \(b.rd(b.mk())+b.rda(b.arr())+b.rdm(b.mp())+b.rd(b.bx().r))")'
+un '4 5 4
+rc=0' 'let l=mut.a.arr();l=l.push(a.mk());let r=mt b.may(1){$ok:z z;$err:e b.mk()};let s=if(l.len>1){a.mk()}el{l.get(0)};io.println("\(a.rda(l)) \(b.rd(r)) \(a.rd(s))")'
+di() {   # the same with both owners imported
+    printf 'm=di;\ni=p:pr;\ni=q:qr;\ni=b:fb;\nf=main():i64{%s;<0};\n' "$2" > di.tk
+    expect "imported: $2" "$(build -O0 pr.tk qr.tk fb.tk di.tk)" "$1"
+}
+di '5:E4031:@(q.res):@(p.res)' 'let v=b.rda(p.list())'
+di '5:E4031:q.res:p.res' 'let v=q.rd(p.list().get(0))'
+di '5:E4031:@(q.res):@(p.res)' 'let v:@(q.$res)=p.list()'
+cat > ure.tk <<'E'
+m=ure;
+i=a:fa;
+i=q:qr;
+f=r(n:i64):i64!q.$bad{let v=a.fail(n)!q.$bad;<v};
+f=main():i64{<0};
+E
+expect "a re-raise of an unimported type" "$(build -O0 pr.tk qr.tk fa.tk ure.tk)" '4:E4076:$bad:pr.$bad'
+
 echo
 echo "C2700_type_identity_across_modules: ${PASS} passed, ${FAIL} failed"
 [ "${FAIL}" -eq 0 ]
