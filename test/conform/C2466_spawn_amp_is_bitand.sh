@@ -22,9 +22,9 @@
 #   1. `let spawn=6; sc{ let y=spawn&x; }` builds and prints 2 (and with
 #      spaces, `spawn & x`, and inside a closure in the block);
 #   2. --dump-ast reads it as a BINARY_EXPR, not a SPAWN_EXPR;
-#   3. with no `spawn` declared, `spawn &w` inside `sc` (a let initialiser
-#      and a call argument) is E2038 with the fix `sc w()`, and `spawn &add`
-#      is E2038 without one (127.572; C2309);
+#   3. with no `spawn` declared, `spawn &w` inside `sc` is E2038, with
+#      the fix `sc w()` as a let initialiser and none as the argument of
+#      `r.set`, whose elements are i64; `spawn &add` has none (127.572; C2721);
 #   4. errors: `spawn &w` outside `sc` is E3011 for `spawn`, unchanged; and
 #      `spawn &w|1` inside it (an operand, not a whole expression) is E3011
 #      too (E4031 before, from the old reading `spawn ((&w)|1)`).
@@ -112,8 +112,10 @@ import json,sys
 for l in sys.stdin:
     d=json.loads(l)
     if d["severity"]=="error": print(d["error_code"],d["pos"]["line"],d.get("fix"),end="; ")')"
-[ "${got}" = "E2038 6 sc w(); E2038 6 sc w(); E2038 7 None; " ] \
-    && pass "3 spawn &w: E2038, fix sc w(); spawn &add: E2038, no fix" || fail "3 withdrawn form: [${got}]"
+# `r.set(0;sc w())` stores a handle in an array of i64
+# (E4031), so that spawn carries no fix; `let h=` does.
+[ "${got}" = "E2038 6 None; E2038 6 sc w(); E2038 7 None; " ] \
+    && pass "3 let h=spawn &w: E2038, fix sc w(); as an argument, and spawn &add: no fix" || fail "3 withdrawn form: [${got}]"
 
 # ── 4. unchanged errors ─────────────────────────────────────────────────────
 cat > out.tk <<'TOKE'

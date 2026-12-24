@@ -1,7 +1,7 @@
 {
  "story": "131.52",
  "generator": "scripts/gbnf_gate.py --write-fragments",
- "count": 2785,
+ "count": 2797,
  "fragments": [
   {
    "id": "19d7a1a4de0e",
@@ -8797,6 +8797,66 @@
    "id": "4e6acaa35d8e",
    "src": "diagnostics/D883#0~ws",
    "text": "m=test;\nf=add(a:i64):i64{<a};\nf=main():i64{\n  sc{ let h=spawn&add; };\n  <0\n};\n"
+  },
+  {
+   "id": "ad18c3508baf",
+   "src": "diagnostics/D884#0",
+   "text": "m=test;\nt=$e{c:i64};\nf=bad():i64!$e{<$e{c:1}};\nf=main():i64{\n  sc{ let h=spawn &bad; };\n  <0\n};\n"
+  },
+  {
+   "id": "9d237b50c887",
+   "src": "diagnostics/D884#0~del",
+   "text": "m=test;\nt=$e{c:i64};\nf=bad():i64!$e{$e{c:1}};\nf=main():i64{\n  sc{ let h=spawn &bad; };\n  <0\n};\n"
+  },
+  {
+   "id": "383947b680dc",
+   "src": "diagnostics/D884#0~ins",
+   "text": "m=test;\nt=$e{c:i64};\nf=bad():i64!$e{<$e{c:1}};\nf=main():i64{\n  sc{ let h=spawn &bad; };\n  =<0\n};\n"
+  },
+  {
+   "id": "faa85e6067c5",
+   "src": "diagnostics/D884#0~ws",
+   "text": "m=test;\nt=$e{c:i64};\nf=bad():i64!$e{<$e{c:1}};\nf=main():i64{\n  sc{ let h=spawn &bad; };\n  <0};\n"
+  },
+  {
+   "id": "b90090ad5482",
+   "src": "diagnostics/D885#0",
+   "text": "m=test;\nf=w():i64{<42};\nf=main():i64{\n  sc{ let g=fn():i64{ spawn &w; <1 }; let q=g(); };\n  <0\n};\n"
+  },
+  {
+   "id": "b42271509b2b",
+   "src": "diagnostics/D885#0~del",
+   "text": "m=test;\nf=w():i64<42};\nf=main():i64{\n  sc{ let g=fn():i64{ spawn &w; <1 }; let q=g(); };\n  <0\n};\n"
+  },
+  {
+   "id": "a7605152844f",
+   "src": "diagnostics/D885#0~ins",
+   "text": "m=test;\nf=w():i64{<42};\nf=main():i64{\n  sc{ let g=fn():i64{ ifspawn &w; <1 }; let q=g(); };\n  <0\n};\n"
+  },
+  {
+   "id": "a99577eaf4bb",
+   "src": "diagnostics/D885#0~ws",
+   "text": "m=test;\nf=w():i64{<42};\nf=main():i64{\n  sc{ let g=fn():i64{ spawn &w; <1}; let q=g(); };\n  <0\n};\n"
+  },
+  {
+   "id": "a657c88c4285",
+   "src": "diagnostics/D886#0",
+   "text": "m=test;\nf=w():i64{<42};\nf=main():i64{\n  sc{ {arena spawn &w} };\n  <0\n};\n"
+  },
+  {
+   "id": "fe25be5decb3",
+   "src": "diagnostics/D886#0~del",
+   "text": "m=test;\nf=w():i64{<42};\nf=main():i64{\n  c{ {arena spawn &w} };\n  <0\n};\n"
+  },
+  {
+   "id": "5124c819019f",
+   "src": "diagnostics/D886#0~ins",
+   "text": "m=test;\nf=w():i64{<42};\nf=mai@n():i64{\n  sc{ {arena spawn &w} };\n  <0\n};\n"
+  },
+  {
+   "id": "0487e3a990b4",
+   "src": "diagnostics/D886#0~ws",
+   "text": "m=test;\nf=w():i64{<42};\nf=main():i64{\n  sc{ {arena spawn &w} };\n  <0};\n"
   },
   {
    "id": "6b6a46956827",

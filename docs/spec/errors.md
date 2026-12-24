@@ -75,7 +75,7 @@ source and `docs/reference/errors.md` by `python3 scripts/check_error_codes.py
 | E2035 | error | parse | Malformed version string in import | D014 |
 | E2036 | error | parse | No compatible version found | -- |
 | E2037 | error | parse | Version conflict between imports | -- |
-| E2038 | error | type_check | Withdrawn concurrency surface: `std.task` or `spawn` | D880-D883, C2309 |
+| E2038 | error | type_check | Withdrawn concurrency surface: `std.task` or `spawn` | D880-D886, C2309, C2721 |
 | W2038 | warning | parse | Module name normalised from wrong capitalisation | n/s |
 | E3011 | error | name_resolution | Identifier not declared | -- |
 | E3012 | error | name_resolution | Identifier already declared in this scope | -- |

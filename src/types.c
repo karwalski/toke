@@ -7923,14 +7923,19 @@ static void withdrawn_import(Ctx *cx, const Node *imp) {
               "expected", "sc", "got", "std.task", (const char *)NULL);
 }
 /* 1 when `call` is `alias.f(..)` with `alias` the std.task import. */
-static int withdrawn_call(Ctx *cx, const Node *call) {
+static int is_withdrawn_call(Ctx *cx, const Node *call) {
     const Node *cal = call->child_count > 0 ? call->children[0] : NULL;
     if (!cal || cal->kind != NODE_FIELD_EXPR || cal->child_count < 2
         || !cal->children[0] || !cal->children[1]
         || cal->children[0]->kind != NODE_IDENT) return 0;
     char ab[128], pb[256]; TOKSTR(ab, cx->src, cal->children[0]);
     const char *mp = import_module_path(cx, ab, pb, sizeof pb);
-    if (!mp || strcmp(mp, "std.task") != 0 || alias_shadowed(cx, cal->children[0])) return 0;
+    return mp && strcmp(mp, "std.task") == 0 && !alias_shadowed(cx, cal->children[0]);
+}
+/* Report such a call; 1 when `call` is one. */
+static int withdrawn_call(Ctx *cx, const Node *call) {
+    if (!is_withdrawn_call(cx, call)) return 0;
+    const Node *cal = call->children[0];
     if (!tc_first_report(cx, call)) return 1;
     static const char *const repl[][2] = {
         { "scope",    "open a block, `sc{..}`: it needs no handle" },
@@ -7977,9 +7982,11 @@ static int spawn_operand_text(Ctx *cx, const Node *sp, char *buf, size_t sz) {
     return 1;
 }
 /* `spawn X`.  The `fix` is `sc X()` (`sc name()` for `&name`), only where X is
- * a name or a closure literal of a function taking no parameters.  A function
- * that needs arguments, or `spawn w()`, which ran w on this thread, has no
- * single rewrite, and `sc mk(4)()` does not lower yet (127.713). */
+ * a name or a closure literal of a function taking no parameters and the task
+ * expression is legal in the place the spawn stands (spawn_fix_legal).  A
+ * function that needs arguments, or `spawn w()`, which ran w on this thread,
+ * has no single rewrite, and `sc mk(4)()` does not lower yet (127.713). */
+static int spawn_fix_legal(Ctx *cx, const Node *sp, const Node *x);
 static void withdrawn_spawn(Ctx *cx, const Node *node) {
     const Node *x = node->child_count > 0 ? node->children[0] : NULL;
     const Type *t = x ? infer(cx, x) : NULL;
@@ -7988,7 +7995,7 @@ static void withdrawn_spawn(Ctx *cx, const Node *node) {
     char xt[256], fix[272]; fix[0] = '\0';
     if (x && func_has_sig(t) && t->field_count == 0 &&
         (x->kind == NODE_IDENT || x->kind == NODE_FUNC_REF || x->kind == NODE_CLOSURE) &&
-        spawn_operand_text(cx, node, xt, sizeof xt))
+        spawn_operand_text(cx, node, xt, sizeof xt) && spawn_fix_legal(cx, node, x))
         snprintf(fix, sizeof fix, "sc %s()", xt);
     const char *msg = "`spawn` is withdrawn: `sc` starts a task, and its operand "
                       "is the call the task makes, `sc f(x)`";
@@ -12366,24 +12373,122 @@ static int sc_has_forms(const Node *n, int d) {
     for (int i = 0; i < n->child_count; i++) if (sc_has_forms(n->children[i], d + 1)) return 1;
     return 0;
 }
-static void sc_rules(Ctx *cx, const Node *root) {
-    ScRules sr; memset(&sr, 0, sizeof sr);
-    sr.cx = cx; sr.root = root;
+static int sc_rules_init(ScRules *sr, Ctx *cx, const Node *root) {
+    memset(sr, 0, sizeof *sr);
+    sr->cx = cx; sr->root = root;
     int nn = sc_count(root, 0);
     unsigned cap = 16;
     while (cap < (unsigned)nn * 2u + 16u && cap < (1u << 30)) cap <<= 1;
-    sr.par.k = (const Node **)arena_alloc(cx->env->arena, (size_t)cap * sizeof(Node *));
-    sr.par.v = (const Node **)arena_alloc(cx->env->arena, (size_t)cap * sizeof(Node *));
-    if (!sr.par.k || !sr.par.v) return;
-    memset((void *)sr.par.k, 0, (size_t)cap * sizeof(Node *));
-    sr.par.cap = cap;
-    sc_par_fill(&sr.par, root, 0);
+    sr->par.k = (const Node **)arena_alloc(cx->env->arena, (size_t)cap * sizeof(Node *));
+    sr->par.v = (const Node **)arena_alloc(cx->env->arena, (size_t)cap * sizeof(Node *));
+    if (!sr->par.k || !sr->par.v) return 0;
+    memset((void *)sr->par.k, 0, (size_t)cap * sizeof(Node *));
+    sr->par.cap = cap;
+    sc_par_fill(&sr->par, root, 0);
+    return 1;
+}
+static void sc_rules(Ctx *cx, const Node *root) {
+    ScRules sr;
+    if (!sc_rules_init(&sr, cx, root)) return;
     ScWhere w = { NULL, 1 };
     for (int i = 0; i < root->child_count; i++) {
         const Node *c = root->children[i];
         if (c && c->kind == NODE_MODULE) { sc_walk_kids(&sr, c, 0, w, 0); continue; }
         sc_walk(&sr, c, w, 0);
     }
+}
+
+/* ── 127.572: is `sc X()` legal where `spawn X` stands? ─────────────────────
+ *
+ * The `fix` of E2038 must be right wherever it is offered, and the rules above
+ * judge a task expression more strictly than anything judged a spawn, whose
+ * handle was a plain i64.  So it is offered only where
+ *   - the task's result type is known (E9036) and not fallible (E4084);
+ *   - it is a statement of its own or the initialiser of an un-annotated,
+ *     immutable `let` (E4031, E4083);
+ *   - the innermost `sc` block is its own function body's, with no {arena}
+ *     block between (E4082, E5003);
+ *   - each use of that `let` can read a handle: the call `h()`, or the operand
+ *     of a withdrawn `task.*` call, whose own E2038 says to write `h()`; not in
+ *     a closure or as the call of another task (E4083).
+ * Everywhere else E2038 stands without a fix. */
+
+/* Does calling X on a task give a result that is known and cannot fail?  The
+ * question is put to the inference of the rewrite itself, `sc X()`. */
+static Node *sx_node(Arena *A, NodeKind k, const Node *at, int kids) {
+    Node *n = (Node *)arena_alloc(A, sizeof(Node));
+    if (!n) return NULL;
+    memset(n, 0, sizeof *n);
+    n->kind = k; n->start = at->start; n->line = at->line; n->col = at->col;
+    n->tok_start = at->tok_start; n->tok_len = at->tok_len;
+    if (kids > 0) {
+        n->children = (Node **)arena_alloc(A, (size_t)kids * sizeof(Node *));
+        if (!n->children) return NULL;
+        n->child_count = n->child_cap = kids;
+    }
+    return n;
+}
+static int spawn_result_ok(Ctx *cx, const Node *x) {
+    Arena *A = cx->env->arena;
+    Node *cal = (Node *)x;
+    if (x->kind == NODE_FUNC_REF) {
+        cal = sx_node(A, NODE_IDENT, x, 0);
+        if (cal && x->child_count > 0) {                       /* &alias.f */
+            Node *fe = sx_node(A, NODE_FIELD_EXPR, x, 2);
+            if (fe) { fe->children[0] = cal; fe->children[1] = x->children[0]; }
+            cal = fe;
+        }
+    }
+    Node *call = cal ? sx_node(A, NODE_CALL_EXPR, x, 1) : NULL;
+    Node *task = call ? sx_node(A, NODE_SC_TASK_EXPR, x, 1) : NULL;
+    if (!task) return 0;
+    call->children[0] = cal; task->children[0] = call;
+    int herr = cx->had_error, fec = cx->fn_error_count, rc = cx->reported_count;
+    int sup = diag_suppressed();
+    struct Type *xr = x->rtype;
+    diag_suppress(1);
+    const Type *t = infer(cx, task);
+    diag_suppress(sup);
+    ((Node *)x)->rtype = xr;
+    cx->had_error = herr; cx->fn_error_count = fec; cx->reported_count = rc;
+    const Type *r = t && t->kind == TY_TASK ? t->elem : NULL;
+    return sc_result_known(r) && r->kind != TY_ERROR_TYPE;
+}
+/* Every use of the `let` `b` under `n` can read a task handle. */
+static int spawn_uses_ok(ScRules *sr, const Node *b, const Node *n, int d) {
+    if (!n) return 1;
+    if (d > 2000) return 0;
+    if (n->kind == NODE_IDENT && n != b->children[0]
+        && ident_same(n, sr->cx->src, sr->cx->src + b->children[0]->tok_start, b->children[0]->tok_len)
+        && sc_binder(sr, n) == b) {
+        const Node *p = sc_parent(sr, n), *pp = sc_parent(sr, p);
+        if (!p || p->kind != NODE_CALL_EXPR || sc_fn_root(sr, n) != sc_fn_root(sr, b)) return 0;
+        if (p->children[0] == n ? p->child_count != 1 || (pp && pp->kind == NODE_SC_TASK_EXPR)
+                                : !is_withdrawn_call(sr->cx, p)) return 0;
+    }
+    for (int i = 0; i < n->child_count; i++)
+        if (!spawn_uses_ok(sr, b, n->children[i], d + 1)) return 0;
+    return 1;
+}
+static int spawn_fix_legal(Ctx *cx, const Node *sp, const Node *x) {
+    ScRules sr;
+    if (!spawn_result_ok(cx, x) || !sc_rules_init(&sr, cx, cx->root)) return 0;
+    int in_arena = 0;
+    const Node *blk = sc_task_block(&sr, sp, &in_arena), *p = sc_parent(&sr, sp);
+    if (!blk || in_arena || !p) return 0;
+    /* `&w` names the function even where a local `w` hides it from `w()`. */
+    if (x->kind == NODE_FUNC_REF
+        && tk_binder_at(cx->root, cx->src, x, cx->src + x->tok_start, x->tok_len, NULL)) return 0;
+    if (p->kind == NODE_BIND_STMT)
+        return p->child_count == 2 && p->children[1] == sp && p->children[0]
+            && spawn_uses_ok(&sr, p, blk, 0);
+    if (p->kind != NODE_EXPR_STMT) return 0;
+    /* A statement whose value nothing takes: not the tail of an `if` or `mt`
+     * that stands as a value. */
+    for (p = sc_parent(&sr, p); p && p != blk; p = sc_parent(&sr, p))
+        if (p->kind != NODE_STMT_LIST && p->kind != NODE_EXPR_STMT
+            && p->kind != NODE_IF_STMT && p->kind != NODE_LOOP_STMT) return 0;
+    return p == blk;
 }
 
 /* 127.571: see types.h. */

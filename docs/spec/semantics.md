@@ -937,7 +937,11 @@ of `spawn X` depends on the type of `X` (*implemented by 127.572*):
 - an `i=..:std.task;` import, and each `task.*` call through such an alias,
   with no `fix` (the rewrite moves statements into a block);
 - `spawn X`, with the `fix` `sc name()` when `X` is `&name` and `sc X()` when
-  `X` is a name or a closure literal, where the checker types `X` as `():T`;
+  `X` is a name or a closure literal, where the checker types `X` as `():T`,
+  `T` is known and is not an error union, and the task expression is legal
+  where the `spawn` stands: a statement, or the initialiser of an un-annotated
+  `let` whose every use can read a handle, with no closure or `{arena}` block
+  between it and its `sc` block (rules 7.1.3, 7.1.6, 7.1.7 and 7.1.9);
   no `fix` otherwise. (`X` a call or an element, `spawn mk(4)`, has none
   because calling a call's result directly does not lower yet: 127.713.)
 

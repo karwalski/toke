@@ -493,9 +493,14 @@ names its replacement:
 | `task.cancel(s)` | no replacement: every task started runs to its end |
 
 **Fix:** `spawn X` carries `sc name()` when `X` is `&name`, and `sc X()` when
-`X` is a name or a closure literal, where that function takes no parameters.
-There is no `fix` for any other operand, the import or a `task.*` call: the
-rewrite needs arguments, or moves statements into a block.
+`X` is a name or a closure literal, where that function takes no parameters,
+cannot fail, and the task is legal where the `spawn` stands: a statement of its
+own, or a `let` with no annotation whose uses can read a handle, directly in an
+`sc` block of the same function body. There is no `fix` anywhere else, or for
+any other operand, the import or a `task.*` call: a fallible task's result has
+to be read ([E4084](#e4084)), a closure needs an `sc` block of its own
+([E4082](#e4082)), an `{arena}` block has to hold the whole `sc` block, and the
+rest needs arguments or moves statements into a block.
 
 <!-- skip-check -->
 ```text
