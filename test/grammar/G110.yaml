@@ -1,9 +1,8 @@
 id: G110
 series: G
-description: "Staging: the withdrawn spawn form (spawn then & or an identifier) still parses inside sc and takes the unchanged std.task path until 127.572 makes it E2038 (127.569)"
+description: "The withdrawn spawn form (spawn then & or an identifier) still parses inside sc, so that each use gets one E2038 from the checker and no parse error (127.569, 127.572)"
 input: |
   m=test;
-  i=task:std.task;
   f=w():i64{<42};
   f=mk(k:i64):():i64{<fn():i64{<k}};
   f=main():i64{
@@ -11,6 +10,6 @@ input: |
     sc{ let a=spawn &w; let b=spawn g; let c=spawn mk(1); let d=spawn fn():i64{<1}; };
     <0
   };
-expected_exit_code: 0
-expected_error_codes: []
-expected_absent_codes: ["E2002", "E2003", "E9036", "E4081"]
+expected_exit_code: 1
+expected_error_codes: ["E2038"]
+expected_absent_codes: ["E2002", "E2003", "E3011", "E9036", "E4081"]

@@ -25,7 +25,7 @@ API reference for every module in the toke standard library. Each page documents
 - [std.option](/docs/stdlib/option/) -- the `T!$none` convention for a value that may be absent
 - [std](/docs/stdlib/std/) -- the root module: `std.homedir`
 - [std.sys](/docs/stdlib/sys/) -- platform, CPU, RAM, disk, config/data directories
-- [std.task](/docs/stdlib/task/) -- run functions on a thread pool, grouped in scopes
+- [std.task](/docs/stdlib/task/) -- withdrawn; concurrency is the `sc` construct, which needs no import
 - [std.mem](/docs/stdlib/mem/) -- raw, unchecked memory: alloc, copy, byte load/store
 
 ## Collections

@@ -9,7 +9,7 @@
 # `<` arm), expression-`if` as a conditional expression and as a routed
 # statement, closures as `def`, lifted `_fnN`/`_ifN`/`_mtN` helpers, casts,
 # `!` propagation, `.get` indexing, array/map/struct/variant literals,
-# interpolated and multi-line strings, `&f` references, `sc`/`spawn`, and
+# interpolated and multi-line strings, `&f` references, `sc` blocks and tasks, and
 # identifiers that are Python keywords — plus four of the shipped examples/.
 #
 # Golden files live in test/conform/fixtures/python_view/expected/.  After a

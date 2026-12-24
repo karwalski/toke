@@ -1461,16 +1461,6 @@ f=datadir(a:$str):$str
 
 Not listed: 6 further `"gen":"abi"` exports of `stdlib/sys.tki`, whose types are ABI placeholders (only the arity is declared).
 
-### std.task (generated)
-
-```text
-f=awaitall(a:i64):i64
-f=cancel(a:i64):i64
-f=result(a:i64):i64
-f=scope():i64
-f=spawn(a:i64;b:i64):i64
-```
-
 ### std.template: exports not listed above (generated)
 
 ```text

@@ -469,6 +469,62 @@ Two import declarations reference the same module path with different major vers
 
 **Fix:** Align all imports of the same module to the same major version.
 
+### E2038
+
+**Withdrawn concurrency surface: `std.task` or `spawn`**
+
+| Field    | Value |
+|----------|-------|
+| Severity | error |
+| Stage    | type_check |
+
+`sc` is the one concurrency construct (ADR-0017). The `std.task` module and the
+`spawn` form it needed are withdrawn (127.572). One E2038 is reported at the
+import, at each `task.*` call and at each `spawn X`, all in one run, and each
+names its replacement:
+
+| Withdrawn | Write |
+|---|---|
+| `i=task:std.task;` | nothing: `sc` needs no import |
+| `task.scope()` | a block, `sc{..}` |
+| `task.spawn(s;&f)`, `spawn &f` | `let h=sc f();` inside the block; `f` may take arguments |
+| `task.awaitall(s)` | nothing: every way out of the block joins its tasks |
+| `task.result(h)` | `h()` inside the block; the result has `f`'s own type |
+| `task.cancel(s)` | no replacement: every task started runs to its end |
+
+**Fix:** `spawn X` carries `sc name()` when `X` is `&name`, and `sc X()` when
+`X` is a name or a closure literal, where that function takes no parameters,
+cannot fail, and the task is legal where the `spawn` stands: a statement of its
+own, or a `let` with no annotation whose uses can read a handle, directly in an
+`sc` block of the same function body. There is no `fix` anywhere else, or for
+any other operand, the import or a `task.*` call: a fallible task's result has
+to be read ([E4084](#e4084)), a closure needs an `sc` block of its own
+([E4082](#e4082)), an `{arena}` block has to hold the whole `sc` block, and the
+rest needs arguments or moves statements into a block.
+
+<!-- skip-check -->
+```text
+m=test;
+f=w():i64{<42};
+f=main():i64{
+  let r=mut.0;
+  sc{let h=spawn &w;r=1};
+  <r
+};
+```
+
+The same program with `sc`:
+
+```toke
+m=test;
+f=w():i64{<42};
+f=main():i64{
+  let r=mut.0;
+  sc{let h=sc w();r=h()};
+  <r
+};
+```
+
 ---
 
 ## Name Resolution Errors (E3xxx)
@@ -1477,30 +1533,17 @@ f=main():i64{let m=mt $s{a:1;b:2} {$a:n n+10;$b:n n+20};<m};
 
 ### E4081
 
-**task.spawn / spawn operand is not a function value taking no parameters**
+**Retired: task.spawn / spawn operand is not a function value taking no parameters**
 
 | Field    | Value |
 |----------|-------|
 | Severity | error |
 | Stage    | type_check |
 
-`task.spawn(scope;f)` and `sc{ spawn f }` run the function value `f` on a
-pool thread, calling it with no arguments. `task.tki` declares the parameter
-`i64`, so until 127.549 any integer was accepted and called as code: a
-function with parameters read garbage for them, and `task.spawn(s;w())` or
-`spawn w()` called `w` at once, on the spawning thread, and spawned its
-result. The operand must be `&name`, a function name, a closure or another
-value of type `():T` (any return type: `task.result` gives a bool as 0/1, an
-f64 as its bits for `math.frombits`). There is no `fix`: whether `&w`, a
-closure, or a different function was meant is not decidable.
-
-<!-- skip-check -->
-```text
-m=test;
-i=task:std.task;
-f=w():i64{<42};
-f=main():i64{let s=task.scope();let h=task.spawn(s;w());<0};
-```
+Never emitted since 127.572, and its number is never reused. It judged what
+`task.spawn(scope;f)` and `sc{ spawn f }` ran; both are withdrawn, and every use
+of either is [E2038](#e2038). The operand of a task, `sc E`, must be a call:
+[E4085](#e4085).
 
 ### E4082
 
@@ -1952,27 +1995,24 @@ rebuild `tkc`. No `fix`: the right path is not knowable from the diagnostic
 | Severity | error |
 | Stage    | codegen |
 
-The program uses a construct that the specification defines and the
-checker accepts, but that this compiler cannot yet compile. The program is
-not wrong; the compiler is behind the specification. `--check` judges the
-program as usual (since 127.570 the ADR-0017 forms have their own rules,
-E4082-E4085 and E5003); a build, `--emit-llvm` or `--emit-tkir` stops before
-lowering, so such a program is never compiled into wrong code. Today it is
-emitted for the ADR-0017 structured-concurrency forms, once per occurrence:
-the task expression `sc E` (`got` = `sc E`) and the task handle type
-`sc():T` (`got` = `sc():T`). The message names the story that lowers them,
-127.571; until it lands a concurrent program that must run uses `std.task`
-(semantics.md §7.1, status note). No `fix`: there is nothing to repair in
-the program. The code was added at the end of the E9xxx series rather than
+The program uses a construct that the specification defines but that this
+compiler cannot compile in the form it was given. The program is not wrong;
+the compiler is behind the specification.
+
+Today it is emitted for one case of the ADR-0017 task expression `sc E`: the
+result type of the call `E` is not known to the checker. The read `h()` is
+compiled from that type, so compiling it anyway would read the result as
+something it is not. It happens for a call of a stdlib function whose
+interface (`stdlib/*.tki`) states no result type. `got` is the handle type as
+far as it is known (`sc():?`). Put the call in a function of the module that
+declares its return type, and start that function as the task (127.571). `--check`
+reports it as a build does.
+
+Until 127.571 lowered the `sc` forms, every task expression and handle type
+stopped a build with this code. No `fix`: the type to declare is not known.
+The code was added at the end of the E9xxx series (127.569) rather than
 borrowing a type-checker code, because a type-checker code would report a
 valid program as ill-typed.
-
-<!-- skip-check -->
-```text
-m=test;
-f=w():i64{<1};
-f=main():i64{sc{let h=sc w();};<0};
-```
 
 ### E9037
 

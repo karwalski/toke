@@ -19,6 +19,8 @@ A code is "live" if it is defined or emitted. The gate fails when:
   * docs/spec/errors.md's generated table, section titles or never-emitted list
     disagree with the above (127.154; see check_spec).
 
+  * a code on RETIRED_CODES is emitted, undefined, or not marked retired.
+
 Removed codes (feature deleted) are allow-listed so their historical doc entry —
 if any — is flagged for deletion rather than silently accepted.
 
@@ -40,6 +42,14 @@ REMOVED_CODES = {
     "E4050": "spawn/await removed (D4=B)",
     "E4051": "spawn/await removed (D4=B)",
     "E4052": "spawn/await removed (D4=B)",
+}
+
+# Codes whose diagnostic is gone but whose number, meaning and #define are kept
+# (story 127.572, ADR-0017 D4.6): they stay in the "never reused" record, so
+# they must be defined and documented, their title must say "retired", and no
+# .c file may name one.
+RETIRED_CODES = {
+    "E4081": "task.spawn / spawn operand; std.task withdrawn (E2038)",
 }
 
 CODE_RE = re.compile(r"\b(?:LEX_)?([EW]\d{4})\b")
@@ -159,7 +169,8 @@ def render_spec_table(existing_rows, live, defined, emitted, facts):
         conf = old[3] if old and old[3] else "n/s"
         sev = "error" if code.startswith("E") else "warning"
         lines.append(f"| {code} | {sev} | {stage} | {title} | {conf} |")
-    reserved = sorted((set(defined) - emitted) & live, key=_code_key)
+    reserved = sorted(((set(defined) - emitted) & live) - set(RETIRED_CODES), key=_code_key)
+    retired = sorted(RETIRED_CODES, key=_code_key)
     lines += ["",
               "**Legend:** `--` = no dedicated conformance test yet (code is "
               "exercised by compiler but not by a D/G-series test); `n/s` = "
@@ -168,6 +179,8 @@ def render_spec_table(existing_rows, live, defined, emitted, facts):
               "Codes " + ", ".join(f"**{c}**" for c in reserved) +
               " are defined in headers but not yet emitted by any `diag_emit` "
               "call -- they are reserved for planned functionality.",
+              "",
+              "Retired, and never reused: " + ", ".join(f"**{c}**" for c in retired) + ".",
               "", SPEC_END]
     return "\n".join(lines)
 
@@ -360,6 +373,16 @@ def main():
         for c in stale:
             why = REMOVED_CODES.get(c, "no matching #define or emission — stale?")
             print(f"  {c}  ({why})")
+
+    for c in sorted(RETIRED_CODES):
+        title = re.search(r"^### " + c + r"\s+\*\*(.*?)\*\*", read(ERRORS_MD), re.M)
+        why = ("a src .c file names it" if c in emitted
+               else "no #define keeps its number" if c not in defined
+               else "its errors.md title does not say it is retired"
+               if not title or "retired" not in title.group(1).lower() else "")
+        if why:
+            ok = False
+            print(f"ERROR: retired code {c}: {why} ({RETIRED_CODES[c]})")
 
     field_errs = check_fields(live)
     if field_errs:

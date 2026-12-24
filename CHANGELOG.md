@@ -63,6 +63,7 @@ build on 3.3.0; stay on toke 3.2.0 until the matching ooke is out if you use ook
 | 37 | **A type named like a sum's variant, or like a std error type, keeps its own type** (127.697). `t=$b{..}` beside `t=$tr{$a:i64;$b:i64}` was untyped, so a missing arm and an unknown field passed; they are E4010 and E4025. A user `$parseerr` is not std.str's: the re-raise is E4076 unless the fields agree. | 127.697 (batch Z352) | Cover the arm, correct the field, or declare the function with the callee's error type. |
 | 38 | **An `$err:e` binding has the matched call's error type, and `T!E` with another `E` is another type** (127.702). `let q=mt f(){$ok:v v;$err:e e};<q` returned the error's address as an ok value. It is E4011, for a call by name or through a function value, an `if` of calls and a `mut` binding; an `$err` arm that calls something yielding a record, str, array or map is compared too. Returning or assigning a union of another error type is E4031. | 127.702 (batch Z352) | `$err:e <e` raises the error; `f()!$e` re-raises it; or yield an ok value from the arm. |
 | 39 | **Calling a value that is not a function is E4031** (127.713). `let x=3;x(2)` answered 2. | 127.713 (batch Z352) | Call the function meant. |
+| 40 | **`std.task` and the `spawn` form are withdrawn: E2038** (127.572, ADR-0017 stage S5). `sc` is the one concurrency construct. The import, each `task.*` call through any alias of it and each `spawn X` in an `sc` block are reported in one run, each message naming its replacement. `stdlib/task.tki`, the `tk_task_*` entry points and their wrappers are gone; E4081 (row 14) is retired, its number never reused. No program in ooke, toke-website's sources or toke-test-programs used either surface. | 127.572 | No import. `task.scope()` becomes a block `sc{..}`; `task.spawn(s;&f)` and `spawn &f` become `sc f()` (or `sc f(x)`: arguments are allowed); drop `task.awaitall`; `task.result(h)` becomes `h()` inside the block and has `f`'s own type, so `math.frombits` goes; `task.cancel` has no replacement. `spawn X` carries the exact `fix` when `X` is a name or a closure taking no parameters that cannot fail and `sc X()` is legal in that place; otherwise it carries none. |
 
 Measured before the flip with this checker against main `685aa852` (rows 127.319, 127.323
 and 127.462, batch Z211): 92 of 695 toke-tree sources and 15 of 509 documentation programs;
@@ -886,6 +887,23 @@ One spec amendment, decided by the owner on 2026-11-15 (register 2.1 (a), 2.2, 2
 | **Fixed: every client call refuses a URL that would rewrite the request** — a host that is not a DNS name or IPv4 address, or a port or path with a control character or a space — with `$err` `URL refused: ...` (`http.downloadfile`: `-1`) before anything is sent. A CR/LF in the URL used to be sent, so `http.getheaders` with `"http://h/x HTTP/1.1\r\nHost: evil.example\r\n..."` delivered the caller's own `Host`; a space or tab drew a `400`. | 138.24 — `e5678505` |
 
 Tests: `C1860`–`C1866`, `D605`–`D608` (`6055e9ca`, `c79119a7`, `e5678505`, `e25bbd7d`, `c44d48a4`). Open: the response header block is not capped (138.49).
+
+### Added — structured concurrency compiles: `sc E`, `sc():T`, `h()` (127.571, ADR-0017 stage S4)
+
+- **`sc f(x)` starts a call as a task and `h()` reads its typed result.** The
+  forms parsed since 127.569 and checked since 127.570 now build; E9036 no
+  longer stops them. The callee and arguments are evaluated on the starting
+  thread, results of every type come back as a direct call's would, a fallible
+  task's error reaches the reader with its payload, and every exit from the
+  `sc` block joins its tasks (fall-through, `<`, `<` in an `mt` arm, `br`,
+  `!`). No import is needed: the pool links implicitly. There is no limit on
+  the number of tasks, a waiting thread sleeps or runs a queued task instead of
+  spinning, nested blocks cannot deadlock, and a forked child gets its own
+  pool. A task that cannot be allocated traps **RT011**. `TK_SC_WORKERS` sets
+  the number of workers. A task of a function in another module takes its
+  result type from that module's interface; where the interface states none,
+  the build is E9036. See `docs/runtime-abi.md` §8.1.
+- `std.task` and `spawn` are withdrawn (breaking change 40).
 
 ### Fixed — `tkc --min` and `tkc --fmt` keep the program (131.157)
 

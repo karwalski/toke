@@ -75,6 +75,7 @@ source and `docs/reference/errors.md` by `python3 scripts/check_error_codes.py
 | E2035 | error | parse | Malformed version string in import | D014 |
 | E2036 | error | parse | No compatible version found | -- |
 | E2037 | error | parse | Version conflict between imports | -- |
+| E2038 | error | type_check | Withdrawn concurrency surface: `std.task` or `spawn` | D880-D886, C2309, C2721 |
 | W2038 | warning | parse | Module name normalised from wrong capitalisation | n/s |
 | E3011 | error | name_resolution | Identifier not declared | -- |
 | E3012 | error | name_resolution | Identifier already declared in this scope | -- |
@@ -108,7 +109,7 @@ source and `docs/reference/errors.md` by `python3 scripts/check_error_codes.py
 | E4078 | error | type_check | Struct literal gives a field more than once | n/s |
 | E4079 | error | type_check | `as str` cast of a composite (record / array / map) | n/s |
 | E4080 | error | type_check | Match on a record value names variants | n/s |
-| E4081 | error | type_check | task.spawn / spawn operand is not a function value taking no parameters | C2309 |
+| E4081 | error | type_check | Retired: task.spawn / spawn operand is not a function value taking no parameters | -- |
 | E4082 | error | type_check | A task expression `sc E` is not inside an `sc{...}` block of its own function body | D790 |
 | E4083 | error | type_check | A task handle escapes the `sc` block that started its task | D791, D792 |
 | E4084 | error | type_check | The result of a fallible task is not read on every path through its block | D793, D794 |
@@ -147,13 +148,15 @@ source and `docs/reference/errors.md` by `python3 scripts/check_error_codes.py
 | E9033 | error | codegen | Circular package dependency | n/s |
 | E9034 | error | codegen | Two manifests give one package different sources | n/s |
 | E9035 | error | codegen | A package's modules could not be built | n/s |
-| E9036 | error | codegen | A construct the language specifies is not yet implemented by this compiler | C2350 |
+| E9036 | error | codegen | A construct the language specifies is not yet implemented by this compiler | D810 |
 | E9037 | error | codegen | `--fmt` / `--pretty` / `--expand` declined; source echoed unchanged | C2632, C2636, C2694 |
 | E9038 | error | codegen | `--fmt` / `--pretty` declined; a line comment cannot be kept | C2637 |
 
 **Legend:** `--` = no dedicated conformance test yet (code is exercised by compiler but not by a D/G-series test); `n/s` = not surveyed for this table — see `docs/reference/errors.md`.
 
 Codes **E2036**, **E4040**, **E4041**, **E4042** are defined in headers but not yet emitted by any `diag_emit` call -- they are reserved for planned functionality.
+
+Retired, and never reused: **E4081**.
 
 <!-- END error-code table -->
 

@@ -1,0 +1,14 @@
+id: D886
+series: D
+description: "E2038: `spawn &w` in an {arena} block inside the sc block carries no fix: `sc w()` there is E5003 (127.572)"
+input: |
+  m=test;
+  f=w():i64{<42};
+  f=main():i64{
+    sc{ {arena spawn &w} };
+    <0
+  };
+expected_exit_code: 1
+expected_error_codes: ["E2038"]
+expected_absent_codes: ["E4081", "E4082", "E4084", "E5003"]
+expected_fix_absent: true

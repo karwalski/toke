@@ -39,7 +39,10 @@
  * NULL-safe.
  */
 void tk_array_retain(int64_t h) {
-    if (h) ((int64_t *)(intptr_t)h)[-3] += 1;
+    /* 127.571 (ADR-0017 O2): an atomic relaxed add -- two `sc` tasks may
+     * duplicate one array at once, and a plain += is a C data race even
+     * though a lost increment would still leave rc >= 2. */
+    if (h) __atomic_fetch_add(&((int64_t *)(intptr_t)h)[-3], 1, __ATOMIC_RELAXED);
 }
 
 /* ── Map runtime (tk_map_new / tk_map_put / tk_map_get) ────────────── */
@@ -127,7 +130,7 @@ typedef struct {
  * program print the same thing (semantics.md §10.2).
  *
  * The key is initialised on first use, once, under an atomic state word:
- * maps are created on std.task pool threads too, and two threads that each
+ * maps are created on the pool threads of `sc` tasks too, and two threads that each
  * drew their own key would hash one map's entries under two keys.
  */
 #if defined(__APPLE__) || defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__NetBSD__)

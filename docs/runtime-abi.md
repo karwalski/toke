@@ -920,7 +920,7 @@ nothing per iteration.
 
 1. *`TK_STR_VERIFY` (safety)* — conform case C736: `.len` of a slice,
    concat, interpolation and build results, a build holding a 0 byte,
-   charat/indexfrom/endswith/trimsuffix, eight `spawn`ed tasks producing
+   charat/indexfrom/endswith/trimsuffix, eight `sc` tasks producing
    strings concurrently, all under `TK_STR_VERIFY=1`; then the switch in C
    against the shipped `str.c`.  Red: `str_slice` with a planted
    `out[n/2] = 0` after sealing aborts with `TK_STR_VERIFY: header 4 !=
@@ -1014,8 +1014,8 @@ stay two mappings each, so `vm.max_map_count` is not a concern.
 **Threads.** `test-stdlib-strhdr`: eight threads race the one-time
 reservation, then allocate, seal and cross-read 160,000 strings; forty
 `fork()`s while a second thread commits chunks.  Clean under ASan/UBSan;
-TSan reports no data race.  C736 does the same at toke level with `sc` /
-`spawn` (std.task's worker pool).
+TSan reports no data race.  C736 does the same at toke level with eight
+`sc` tasks.
 
 **Not landed / next (step 5, by profile, under the ratchet):** the other 420
 `strlen` readers and 228 `strdup`/`strndup` producer lines across the
@@ -1282,7 +1282,7 @@ define dso_local fastcc i64 @m_add(i8* %a.arg, i8* %b.arg) {
 ```
 
 `@m_add` keeps the signature every function had before, so the external ABI
-does not change: a function value (`&add`), a closure, a `std.task` adapter,
+does not change: a function value (`&add`), a closure, an `sc` task's thunk,
 another module and C all reach it through `@m_add`, pass no slot, and get a
 `malloc`'d box as before. `@m_add.rs` is internal to the module.
 
@@ -1600,9 +1600,9 @@ These are limitations of the current lowering, not of the design:
    `_Thread_local`, because `tk_runtime.c` is built with `-std=c99
    -Wpedantic -Werror`, under which `_Thread_local` is a hard error.
 
-   This was reachable, not theoretical: `task.c`'s `pool_worker` calls a
-   toke function pointer (`t->result = t->fn()`) on a pool thread, so two
-   `std.task` tasks raising errors really did overwrite each other's.
+   This was reachable, not theoretical: `task.c`'s pool worker calls a
+   toke function pointer (`t->result = t->fn(t->fv)`) on a pool thread, so two
+   tasks raising errors really did overwrite each other's.
 3. **Nothing enforces that every error exit sets the slot** (127.59).
 4. **The declared error type is not checked against what is
    observable.** `mdnserr` declares five variants and no function returns
@@ -1670,6 +1670,23 @@ All functions are declared in `tk_runtime.h` and linked from
 | `tk_err_own_str` | `i64 (i64)` | The same for a `T!$str` message | as above |
 | `tk_match_trap` | `void (ptr, i64)` | Print RT012 diagnostic (sum name, tag) and exit(1) | None (terminates) |
 
+### 8.1 Structured concurrency (`task.c`, 127.571)
+
+The lowering of `sc{..}`, `sc E` and `h()` (ADR-0017 D6; semantics.md §7.1).
+A program that uses the forms links `task.c` and the thread library without an
+import, and `--emit-deps` lists them. No toke call can name these functions.
+
+| Function | IR Signature | Emitted at | Contract |
+|----------|-------------|------------|----------|
+| `tk_sc_open` | `i64 ()` | `sc{` | A new scope. |
+| `tk_sc_start` | `i64 (i64 scope, i64 adapter, i64 thunk, i64 flags)` | `sc E` | Queues the task. `thunk` is a closure value the compiler builds: its environment holds the callee and the arguments, evaluated on the starting thread, and the task owns the reference. `adapter` is the C-ABI adapter for a `():T` value (`__tk_fvc_*`, §4). `flags`: 1 the call is `T!E`; 2 the result is a function value, released at the close; 4 the result is a string or a record. |
+| `tk_sc_read` | `i64 (i64 task)` | `h()` | Joins the task (runs it here if it is still queued, else sleeps until it is done) and answers its result as an `i64` slot, which the emitted code narrows to `T`. For a `T!E` task it also sets the reading thread's error slot and box (§7) to the task's. |
+| `tk_sc_close` | `void (i64 scope)` | every edge that leaves the block | Joins every task and frees the scope. The closing thread's error state is unchanged. |
+
+The pool has one worker per processor. The environment variable
+`TK_SC_WORKERS` (0 to 64) sets another number; `0` runs every task on the
+thread that reads or closes. A forked child starts its own pool.
+
 ---
 
 ## 9. Runtime Traps
@@ -1687,6 +1704,7 @@ can prove the fault is impossible.
 | RT005 | nil struct-field dereference | `tk_nil_trap` | `RT005: nil dereference` |
 | RT008 | invalid regex pattern reached `str.containsre`/`countre`/`findall`/`matches`/`replacere` at run time (a literal one is E4075 at compile time; 137.9 — `str.checkre` returns the same error as a `regexerr` value instead, 121.45) | `regex_trap_invalid` (static, `str_glue.c`) | `RT008: invalid regex pattern in str.<fn>: <reason> (at byte N of "<pattern>")` |
 | RT009 | a regex call spent its step budget (121.35; see [str.md](stdlib/str.md#regular-expressions)) | `regex_trap_budget` (static, `str_glue.c`) | `RT009: regex step budget exceeded in str.<fn> (pattern "<pattern>", subject N bytes)` |
+| RT011 | a task's scope, descriptor, list or error box could not be allocated (127.571) | `sc_trap_rt011` (static, `task.c`) | `RT011: out of memory allocating <what> for an sc task` |
 | RT012 | a sum match reached with a variant no arm names (127.581; the checker's E4010 requires every variant of a sum it establishes, so only a value it could not follow gets here) | `tk_match_trap` | `RT012: match on a $<sum> value: no arm for its variant (tag N)` |
 
 (See [memory-model.md §6.6](spec/memory-model.md) for the normative spatial/

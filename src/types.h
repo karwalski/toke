@@ -75,7 +75,7 @@ typedef enum {
 #define E4078 4078  /* struct literal gives a field more than once */
 #define E4079 4079  /* `as str` cast of a composite (record / array / map) */
 #define E4080 4080  /* match on a record value names variants: a record has none */
-#define E4081 4081  /* task.spawn / spawn operand is not a function value taking no parameters */
+#define E4081 4081  /* RETIRED (127.572, ADR-0017 D4.6): never emitted, never reused.  It was: task.spawn / spawn operand is not a function value taking no parameters */
 /* 127.570 (ADR-0017 D4.4): the `sc` task rules.  No `fix` on any of them. */
 #define E4082 4082  /* task expression `sc E` outside an sc block of its own function body */
 #define E4083 4083  /* a task handle escapes the sc block that started its task */
@@ -128,14 +128,10 @@ int type_check(const Node *ast, const char *src,
                NameEnv *names, Arena *arena, TypeEnv *out);
 
 /*
- * sc_forms_unlowered (127.570) -- the ADR-0017 forms the checker accepts
- * (the task expression `sc E` and the handle type `sc():T`) are not lowered
- * until story 127.571.  The driver calls this after a clean type check and
- * before code generation: it emits one E9036 per construct (no `fix`; the
- * program is not wrong) and returns how many, so such a program is checked
- * (`tkc --check` judges it) but never compiled into wrong code.
+ * sc_uses_pool (127.571) -- 1 when the program starts a task (`sc E`): it needs the pool's C file and -lpthread linked, which
+ * no import asks for (ADR-0017 D6; stdlib_deps_need_sc).
  */
-int sc_forms_unlowered(const Node *ast);
+int sc_uses_pool(const Node *ast);
 
 /*
  * tk_name_bound_at (127.214) — 1 when `name`, used at `use` inside `root`

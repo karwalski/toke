@@ -1051,8 +1051,7 @@ static int link_multi_module(const char **files, int nfiles, const char *out_bin
                 if (ch->kind != NODE_MODULE) break;
             }
         }
-        if (sc_forms_unlowered(ast) > 0) {   /* 127.570, as in process_file */
-            symtab_free(&st); rc = ECOMPILE; free(sbuf); arena_free(arena); goto cleanup; }
+        if (sc_uses_pool(ast)) stdlib_deps_need_sc();   /* 127.571, as in process_file */
         snprintf(ll_paths[fi], PATH_BUF, "%s/m%d.ll", tdir, fi);
         CodegenEnv cg = { &te, &ne, arena, target, limits, debug_info, NULL, NULL, sp, spc };
         if (emit_llvm_ir(ast, sbuf, &cg, ll_paths[fi]) < 0) {
@@ -1727,6 +1726,9 @@ have_ast:
 
     if (check_only) { symtab_free(&st); goto done; }
 
+    /* 127.571: a program that starts tasks links the pool without an import. */
+    if (sc_uses_pool(ast)) stdlib_deps_need_sc();
+
     /* --emit-deps: print stdlib C sources and linker flags, then exit */
     if (emit_deps) {
         /* Locate stdlib directory (same probe logic as compile_binary) */
@@ -1832,11 +1834,6 @@ have_ast:
         symtab_free(&st);
         goto done;
     }
-
-    /* 127.570: the checker accepts the ADR-0017 forms; their lowering is
-     * 127.571.  Until then such a program is checked but never compiled:
-     * one E9036 per construct, before anything is emitted. */
-    if (sc_forms_unlowered(ast) > 0) { symtab_free(&st); rc = ECOMPILE; goto done; }
 
     /* Story 76.1.5: derive source filename and directory for debug metadata */
     /* 76.1.6c: from a .tkir, the lines are the recorded source's. */

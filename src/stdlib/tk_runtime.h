@@ -23,9 +23,9 @@
  * 1 = failed with no payload, anything else = a pointer to an error box).
  *
  * It is THREAD-LOCAL.  It was a plain global until 127.101, while both
- * llvm.c and the story text described it as thread-local, so two threads in
- * std.task raising errors clobbered each other's and the second caller read
- * the first's error (task.c's pool_worker calls a toke function pointer
+ * llvm.c and the story text described it as thread-local, so two tasks
+ * raising errors clobbered each other's and the second caller read
+ * the first's error (task.c's pool worker calls a toke function pointer
  * directly, so this was reachable, not theoretical).
  *
  * TK_TLS, not C11 `_Thread_local`: tk_runtime.c is built with
@@ -131,6 +131,15 @@ int64_t tk_err_rebox(int64_t v, int64_t nbytes);
 int64_t tk_err_copy(int64_t v, int64_t nbytes);
 void    tk_err_own(int64_t v, int64_t mask, int64_t is_sum);
 int64_t tk_err_own_str(int64_t v);
+/* 127.571 (ADR-0017 O3): take a copy of this thread's error state (the slot,
+ * and a malloc'd copy of the box when the slot points at it; the caller frees
+ * the copy), make a taken state this thread's own, and set the whole state
+ * aside around a task.  See tk_runtime.c. */
+int64_t tk_err_take(void **copy, int64_t *len);
+void    tk_err_put(int64_t slot, const void *copy, int64_t len);
+typedef struct { int64_t slot; void *buf; int64_t cap; int heap; } tk_err_saved;
+int     tk_err_push(tk_err_saved *sv);
+void    tk_err_pop(const tk_err_saved *sv);
 
 /* 127.102/127.241: format a raised error's message into a per-thread ring
  * slot that stays valid across the next 7 raises on the thread (tk_runtime.c).
@@ -233,7 +242,8 @@ enum {
     TK_HK_PROCESS = 1, TK_HK_VEC = 2, TK_HK_STRBUF = 3, TK_HK_SECUREBUF = 4,
     TK_HK_PDFDOC = 5, TK_HK_XLSXBOOK = 6, TK_HK_ZIPARCHIVE = 7,
     TK_HK_TOMLVAL = 8, TK_HK_SVGELEM = 9, TK_HK_SVGDOC = 10,
-    TK_HK_TASKSCOPE = 11, TK_HK_LLMCLIENT = 12,
+    /* 11 was std.task's scope (withdrawn, 127.572) */
+    TK_HK_LLMCLIENT = 12,
     /* 138.61 / 138.50 */
     TK_HK_TLSCONN = 13, TK_HK_VECSTORE = 14, TK_HK_VECCOLL = 15,
     TK_HK_HTMLNODE = 16, TK_HK_HTTPSTREAM = 17, TK_HK_CANVAS = 18,

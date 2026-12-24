@@ -629,6 +629,13 @@ int resolve_imports(const Node *ast, const char *src,
          * (127.42): gate on the native-glue registry + the .tki interfaces. */
         if (strncmp(mpath, "std.", 4) == 0 || strcmp(mpath, "std") == 0) {
             const char *tail = (mpath[3] == '.') ? mpath + 4 : NULL;
+            /* 127.572 (ADR-0017 D7): std.task is withdrawn.  It resolves here
+             * so that the checker reports the import and every use of the
+             * alias in one run, each E2038 (types.c, withdrawn_*). */
+            if (tail && !strcmp(tail, "task")) {
+                if (st_push(out, alias, mpath, ver, 1) < 0) err = 1;
+                continue;
+            }
             if (!tail || std_module_exists(tail, sp_list, sp_count)) {
                 if (st_push(out, alias, mpath, ver, 1) < 0) err = 1;
                 continue;
@@ -1920,10 +1927,8 @@ static int s_resolving_member_base = 0;
  * When no declaration named `spawn` is visible, `spawn & w` can only be the
  * withdrawn form: inside an `sc` block the node is turned into the
  * NODE_SPAWN_EXPR the parser built until 127.603 (operand `&w`, or
- * `&alias.f`), so the staged std.task path is unchanged (G110, C2309,
- * C736); 127.572 replaces this with the withdrawal diagnostic, which
- * ADR-0017 D7.2 assigns to the parser and to name resolution.  Only a whole expression is taken (a
- * let initialiser, an argument, a statement), never an operand of another
+ * `&alias.f`), which the checker reports as E2038 (127.572).  Only a whole
+ * expression is taken (a let initialiser, an argument, a statement), never an operand of another
  * binary operator (`spawn &w|1`, whose old reading `spawn ((&w)|1)` was a
  * type error): outside `sc`, as an operand, or with a right operand other
  * than `w` / `alias.f`, nothing changes and the unbound `spawn` is E3011.

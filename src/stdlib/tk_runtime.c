@@ -27,7 +27,7 @@
  * $err arm loads it.  runtime-abi.md §7.
  *
  * 127.101: thread-local, as llvm.c always claimed it was and as this file
- * always denied.  std.task's pool_worker invokes a toke function pointer on a
+ * always denied.  task.c's pool worker invokes a toke function pointer on a
  * worker thread, so a shared slot really did let two threads overwrite each
  * other's error. */
 #undef tk_current_error
@@ -161,9 +161,23 @@ int64_t tk_err_rebox(int64_t v, int64_t nbytes)
 #define TK_ERR_MSG_LEN  1024
 static TK_TLS char err_msg_ring[TK_ERR_MSG_RING][TK_ERR_MSG_LEN];
 static TK_TLS int  err_msg_next;
+/* 127.571: set while the thread runs an `sc` task (tk_err_push).  A task's
+ * message can outlive the task -- in its error, or in a value it returns --
+ * while the ring is reused by whatever the thread runs next, so a task's
+ * messages are heap strings, never freed, like every other toke string. */
+static TK_TLS int  err_msg_heap;
 
 const char *tk_err_msg(const char *fmt, ...)
 {
+    if (err_msg_heap && fmt) {
+        char tmp[TK_ERR_MSG_LEN];
+        va_list hp;
+        va_start(hp, fmt);
+        vsnprintf(tmp, sizeof tmp, fmt, hp);
+        va_end(hp);
+        char *h = strdup(tmp);
+        if (h) return h;   /* else the ring: the message is only shorter-lived */
+    }
     char *m = err_msg_ring[err_msg_next];
     err_msg_next = (err_msg_next + 1) % TK_ERR_MSG_RING;
     va_list ap;
@@ -216,6 +230,66 @@ int64_t tk_err_copy(int64_t v, int64_t nbytes)
     if (!b) { fprintf(stderr, "out of memory copying an error\n"); exit(1); }
     memcpy(b, (const void *)(intptr_t)v, (size_t)nbytes);
     return (int64_t)(intptr_t)b;
+}
+
+/* ── 127.571 (ADR-0017 D5.3, O3): the error state crossing a task ─────────
+ * A fallible task's error box is in its thread's ONE reused box, which the
+ * next task on that thread overwrites.  tk_err_take copies the state out: the
+ * slot, and -- when the slot points at this thread's box -- a private
+ * malloc'd copy of the whole box (its capacity: the payload size is not known
+ * here and never exceeds it).  tk_err_put makes a taken state this thread's
+ * own, re-boxed into this thread's box, so `!` / `mt` after `h()` read it
+ * exactly as after a direct call.  A slot that is not this thread's box (0,
+ * 1, a `T!str` message) is carried as it is.  A copy that cannot be allocated
+ * keeps the failure and drops the payload: slot 1, never 0 (0 is success). */
+int64_t tk_err_take(void **copy, int64_t *len)
+{
+    int64_t v = tk_current_error;
+    *copy = NULL; *len = 0;
+    if (v == 0 || v == 1 || !err_buf || (void *)(intptr_t)v != err_buf) return v;
+    void *b = malloc((size_t)err_cap);
+    if (!b) return 1;
+    memcpy(b, err_buf, (size_t)err_cap);
+    *copy = b; *len = err_cap;
+    return v;
+}
+
+void tk_err_put(int64_t slot, const void *copy, int64_t len)
+{
+    if (copy && len > 0) {
+        void *b = tk_err_box(len);
+        memcpy(b, copy, (size_t)len);
+        tk_current_error = (int64_t)(intptr_t)b;
+        return;
+    }
+    tk_current_error = slot;
+}
+
+/* Around every task (tk_err_pop after it): the task starts with no error and
+ * a box of its own, and its messages are heap strings.  A task that its
+ * reader or closer runs inline must also leave that thread's errors exactly
+ * as they were: the slot (a closer runs just before a `ret` that has already
+ * set it, 127.185), and the box an `$err:e` binding in force points into.
+ * Whether a task runs inline depends on timing, so without this `e` would
+ * change under the program at random.  Returns 0 when the box cannot be
+ * allocated (the caller traps RT011). */
+int tk_err_push(tk_err_saved *sv)
+{
+    TkErrTls *eb = err_obj();
+    void *nb = malloc(TK_ERR_INLINE);
+    if (!nb) return 0;
+    sv->slot = eb->slot; sv->buf = eb->buf; sv->cap = eb->cap; sv->heap = err_msg_heap;
+    eb->slot = 0; eb->buf = nb; eb->cap = TK_ERR_INLINE;
+    err_msg_heap = 1;
+    return 1;
+}
+
+void tk_err_pop(const tk_err_saved *sv)
+{
+    TkErrTls *eb = err_obj();
+    if (eb->buf != (void *)err_inline) free(eb->buf);
+    eb->slot = sv->slot; eb->buf = sv->buf; eb->cap = sv->cap;
+    err_msg_heap = sv->heap;
 }
 
 /* ── Global argv storage ─────────────────────────────────────────── */
@@ -354,7 +428,7 @@ void tk_runtime_init(int argc, char **argv) {
     ms_init();
     /* 127.109: release the main thread's error box at exit.  Registered HERE,
      * not lazily from tk_err_box: atexit handlers run on the main thread, so a
-     * lazy registration from a std.task worker would enter the handler once
+     * lazy registration from an sc task's worker would enter the handler once
      * per raising thread and each entry would act on the MAIN thread's TLS. */
     atexit(tk_err_release);
     /* 124.4a/g: parse capability grants from the RAW argv first (tk_cap_init
@@ -783,7 +857,7 @@ void tk_match_trap(const char *sum, int64_t tag) {
  * 8-aligned, so the low bit tells a closure apart from a plain function
  * address (`&add`), which the same function-typed slot may hold and which is
  * never counted.  0 (an unset binding) is neither.  The count is atomic: a
- * closure value may reach another thread through std.task. */
+ * closure value may reach another thread as an sc task's operand. */
 static int64_t *tk_clos_base(int64_t v)
 {
     return (int64_t *)(intptr_t)((v - 1) - 2 * (int64_t)sizeof(int64_t));
