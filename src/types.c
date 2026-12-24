@@ -12452,7 +12452,7 @@ static int spawn_result_ok(Ctx *cx, const Node *x) {
     ((Node *)x)->rtype = xr;
     cx->had_error = herr; cx->fn_error_count = fec; cx->reported_count = rc;
     const Type *r = t && t->kind == TY_TASK ? t->elem : NULL;
-    return sc_result_known(r) && r->kind != TY_ERROR_TYPE;
+    return r && r->kind != TY_ERROR_TYPE && sc_result_known(r);
 }
 /* Every use of the `let` `b` under `n` can read a task handle. */
 static int spawn_uses_ok(ScRules *sr, const Node *b, const Node *n, int d) {
