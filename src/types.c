@@ -707,6 +707,7 @@ typedef struct { TypeEnv *env; const char *src;
                  BindDepth binds[MAX_BIND_DEPTH];
                  int bind_count;
                  int fn_error_count;           /* errors in current function (story 84.1.9) */
+                 struct HeldCache *held;       /* 127.725: held_union's lookups */
                  int bind_infer_depth;         /* 127.40: recursion guard for binding-init inference */
                  const Node *root;             /* 127.14: NODE_PROGRAM, for import-alias lookup */
                  /* 136.36: nodes already reported on.  infer() has no memo —
@@ -4100,6 +4101,7 @@ static Type *err_type_by_name(Ctx *cx, const char *nm) {
     return t && t->field_count > 0 ? t : NULL;
 }
 static Type *map_get_union(Ctx *cx, Type *v);
+static const Node *held_binder(Ctx *cx, const Node *id);
 /* 127.725: the union a call, a lookup or a name yields where it stands, or
  * NULL.  infer() stores a slot union's VALUE type as the node's rtype. */
 static const Type *union_of_node(Ctx *cx, const Node *n) {
@@ -4119,7 +4121,7 @@ static const Type *union_of_node(Ctx *cx, const Node *n) {
             return map_get_union(cx, bt->field_types[0]);
     }
     if (n->kind == NODE_IDENT) {                     /* an arm's binding is a value */
-        const Node *b = fnval_binding(cx, n);
+        const Node *b = held_binder(cx, n);
         if (!b || b->kind == NODE_MATCH_ARM) return NULL;
     }
     if (cx->bind_infer_depth >= MAX_BIND_INFER_DEPTH) return NULL;
@@ -4165,44 +4167,112 @@ static const Node *union_leaf(Ctx *cx, const Node *n, int depth) {
 typedef enum { HELD_REACHING, HELD_ABOVE, HELD_EVER } HeldWhen;
 typedef struct { const Node *b[32]; int n; HeldWhen when; } HeldSeen;
 static const Type *held_union_rec(Ctx *cx, const Node *n, HeldSeen *seen);
-/* Which assignments of a `mut` count at a use: those that can run before it
- * (one below it can, in a loop), those written above it, or all. */
-static int assign_counts(Ctx *cx, const Node *a, const Node *use, const Node *b, HeldWhen when);
-/* Is there a loop under `n` that holds both `a` and `u`, but not `b`? */
-static int loop_joins(const Node *n, const Node *a, const Node *u, const Node *b) {
-    for (; n; ) {
+/* One function's names and assignments, looked up once: a function of some
+ * hundred `r=mt f(){$ok:v v;$err:e r}` asks about r at each of them. */
+typedef struct { const Node *a, *b; int lo, hi; } HeldAsg;     /* b=its `mut`; its span */
+struct HeldCache {
+    const Node *root;
+    HeldAsg *asg; int n, cap;
+    const Node **key, **val; int nk, kcap;                 /* name -> binder, open hash */
+};
+static void node_span(const Node *n, int *lo, int *hi) {
+    if (!n) return;
+    if (n->start < *lo) *lo = n->start;
+    if (n->start > *hi) *hi = n->start;
+    for (int i = 0; i < n->child_count; i++) node_span(n->children[i], lo, hi);
+}
+static int held_slot(const struct HeldCache *h, const Node *k) {
+    size_t i = ((size_t)k >> 4) * 2654435761u % (size_t)h->kcap;
+    while (h->key[i] && h->key[i] != k) i = (i + 1) % (size_t)h->kcap;
+    return (int)i;
+}
+/* fnval_binding, remembered. */
+static const Node *held_binder(Ctx *cx, const Node *id) {
+    struct HeldCache *h = cx->held;
+    if (!h || in_tree_use(cx, id) != id) return fnval_binding(cx, id);
+    if (h->nk * 2 >= h->kcap) {
+        struct HeldCache g = *h;
+        g.kcap = h->kcap ? h->kcap * 2 : 64;
+        size_t sz = (size_t)g.kcap * sizeof *g.key;
+        g.key = (const Node **)arena_alloc(cx->env->arena, (int)sz);
+        g.val = (const Node **)arena_alloc(cx->env->arena, (int)sz);
+        if (!g.key || !g.val) return fnval_binding(cx, id);
+        memset(g.key, 0, sz);
+        for (int i = 0; i < h->kcap; i++)
+            if (h->key[i]) { int j = held_slot(&g, h->key[i]); g.key[j] = h->key[i]; g.val[j] = h->val[i]; }
+        *h = g;
+    }
+    int i = held_slot(h, id);
+    if (!h->key[i]) { h->key[i] = id; h->val[i] = fnval_binding(cx, id); h->nk++; }
+    return h->val[i];
+}
+static int may_yield_union(const Node *v) {
+    return v->kind == NODE_CALL_EXPR || v->kind == NODE_INDEX_EXPR || v->kind == NODE_IDENT
+        || v->kind == NODE_IF_STMT || v->kind == NODE_MATCH_STMT;
+}
+static void held_collect(Ctx *cx, struct HeldCache *h, const Node *n) {
+    if (!n) return;
+    if (node_assigns(n) && n->child_count > 1 && n->children[0] && n->children[1]
+        && n->children[0]->kind == NODE_IDENT && may_yield_union(n->children[1])) {
+        if (h->n == h->cap) {
+            int cap = h->cap ? h->cap * 2 : 16;
+            HeldAsg *g = (HeldAsg *)arena_alloc(cx->env->arena, cap * (int)sizeof *g);
+            if (!g) return;
+            if (h->n) memcpy(g, h->asg, (size_t)h->n * sizeof *g);
+            h->asg = g; h->cap = cap;
+        }
+        HeldAsg *x = &h->asg[h->n++];
+        x->a = n; x->b = held_binder(cx, n->children[0]);
+        x->lo = x->hi = n->start;
+        node_span(n, &x->lo, &x->hi);
+    }
+    for (int i = 0; i < n->child_count; i++) held_collect(cx, h, n->children[i]);
+}
+static struct HeldCache *held_cache(Ctx *cx) {
+    const Node *root = cx->fn_node ? cx->fn_node : cx->root;
+    if (!cx->held) {
+        cx->held = (struct HeldCache *)arena_alloc(cx->env->arena, (int)sizeof *cx->held);
+        if (!cx->held) return NULL;
+        memset(cx->held, 0, sizeof *cx->held);
+    }
+    if (cx->held->root != root) {
+        memset(cx->held, 0, sizeof *cx->held);
+        cx->held->root = root;
+        held_collect(cx, cx->held, root);
+    }
+    return cx->held;
+}
+/* The span of the outermost loop that holds `use` but not `b`, or 0. */
+static int loop_around(const Node *n, const Node *use, const Node *b, int *lo, int *hi) {
+    while (n && n != use) {
         const Node *in = NULL;
         for (int i = 0; i < n->child_count && !in; i++)
-            if (n->children[i] && node_contains(n->children[i], a)) in = n->children[i];
-        if (!in || !node_contains(in, u)) return 0;
-        if (in->kind == NODE_LOOP_STMT && !node_contains(in, b)) return 1;
+            if (n->children[i] && node_contains(n->children[i], use)) in = n->children[i];
+        if (in && in->kind == NODE_LOOP_STMT && !node_contains(in, b)) {
+            *lo = *hi = in->start;
+            node_span(in, lo, hi);
+            return 1;
+        }
         n = in;
     }
     return 0;
 }
-static int assign_counts(Ctx *cx, const Node *a, const Node *use, const Node *b, HeldWhen when) {
-    if (when == HELD_EVER) return 1;
-    if (a->start < use->start && !node_contains(a, use)) return 1;
-    return when == HELD_REACHING
-        && loop_joins(cx->fn_node ? cx->fn_node : cx->root, a, use, b);
-}
-/* The union of the first assignment under `n` to the binding `b` that yields
- * one and counts at `use`. */
-static const Type *assigned_union(Ctx *cx, const Node *n, const Node *b, const Node *use,
-                                  HeldSeen *seen) {
-    if (!n) return NULL;
-    if (node_assigns(n) && n->child_count > 1 && n->children[0] && n->children[1]
-        && n->children[0]->kind == NODE_IDENT) {
-        char nb[256]; TOKSTR(nb, cx->src, n->children[0]);
-        if (ident_same(b->children[0], cx->src, nb, (int)strlen(nb))
-            && fnval_binding(cx, n->children[0]) == b
-            && assign_counts(cx, n, use, b, seen->when)) {
-            const Type *u = held_union_rec(cx, n->children[1], seen);
-            if (u) return u;
+/* The union of the first assignment to the binding `b` that yields one and
+ * counts at `use`: one that can run before it (one below it can, in a loop),
+ * one written above it, or any (HeldWhen). */
+static const Type *assigned_union(Ctx *cx, const Node *b, const Node *use, HeldSeen *seen) {
+    struct HeldCache *h = held_cache(cx);
+    int looked = 0, looped = 0, lo = 0, hi = 0;
+    for (int i = 0; h && i < h->n; i++) {
+        const HeldAsg *x = &h->asg[i];
+        if (x->b != b) continue;
+        int inside = x->lo <= use->start && use->start <= x->hi;
+        int counts = seen->when == HELD_EVER || (x->lo < use->start && !inside);
+        if (!counts && seen->when == HELD_REACHING) {
+            if (!looked) { looked = 1; looped = loop_around(h->root, use, b, &lo, &hi); }
+            counts = looped && lo <= x->lo && x->lo <= hi;
         }
-    }
-    for (int i = 0; i < n->child_count; i++) {
-        const Type *u = assigned_union(cx, n->children[i], b, use, seen);
+        const Type *u = counts ? held_union_rec(cx, x->a->children[1], seen) : NULL;
         if (u) return u;
     }
     return NULL;
@@ -4237,19 +4307,17 @@ static const Type *held_union_rec(Ctx *cx, const Node *n, HeldSeen *seen) {
         }
         return u && u->kind == TY_ERROR_TYPE && u->name ? u : NULL;
     }
+    const Node *b = n->kind == NODE_IDENT && held_cache(cx) ? held_binder(cx, n) : NULL;
+    for (int i = 0; b && i < seen->n; i++) if (seen->b[i] == b) return NULL;
     u = union_of_node(cx, n);
     if (u && u->name) return u;
-    if (n->kind != NODE_IDENT) return NULL;
-    const Node *b = fnval_binding(cx, n);
     if (!b || (b->kind != NODE_BIND_STMT && b->kind != NODE_MUT_BIND_STMT
                && b->kind != NODE_LOOP_INIT) || b->child_count != 2) return NULL;
-    for (int i = 0; i < seen->n; i++) if (seen->b[i] == b) return NULL;
     if (seen->n == (int)(sizeof seen->b / sizeof seen->b[0])) return NULL;
     seen->b[seen->n++] = b;
     u = held_union_rec(cx, b->children[1], seen);
     if (u || b->kind == NODE_BIND_STMT) return u;
-    return assigned_union(cx, cx->fn_node ? cx->fn_node : cx->root, b, in_tree_use(cx, n),
-                          seen);
+    return assigned_union(cx, b, in_tree_use(cx, n), seen);
 }
 static const Type *held_union(Ctx *cx, const Node *n) {
     HeldSeen seen; seen.n = 0; seen.when = HELD_REACHING;
@@ -4293,9 +4361,9 @@ static int is_module_binding(const Ctx *cx, const Node *b) {
 /* A module-level binding is one global word: it keeps `v`'s value and no error,
  * so `let g=mut.0;.. g=bad(n);<mt g{..}` took the $ok arm on a failure. */
 static void module_union_store(Ctx *cx, const Node *b, const Node *v, const Type *t) {
-    if (!is_module_binding(cx, b)) return;
     const Type *u = t && t->kind == TY_ERROR_TYPE ? t : held_union(cx, v);
-    if (u) union_value_use(cx, v, u, NULL, "a module-level binding");
+    if (u && b->kind == NODE_IDENT) b = fnval_binding(cx, b);
+    if (u && is_module_binding(cx, b)) union_value_use(cx, v, u, NULL, "a module-level binding");
 }
 /* An `if` or `mt` is one value, so the unions its branches yield have one error
  * type: whoever reads the error cannot tell which branch it came from. */
@@ -11484,7 +11552,7 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
             }
         }
         if (node->child_count>1&&node->children[0]->kind==NODE_IDENT)
-            module_union_store(cx,fnval_binding(cx,node->children[0]),node->children[1],rhs);
+            module_union_store(cx,node->children[0],node->children[1],rhs);
         const Type *jl=lhs, *jr=rhs;                                  /* 127.714 */
         if (node->child_count>1) {
             jl=judged(cx,node->children[0],lhs);
@@ -11492,7 +11560,7 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
             /* 127.702: a fallible value in place of one with another error
              * type: the `$err` arm would read it as the first's. */
             const Type *ul=union_held(cx,node->children[0],lhs,0);
-            if (!ul) {                           /* what an assignment above gave it */
+            if (!ul&&held_union(cx,node->children[1])) {   /* what an assignment above gave it */
                 HeldSeen seen; seen.n=0; seen.when=HELD_ABOVE;
                 ul=held_union_rec(cx,node->children[0],&seen);
             }
@@ -13645,6 +13713,7 @@ int type_check(const Node *ast, const char *src,
     cx.reported_count=0;
     cx.armb_count=0; cx.mt_discard=NULL; cx.resolving_n=0;   /* 138.13 */
     cx.if_discard=NULL; cx.valued_block=NULL;               /* 127.252 (2) */
+    cx.held=NULL;                                           /* 127.725 */
     cx.interp_host=NULL;                                    /* 127.476 */
     cx.nominal=0;                                           /* 127.714 */
     cx.root=ast;

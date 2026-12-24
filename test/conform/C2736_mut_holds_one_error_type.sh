@@ -81,6 +81,15 @@ it stays: itself or a union|ok|f=a(n:i64):i64!$rec{let r=mut.0;lp(let i=0;i<9;i=
 it stays: a plain value again|ok|f=a(n:i64):i64!$rec{let r=mut.0;r=bad(n);if(n>99){r=0};<r};
 L
 
+# Each use of a `mut` asks what its assignments hold; asked anew every time, a
+# thousand of them did not finish.  tk_run is the hang guard.
+python3 - > many.tk <<'EOP'
+print('m=many;f=q(n:i64):i64!$str{<n};f=main():i64!$str{let r=mut.0;'
+      + 'r=mt q(1){$ok:v v;$err:e r};' * 1200 + '<r};')
+EOP
+expect "it stays: 1200 assignments that read it" \
+    "$(tk_run "${TKC}" --check many.tk > many.out 2>&1; echo "rc $?")" "rc 0"
+
 cat > run.tk <<'EOF'
 m=run;
 i=io:std.io;
