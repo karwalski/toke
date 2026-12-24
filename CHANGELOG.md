@@ -469,6 +469,15 @@ programs only, never a recommendation, a `--fix` rule or a diagnostic `fix`.
 
 ### Build and CI gates
 
+- **`make lint` checks on every host that callers of `strchr` and its four
+  relatives include `tk_c99_string.h`** (127.716). Recent glibc makes them
+  C11 macros, so a file without the header built on macOS and failed only on
+  the Linux CI jobs (lint, ASAN + UBSAN, coverage). `yaml.c`,
+  `vecstore_glue.c` and `tki_scan.h` had gone without it; they now include it.
+  No behaviour change: the macOS objects are byte-identical.
+- **CI installs `tokenizers<1`** (127.717). tokenizers 1.0.0 removed the API
+  that `scripts/patterns` uses, which failed C1100.
+
 - **No test script ends a pipe in `grep -q` under `pipefail`** (127.673).
   C037 failed now and then under load with every output correct. Its checks
   were `printf '%s' "${out}" | grep -q PAT` under `set -uo pipefail`: `grep -q`
