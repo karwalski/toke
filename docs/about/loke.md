@@ -18,7 +18,7 @@ loke is the intelligence layer of the toke ecosystem. It runs locally on your ma
 
 ### Token optimisation
 
-loke's compression pipeline strips whitespace, deduplicates repeated context, and summarises long histories. 60--80% reduction in tokens sent to the LLM API without sacrificing response quality.
+loke's compression pipeline strips whitespace, deduplicates repeated context, and summarises long histories.
 
 ### Privacy by default
 
