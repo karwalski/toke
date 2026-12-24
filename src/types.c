@@ -2429,7 +2429,7 @@ static void emit_mm(Ctx *cx, const Node *n, const Type *exp,
  */
 static void operand_kind_mm(Ctx *cx, const Node *n, const Type *l,
                             const Type *r, const char *need) {
-    if (!tc_can_emit(cx)) return;
+    if (!tc_first_report(cx, n) || !tc_can_emit(cx)) return;   /* 127.725: n may be inferred again */
     char op[8]; int ol = n->tok_len < 7 ? n->tok_len : 7;
     memcpy(op, cx->src + n->tok_start, (size_t)ol); op[ol] = '\0';
     int ints = need[0] == 'i';
@@ -4088,6 +4088,7 @@ static Type *err_type_by_name(Ctx *cx, const char *nm) {
     t = imported_struct_from(cx, interface_type_lookup(cx->env->names, nm), 0);
     return t && t->field_count > 0 ? t : NULL;
 }
+static Type *map_get_union(Ctx *cx, Type *v);
 /* 127.725: the union a call, a lookup or a name yields where it stands, or
  * NULL.  infer() stores a slot union's VALUE type as the node's rtype. */
 static const Type *union_of_node(Ctx *cx, const Node *n) {
@@ -4098,6 +4099,14 @@ static const Type *union_of_node(Ctx *cx, const Node *n) {
         return u ? u : declared_union(cx, n);
     }
     if (n->kind != NODE_INDEX_EXPR && n->kind != NODE_IDENT) return NULL;
+    if (n->kind == NODE_INDEX_EXPR && n->rtype && n->child_count > 0 && n->children[0]) {
+        /* answered from the base's type where it is known: inferring the whole
+         * lookup again at every enclosing `if` is exponential in the nesting */
+        const Type *bt = n->children[0]->rtype;
+        if (bt && bt->kind == TY_ARRAY) return NULL;
+        if (bt && bt->kind == TY_MAP && bt->field_count > 0 && bt->field_types)
+            return map_get_union(cx, bt->field_types[0]);
+    }
     if (n->kind == NODE_IDENT) {                     /* an arm's binding is a value */
         const Node *b = fnval_binding(cx, n);
         if (!b || b->kind == NODE_MATCH_ARM) return NULL;
@@ -4133,6 +4142,164 @@ static const Node *union_leaf(Ctx *cx, const Node *n, int depth) {
     const Type *u = union_of_node(cx, n);
     return u && u->name ? n : NULL;
 }
+/*
+ * held_union (127.725, review) -- the union `n` may hold where it stands, or
+ * NULL: union_of_node, through `if` and `mt`, and through a name to what the
+ * binding holds.  A `mut` begun with a plain value (`let r=mut.0;r=bad(n)`) has
+ * no type of its own to infer(), so its union was nobody's: `<r` and `r!$e`
+ * into another error type were not judged and lost the payload.  It holds the
+ * union of its first assignment that can reach the use; NODE_ASSIGN_STMT
+ * refuses a later one with another error type.
+ */
+typedef enum { HELD_REACHING, HELD_ABOVE, HELD_EVER } HeldWhen;
+typedef struct { const Node *b[32]; int n; HeldWhen when; } HeldSeen;
+static const Type *held_union_rec(Ctx *cx, const Node *n, HeldSeen *seen);
+/* Which assignments of a `mut` count at a use: those that can run before it
+ * (one below it can, in a loop), those written above it, or all. */
+static int assign_counts(Ctx *cx, const Node *a, const Node *use, const Node *b, HeldWhen when);
+/* Is there a loop under `n` that holds both `a` and `u`, but not `b`? */
+static int loop_joins(const Node *n, const Node *a, const Node *u, const Node *b) {
+    for (; n; ) {
+        const Node *in = NULL;
+        for (int i = 0; i < n->child_count && !in; i++)
+            if (n->children[i] && node_contains(n->children[i], a)) in = n->children[i];
+        if (!in || !node_contains(in, u)) return 0;
+        if (in->kind == NODE_LOOP_STMT && !node_contains(in, b)) return 1;
+        n = in;
+    }
+    return 0;
+}
+static int assign_counts(Ctx *cx, const Node *a, const Node *use, const Node *b, HeldWhen when) {
+    if (when == HELD_EVER) return 1;
+    if (a->start < use->start && !node_contains(a, use)) return 1;
+    return when == HELD_REACHING
+        && loop_joins(cx->fn_node ? cx->fn_node : cx->root, a, use, b);
+}
+/* The union of the first assignment under `n` to the binding `b` that yields
+ * one and counts at `use`. */
+static const Type *assigned_union(Ctx *cx, const Node *n, const Node *b, const Node *use,
+                                  HeldSeen *seen) {
+    if (!n) return NULL;
+    if (node_assigns(n) && n->child_count > 1 && n->children[0] && n->children[1]
+        && n->children[0]->kind == NODE_IDENT) {
+        char nb[256]; TOKSTR(nb, cx->src, n->children[0]);
+        if (ident_same(b->children[0], cx->src, nb, (int)strlen(nb))
+            && fnval_binding(cx, n->children[0]) == b
+            && assign_counts(cx, n, use, b, seen->when)) {
+            const Type *u = held_union_rec(cx, n->children[1], seen);
+            if (u) return u;
+        }
+    }
+    for (int i = 0; i < n->child_count; i++) {
+        const Type *u = assigned_union(cx, n->children[i], b, use, seen);
+        if (u) return u;
+    }
+    return NULL;
+}
+static const Type *held_union_rec(Ctx *cx, const Node *n, HeldSeen *seen) {
+    if (!n) return NULL;
+    if (n->kind == NODE_IF_STMT) {
+        for (int i = 1; i < n->child_count && i < 3; i++) {
+            const Node *b = n->children[i];
+            const Type *u = held_union_rec(cx, b && b->kind == NODE_IF_STMT ? b
+                                               : if_branch_tail_expr(b), seen);
+            if (u) return u;
+        }
+        return NULL;
+    }
+    if (n->kind == NODE_MATCH_STMT) {
+        for (int i = 1; i < n->child_count; i++) {
+            const Node *a = n->children[i];
+            const Type *u = a && a->kind == NODE_MATCH_ARM && a->child_count > 2
+                          ? held_union_rec(cx, a->children[2], seen) : NULL;
+            if (u) return u;
+        }
+        return NULL;
+    }
+    const Type *u = NULL;
+    if (n->kind == NODE_CALL_EXPR && !n->rtype && n->child_count > 0 && n->children[0]
+        && n->children[0]->kind == NODE_IDENT) {       /* below the use: not inferred yet */
+        u = call_decl_ret_type(cx, n);
+        if (!u) {
+            const Type *sg = fnval_bind_sig(cx, fnval_binding(cx, n->children[0]), 0);
+            u = sg ? sg->elem : NULL;
+        }
+        return u && u->kind == TY_ERROR_TYPE && u->name ? u : NULL;
+    }
+    u = union_of_node(cx, n);
+    if (u && u->name) return u;
+    if (n->kind != NODE_IDENT) return NULL;
+    const Node *b = fnval_binding(cx, n);
+    if (!b || (b->kind != NODE_BIND_STMT && b->kind != NODE_MUT_BIND_STMT
+               && b->kind != NODE_LOOP_INIT) || b->child_count != 2) return NULL;
+    for (int i = 0; i < seen->n; i++) if (seen->b[i] == b) return NULL;
+    if (seen->n == (int)(sizeof seen->b / sizeof seen->b[0])) return NULL;
+    seen->b[seen->n++] = b;
+    u = held_union_rec(cx, b->children[1], seen);
+    if (u || b->kind == NODE_BIND_STMT) return u;
+    return assigned_union(cx, cx->fn_node ? cx->fn_node : cx->root, b, in_tree_use(cx, n),
+                          seen);
+}
+static const Type *held_union(Ctx *cx, const Node *n) {
+    HeldSeen seen; seen.n = 0; seen.when = HELD_REACHING;
+    return held_union_rec(cx, n, &seen);
+}
+/* The first union a branch of `n` (or `n` itself) yields whose error type is
+ * known and is not `want`'s, or NULL. */
+static const Type *union_other_than(Ctx *cx, const Node *n, const Type *want) {
+    if (!n) return NULL;
+    if (n->kind == NODE_IF_STMT) {
+        for (int i = 1; i < n->child_count && i < 3; i++) {
+            const Node *b = n->children[i];
+            const Type *u = union_other_than(cx, b && b->kind == NODE_IF_STMT ? b
+                                                 : if_branch_tail_expr(b), want);
+            if (u) return u;
+        }
+        return NULL;
+    }
+    if (n->kind == NODE_MATCH_STMT) {
+        for (int i = 1; i < n->child_count; i++) {
+            const Node *a = n->children[i];
+            const Type *u = a && a->kind == NODE_MATCH_ARM && a->child_count > 2
+                          ? union_other_than(cx, a->children[2], want) : NULL;
+            if (u) return u;
+        }
+        return NULL;
+    }
+    const Type *u = held_union(cx, n);
+    return u && err_names_differ(u, want) ? u : NULL;
+}
+/* Is `b` a module-level `let`? */
+static int is_module_binding(const Ctx *cx, const Node *b) {
+    for (int i = 0; b && cx->root && i < cx->root->child_count; i++) {
+        const Node *d = cx->root->children[i];
+        if (d == b) return 1;
+        for (int j = 0; d && d->kind == NODE_MODULE && j < d->child_count; j++)
+            if (d->children[j] == b) return 1;
+    }
+    return 0;
+}
+/* A module-level binding is one global word: it keeps `v`'s value and no error,
+ * so `let g=mut.0;.. g=bad(n);<mt g{..}` took the $ok arm on a failure. */
+static void module_union_store(Ctx *cx, const Node *b, const Node *v, const Type *t) {
+    if (!is_module_binding(cx, b)) return;
+    const Type *u = t && t->kind == TY_ERROR_TYPE ? t : held_union(cx, v);
+    if (u) union_value_use(cx, v, u, NULL, "a module-level binding");
+}
+/* An `if` or `mt` is one value, so the unions its branches yield have one error
+ * type: whoever reads the error cannot tell which branch it came from. */
+static void branches_one_error(Ctx *cx, const Node *n, const char *what) {
+    const Type *a = held_union(cx, n);
+    const Type *b = a ? union_other_than(cx, n, a) : NULL;
+    if (!b || !tc_first_report(cx, n) || !tc_can_emit(cx)) return;
+    char msg[400], as[160], bs[160];
+    snprintf(as, sizeof as, "%s", type_name(a));
+    snprintf(bs, sizeof bs, "%s", type_name(b));
+    snprintf(msg, sizeof msg, "%s have inconsistent types: '%s' vs '%s' -- a "
+             "fallible value has one error type", what, as, bs);
+    diag_emit(DIAG_ERROR, E4011, n->start, n->line, n->col, msg,
+              "expected", as, "got", bs, (const char *)NULL);
+}
 static Type *err_value_type(Ctx *cx, const Node *scr, int depth) {
     if (!scr || depth > 4) return NULL;
     if (scr->kind == NODE_IDENT) {
@@ -4140,8 +4307,11 @@ static Type *err_value_type(Ctx *cx, const Node *scr, int depth) {
         /* a `mut` binding too: assigning it a union of another error type is
          * E4031, so its initialiser says what it holds */
         if (b && (b->kind == NODE_BIND_STMT || b->kind == NODE_MUT_BIND_STMT)
-            && b->child_count == 2)
-            return err_value_type(cx, b->children[1], depth + 1);
+            && b->child_count == 2) {
+            Type *it = err_value_type(cx, b->children[1], depth + 1);
+            const Type *hu = it || depth ? NULL : held_union(cx, scr);   /* a plain `mut` */
+            return hu ? err_type_by_name(cx, hu->name) : it;
+        }
     }
     const Type *rt = scr->rtype;
     if (scr->kind == NODE_INDEX_EXPR || scr->kind == NODE_IF_STMT || scr->kind == NODE_MATCH_STMT) {
@@ -4358,29 +4528,33 @@ static Type *cov_scr_sum(Ctx *cx, const Node *scr, int depth) {
     }
     return init ? cov_scr_sum(cx, init, depth + 1) : NULL;
 }
+/* The sum the union `rt` has for its error type, or NULL. */
+static Type *cov_union_sum(Ctx *cx, const Type *rt) {
+    const char *nm = rt->name[0] == '$' ? rt->name + 1 : rt->name;
+    if (reraise_err_shape(cx, nm) != 2) return NULL;
+    Type *it = cov_sum_by_name(cx, nm);
+    if (it) return it;
+    if (rt->field_count <= 0 || !rt->field_names) return NULL;
+    Type *st = mk_type(cx->env->arena, TY_STRUCT);
+    if (!st) return NULL;
+    st->name = rt->name;
+    st->field_count = rt->field_count;
+    st->field_names = rt->field_names;
+    st->field_types = rt->field_types;
+    return st;
+}
 static Type *cov_err_sum(Ctx *cx, const Node *scr, int depth) {
     if (!scr || depth > 4) return NULL;
     if (scr->kind == NODE_IDENT) {
         const Node *b = fnval_binding(cx, scr);
         if (!b || (b->kind != NODE_BIND_STMT && b->kind != NODE_MUT_BIND_STMT)
             || b->child_count != 2) return NULL;
-        return cov_err_sum(cx, b->children[1], depth + 1);
+        Type *it = cov_err_sum(cx, b->children[1], depth + 1);
+        const Type *hu = it || depth ? NULL : held_union(cx, scr);       /* a plain `mut` */
+        return hu && hu->name != MAP_LOOKUP_ERR ? cov_union_sum(cx, hu) : it;
     }
     const Type *rt = scr->rtype;
-    if (rt && rt->kind == TY_ERROR_TYPE && rt->name) {
-        const char *nm = rt->name[0] == '$' ? rt->name + 1 : rt->name;
-        if (reraise_err_shape(cx, nm) != 2) return NULL;
-        Type *it = cov_sum_by_name(cx, nm);
-        if (it) return it;
-        if (rt->field_count <= 0 || !rt->field_names) return NULL;
-        Type *st = mk_type(cx->env->arena, TY_STRUCT);
-        if (!st) return NULL;
-        st->name = rt->name;
-        st->field_count = rt->field_count;
-        st->field_names = rt->field_names;
-        st->field_types = rt->field_types;
-        return st;
-    }
+    if (rt && rt->kind == TY_ERROR_TYPE && rt->name) return cov_union_sum(cx, rt);
     if (scr->kind != NODE_CALL_EXPR || scr->child_count < 1 || !scr->children[0])
         return NULL;
     const Node *callee = scr->children[0];
@@ -8888,6 +9062,9 @@ static void check_reraise_type(Ctx *cx, const Node *node, const Type *inner) {
     if (!cx->fn_ret || cx->fn_ret->kind != TY_ERROR_TYPE || !cx->fn_ret->name) return;
     if (node->child_count < 1 || !node->children[0]) return;
     const Node *call = node->children[0];
+    /* 127.696 (review): infer() has no type for a plain `mut`'s union. */
+    if (call->kind != NODE_CALL_EXPR && !(inner && inner->kind == TY_ERROR_TYPE))
+        inner = held_union(cx, call);
     if (call->kind != NODE_CALL_EXPR) {                     /* 127.587 */
         if (inner && inner->kind == TY_ERROR_TYPE && inner->name == MAP_LOOKUP_ERR) {
             reraise_map_miss_check(cx, node);               /* 127.631 */
@@ -8905,6 +9082,14 @@ static void check_reraise_type(Ctx *cx, const Node *node, const Type *inner) {
     const Node *callee = call->children[0];
     char from[128] = {0};
     const Type *from_rec = NULL;
+    /* A function value read from an array, a map, a field or a call, and a
+     * closure applied where it stands: its signature names the error. */
+    if (callee->kind != NODE_IDENT
+        && (callee->kind != NODE_FIELD_EXPR || tk_type_is_fnval(callee->rtype))) {
+        if (inner && inner->kind == TY_ERROR_TYPE && inner->name)
+            reraise_named_check(cx, node, inner->name, inner, "this call");
+        return;
+    }
     if (callee->kind == NODE_IDENT) {
         if (!inner || inner->kind != TY_ERROR_TYPE || !inner->name) return;
         snprintf(from, sizeof from, "%s", inner->name);
@@ -10963,6 +11148,7 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
                           "expected",en,"got",rs,(const char*)NULL);
             }
         }
+        if (initN&&!cx->fn_node) module_union_store(cx,node,initN,init);
         if (ann&&init) init=(Type *)judged(cx,initN,init);           /* 127.714 */
         if (ann&&init&&ann->kind!=TY_UNKNOWN&&init->kind!=TY_UNKNOWN&&!types_compat(init,ann)
             &&!lit_narrows(cx->src,initN,ann)) {                 /* 127.230 (4) */
@@ -11180,6 +11366,8 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
                 return mk_type(A,TY_VOID);
             }
         }
+        if (node->child_count>1&&node->children[0]->kind==NODE_IDENT)
+            module_union_store(cx,fnval_binding(cx,node->children[0]),node->children[1],rhs);
         const Type *jl=lhs, *jr=rhs;                                  /* 127.714 */
         if (node->child_count>1) {
             jl=judged(cx,node->children[0],lhs);
@@ -11187,8 +11375,12 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
             /* 127.702: a fallible value in place of one with another error
              * type: the `$err` arm would read it as the first's. */
             const Type *ul=union_held(cx,node->children[0],lhs,0);
-            const Type *ur=ul?union_held(cx,node->children[1],rhs,0):NULL;
-            if (ur&&err_names_differ(ul,ur)) { jl=ul; jr=ur; }
+            if (!ul) {                           /* what an assignment above gave it */
+                HeldSeen seen; seen.n=0; seen.when=HELD_ABOVE;
+                ul=held_union_rec(cx,node->children[0],&seen);
+            }
+            const Type *ur=ul?union_other_than(cx,node->children[1],ul):NULL;
+            if (ur) { jl=ul; jr=ur; }
         }
         if (jl->kind!=TY_UNKNOWN&&jr->kind!=TY_UNKNOWN&&!types_compat(jr,jl)
             &&!lit_narrows(cx->src,node->children[1],jl)) {        /* 127.230 (4) */
@@ -11243,9 +11435,9 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
             val=(Type *)judged(cx,node->children[0],val);              /* 127.714 */
             /* `<alias.f(..)`: a union returned whole carries its error, which
              * must be of this function's error type. */
-            if (val->kind==TY_UNKNOWN&&cx->fn_ret->kind==TY_ERROR_TYPE) {
-                const Type *du=declared_union(cx,node->children[0]);
-                if (du&&err_names_differ(du,cx->fn_ret)) val=(Type *)du;
+            if (cx->fn_ret->kind==TY_ERROR_TYPE&&val->kind!=TY_ERROR_TYPE) {
+                const Type *du=union_other_than(cx,node->children[0],cx->fn_ret);
+                if (du) val=(Type *)du;
             }
         }
         check_variant_ctor_return(cx,node);   /* 127.59 */
@@ -11483,7 +11675,10 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
                           (const char*)NULL);
             }
         }
-        if (!discarded) arms_agree_nominal(cx,node);   /* 127.714 */
+        if (!discarded) {
+            arms_agree_nominal(cx,node);   /* 127.714 */
+            branches_one_error(cx,node,"match arms");
+        }
         check_mt_layout(cx,node);   /* 139.15 */
         /* 127.202: a result match over a known non-union scalar. */
         if (has_result_arm) {
@@ -11989,8 +12184,10 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
         }
         cx->scope_depth--;
         cx->bind_count=saved_bc;
-        if (!if_discarded&&node->child_count>=3)
+        if (!if_discarded&&node->child_count>=3) {
             if_tails_agree(cx,node,br_ty[1],br_ty[2]);
+            branches_one_error(cx,node,"if branches");
+        }
         /* As an expression, the if yields its then-branch tail value's type.
          * Statement-position `if` callers discard the returned type. */
         return then_ty;

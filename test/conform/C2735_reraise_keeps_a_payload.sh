@@ -11,8 +11,9 @@
 #
 # `!$none` stays: that error type has no payload to lose.
 #
-# Negative control: TKC=<integrate/wave-iii-1224 1617a97a's toke> -- 14 red:
-# all but the "stays" rows.
+# Negative control: TKC=<integrate/wave-iii-1224 1617a97a's toke> -- 24 red:
+# all but the "stays" rows.  A `mut` begun with a plain value and a function
+# value read from a container were missed at first (review).
 #
 # Story: 127.696
 
@@ -83,6 +84,20 @@ it stays: a user record into $none|ok|f=a(n:i64):i64!$none{let v=bad(n)!$none;<v
 it stays: a str into a str|ok|f=a(n:i64):i64!$str{let v=bs(n)!$str;<v};
 it stays: the same std sum|ok|f=a(p:$str):$str!$fileerr{let v=fl.read(p)!$fileerr;<v};
 it stays: a record of the same layout|ok|f=a(n:i64):i64!$rec2{let v=bad(n)!$rec2;<v};
+a mut begun with a plain value, a miss|E4076:$rec:a map lookup's miss|f=a(n:i64):i64!$rec{let m=@("a":1);let r=mut.0;r=m.get("z");<r!$rec};
+a mut begun with a plain value, a user error|E4076:str:$rec|f=a(n:i64):i64!$str{let r=mut.0;r=bad(n);<r!$str};
+a mut assigned in a branch|E4076:str:$rec|f=a(n:i64):i64!$str{let r=mut.0;if(n>3){r=bad(n)};<r!$str};
+a mut assigned below, in a loop|E4076:str:$rec|f=a(n:i64):i64!$str{let r=mut.0;lp(let i=0;i<3;i=i+1){let v=r!$str;r=bad(i)};<0};
+a mut, interpolated|E4076:str:$rec|f=a(n:i64):i64!$str{let r=mut.0;r=bad(n);io.println("\(r!$str)");<0};
+a mut in a closure|E4076:str:$rec|f=a(n:i64):i64!$str{let g=fn(k:i64):i64!$str{let r=mut.0;r=bad(k);<r!$str};<g(n)};
+an array element called|E4076:str:$rec|f=a(n:i64):i64!$str{let g=@(&bad);<g.get(0)(n)!$str};
+a map value called|E4076:str:$rec|f=a(n:i64):i64!$str{let g=@("k":&bad);<g.getor("k";&bad)(n)!$str};
+a closure applied where it stands|E4076:str:$rec|f=a(n:i64):i64!$str{<fn(k:i64):i64!$rec{<bad(k)}(n)!$str};
+it stays: a mut of the same error|ok|f=a(n:i64):i64!$rec{let r=mut.0;r=bad(n);<r!$rec};
+it stays: a mut into $none|ok|f=a(n:i64):i64!$none{let r=mut.0;r=bad(n);<r!$none};
+it stays: a mut of the same layout|ok|f=a(n:i64):i64!$rec2{let r=mut.0;r=bad(n);<r!$rec2};
+it stays: an element of the same error|ok|f=a(n:i64):i64!$rec{let g=@(&bad);<g.get(0)(n)!$rec};
+it stays: byte is u8|ok|f=q(n:i64):i64!byte{if(n>0){<$err(7 as byte)};<0};f=a(n:i64):i64!u8{<q(n)!u8};
 L
 chk 'f=a(p:$str):i64!$rec{let v=fl.read(p)!$rec;<1};' > /dev/null
 expect "the message says why" "$(python3 -c 'import json; print(json.loads(open("c.out").readline())["message"])')" \

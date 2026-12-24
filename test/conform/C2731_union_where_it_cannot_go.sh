@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # C2731_union_where_it_cannot_go.sh -- a fallible value is refused where only
 # its value could be kept: in a literal's element, a constructor's payload and
-# a closure's capture, a closure with no return type and a `.map`, and in a
-# return of another error type; and the `e` of a
+# a closure's capture, a closure with no return type, a `.map` and a
+# module-level binding, and in a return of another error type; and the `e` of a
 # map lookup's miss is a `$none`, not an untyped 0 (story 127.725).
 #
 # THE DEFECT.  `@(bad(n))`, `<$ok(bad(n))` and a closure that captured
@@ -10,7 +10,7 @@
 # `let q=mt m.get("z"){$ok:v v;$err:e e}` gave ok 0 on a miss.  A lookup
 # returned as `T!$rec` was not judged; its miss has no $rec to give.
 #
-# Negative control: TKC=<integrate/wave-iii-1224 1617a97a's toke> -- 17 red:
+# Negative control: TKC=<integrate/wave-iii-1224 1617a97a's toke> -- 23 red:
 # all but the "stays" rows, "a later array element" and "another error type".
 #
 # Story: 127.725
@@ -85,6 +85,25 @@ it stays: a closure's own union|ok|f=a(n:i64):i64!$rec{let g=fn(k:i64):i64!$rec{
 it stays: a match that ignores e|ok|f=a(m:@($str:i64)):i64{<mt m.get("z"){$ok:v v;$err:e 0}};
 it stays: a miss raised as $none|ok|f=a(m:@($str:i64)):i64!$none{<m.get("z")!$none};
 it stays: a miss turned into a $rec|ok|f=a(m:@($str:i64)):i64!$rec{<mt m.get("z"){$ok:v v;$err:e <$rec{x:1;y:1}}};
+L
+
+# the first line of each program is a module-level `let`, which comes before
+# the functions
+HF="${H}"
+while IFS='|' read -r name want glob body; do
+    H="${HF%%f=bad*}${glob}
+f=bad${HF#*f=bad}"
+    expect "${name}" "$(chk "${body}")" "${want}"
+done <<'L'
+a module-level let|E4031:i64:i64!$rec|let g=bad(3);|f=a(n:i64):i64!$rec{<5};
+a module-level let of a std call|E4031:i64:i64!$parseerr|let g=s.toint("zz");|f=a(n:i64):i64!$rec{<5};
+a module-level mut, assigned and returned|E4031:i64:i64!$rec|let g=mut.0;|f=a(n:i64):i64!$rec{g=bad(n);<g};
+a module-level mut, assigned and matched|E4031:i64:i64!$rec|let g=mut.0;|f=a(n:i64):i64{g=bad(n);<mt g{$ok:v v;$err:e 0}};
+a module-level mut, assigned from an if|E4031:i64:i64!$rec|let g=mut.0;|f=a(n:i64):i64{g=if(n>1){bad(n)}el{bad(0)};<g};
+a module-level mut, assigned a lookup|E4031:i64:i64!$err|let g=mut.0;|f=a(n:i64):i64{let m=@("a":1);g=m.get("z");<g};
+it stays: a module-level mut assigned the value|ok|let g=mut.0;|f=a(n:i64):i64!$rec{g=bad(n)!$rec;<g};
+it stays: a module-level let of a match|ok|let g=mt bad(3){$ok:v v;$err:e 0};|f=a(n:i64):i64{<g};
+it stays: a local of that name|ok|let g=mut.0;|f=a(n:i64):i64!$rec{let g=mut.0;g=bad(n);<g};
 L
 
 echo
