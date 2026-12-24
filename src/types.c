@@ -4235,7 +4235,11 @@ static Type *arm_bind_type(Ctx *cx, const Node *m, const Node *arm) {
         es = err_value_type(cx, m->children[0], 0);           /* 127.702 */
         return es ? es : u;
     }
-    if (strcmp(tag, "ok") != 0 && strcmp(tag, "Ok") != 0) return u;
+    if (strcmp(tag, "ok") != 0 && strcmp(tag, "Ok") != 0) {
+        /* 127.721: a flat match's variant arm, `mt f(){$ok:v ..;$p:b ..}` */
+        Type *vt = sum_variant_payload_type(cx, cov_err_sum(cx, m->children[0], 0), arm);
+        return vt ? vt : u;
+    }
     Type *t = mt_ok_payload_type(cx, m->children[0], 0);
     if (!t) t = std_i64_ok_payload(cx, m->children[0], 0);   /* 127.337 */
     /* 127.702: any other expression infer() typed `T!E` -- a call through a
@@ -11523,6 +11527,41 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
                     "expected",has_ok?"an '$err' arm":"an '$ok' arm","got","missing",
                     (const char*)NULL);
             }
+        }
+        /* 127.721: the same for a match that names error variants only, or the
+         * ok value's variants: `mt t(5){$a:a "a";$b:b "err"}` over an i64!$sum
+         * passed --check and failed the build (E9003).  Every arm is on the
+         * error side (or on neither), so nothing handles success.  The
+         * type-named spelling `{$i64:v ..;$rec:e ..}` has its ok arm. */
+        if (!has_result_arm&&arm_tag_count>0&&node->children[0]) {
+            const Node *ul=union_leaf(cx,node->children[0],0);
+            const Type *ut=ul?union_of_node(cx,ul):NULL;
+            const char *en=ut?(ut->name==MAP_LOOKUP_ERR?"none":ut->name[0]=='$'?ut->name+1:ut->name):NULL;
+            char on[160]="";
+            if (ut&&ut->elem&&ut->elem->kind!=TY_UNKNOWN) snprintf(on,sizeof on,"%s",type_name(ut->elem));
+            int has_ok=!ut||(!on[0]&&arm_tag_count>1);
+            for (int ai=0;ai<arm_tag_count&&!has_ok;ai++)
+                if (!strcmp(arm_tags[ai],"some")||!strcmp(arm_tags[ai],on[0]=='$'?on+1:on)
+                    ||(on[0]&&tid_label_is(arm_tags[ai],on))) has_ok=1;
+            if (ut&&has_ok&&!on[0]) {     /* T not known here: are they all E's? */
+                Type *es=cov_err_sum(cx,node->children[0],0);
+                int all=es&&es->field_names&&es->field_count>0;
+                for (int ai=0;ai<arm_tag_count&&all;ai++) {
+                    int hit=!strcmp(arm_tags[ai],en);
+                    for (int vi=0;vi<es->field_count&&!hit;vi++) {
+                        const char *vn=es->field_names[vi];
+                        if (vn&&vn[0]=='$') vn++;
+                        if (vn&&!strcmp(vn,arm_tags[ai])) hit=1;
+                    }
+                    all=hit;
+                }
+                has_ok=!all;
+            }
+            if (!has_ok&&tc_first_report(cx,node)&&tc_can_emit(cx))
+                diag_emit(DIAG_ERROR,E4010,node->start,node->line,node->col,
+                    "non-exhaustive match: missing arm for '$ok' -- the matched value is a "
+                    "fallible result, and no arm handles its success",
+                    "expected","an '$ok' arm","got","missing",(const char*)NULL);
         }
         /* Bool exhaustiveness check.  127.586: no `fix` -- errors.md gives
          * E4010 none, and "add a match arm for 'true'" was advice, not a
