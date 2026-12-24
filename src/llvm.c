@@ -2911,9 +2911,21 @@ static int name_is_local(Ctx *c, const char *name);
  * name only, so it can answer another function's same-named closure; when
  * the checker has the callee's own signature (tk_type_is_fnval), the call
  * takes the generic function-value path instead. */
+/* (127.726: not when an `mt` arm binds the name, which those tables do not
+ * record.  arm_bound_callee is asked by the type query too, before the arm's
+ * binding is a local.) */
+static int arm_bound_callee(Ctx *c, const Node *callee) {
+    if (!callee || callee->kind != NODE_IDENT || !tk_type_is_fnval(callee->rtype) || !c->la_fn)
+        return 0;
+    char nm[NAME_BUF]; tok_cp(c->src, callee, nm, sizeof nm);
+    const Node *b = tk_binder_of(c->la_fn, g_interp_host ? g_interp_src : c->src, callee,
+                                 nm, (int)strlen(nm), g_interp_host);
+    return b && b->kind == NODE_MATCH_ARM;
+}
 static const Node *clos_callee_lookup(Ctx *c, const Node *callee) {
     char nm[NAME_BUF]; tok_cp(c->src, callee, nm, sizeof nm);
     const Node *cl = clos_local_lookup(c, nm);
+    if (cl && arm_bound_callee(c, callee)) return NULL;
     if (cl && c->in_lifted && tk_type_is_fnval(callee->rtype) && name_is_local(c, nm))
         return NULL;
     /* 127.282: a closure-bound local of a lifted body is one of ITS locals
@@ -6733,7 +6745,7 @@ static int emit_expr_node(Ctx *c, const Node *n)
          * reference itself does, and call through the pointer. */
         if (n->children[0]->kind == NODE_IDENT && c->fref_lcount > 0) {
             char fnm[128]; tok_cp(c->src, n->children[0], fnm, sizeof fnm);
-            const Node *fr = fref_local_lookup(c, fnm);
+            const Node *fr = arm_bound_callee(c, n->children[0]) ? NULL : fref_local_lookup(c, fnm);
             const FnSig *ref = NULL;
             if (fr && fr->child_count == 0) {
                 char rn[256]; tok_cp(c->src, fr, rn, sizeof rn);
@@ -10974,7 +10986,7 @@ static const char *expr_struct_type_legacy(Ctx *c, const Node *n) {
             return NULL;
         /* 124.0c: likewise a call through any other local function value */
         if (n->children[0]->kind == NODE_IDENT && tk_type_is_fnval(n->children[0]->rtype)
-            && name_is_local(c, fn))
+            && (name_is_local(c, fn) || arm_bound_callee(c, n->children[0])))
             return NULL;
         if (!strcmp(fn, "main")) strcpy(fn, "tk_main");
         mangle_fn_name(c, fn, sizeof fn);
@@ -11379,7 +11391,7 @@ static const char *expr_llvm_type(Ctx *c, const Node *n) {
                 char cnm[128]; tok_cp(c->src, callee, cnm, sizeof cnm);
                 clos = clos_callee_lookup(c, callee);
                 if (!clos) {
-                    const Node *fr = fref_local_lookup(c, cnm);
+                    const Node *fr = arm_bound_callee(c, callee) ? NULL : fref_local_lookup(c, cnm);
                     if (fr && fr->child_count == 0) {
                         char rn[256]; tok_cp(c->src, fr, rn, sizeof rn);
                         if (!strcmp(rn, "main")) strcpy(rn, "tk_main");
@@ -11398,7 +11410,8 @@ static const char *expr_llvm_type(Ctx *c, const Node *n) {
             const int fnv_ex = callee_is_fnv_expr(callee);   /* 127.713 */
             if (fnv_ex || (callee->kind == NODE_IDENT && tk_type_is_fnval(callee->rtype))) {
                 char vnm[128]; tok_cp(c->src, callee, vnm, sizeof vnm);
-                if (fnv_ex || name_is_local(c, vnm) || lookup_global(c, vnm)) {   /* 127.469: a module-level function value */
+                if (fnv_ex || name_is_local(c, vnm) || lookup_global(c, vnm)   /* 127.469: a module-level function value */
+                    || arm_bound_callee(c, callee)) {                           /* 127.726 */
                     const char *rty = fnv_llvm_ty(callee->rtype->elem);
                     return (!strcmp(rty, "i8*") || !strcmp(rty, "void")) ? "i64" : rty;
                 }

@@ -2165,12 +2165,26 @@ static const Node *fnval_binding(Ctx *cx, const Node *ident) {
     }
     return NULL;
 }
+static Type *arm_bind_type(Ctx *cx, const Node *m, const Node *arm);
+static Type *sum_variant_payload_type(Ctx *cx, const Type *scr, const Node *arm);
 /* The signature a function-value binding holds, or NULL. */
 static Type *fnval_bind_sig(Ctx *cx, const Node *b, int depth) {
     if (!b || depth > 8) return NULL;
     if (b->kind == NODE_PARAM) {
         const Node *tn = b->child_count > 1 ? b->children[1] : NULL;
         Type *t = tn && tn->kind == NODE_FUNC_TYPE ? resolve_type(cx, tn) : NULL;
+        return func_has_sig(t) ? t : NULL;
+    }
+    /* 127.726: `$ok:g g(n)`, or a sum variant's payload.  Unrecorded, the call
+     * was lowered as its argument. */
+    if (b->kind == NODE_MATCH_ARM) {
+        const Node *m = parent_of(cx->fn_node ? cx->fn_node : cx->root, b);
+        if (!m || m->kind != NODE_MATCH_STMT || m->child_count < 1) return NULL;
+        Type *t = arm_bind_type(cx, m, b);
+        if (t->kind == TY_UNKNOWN) {
+            Type *vt = sum_variant_payload_type(cx, m->children[0]->rtype, b);
+            if (vt) t = vt;
+        }
         return func_has_sig(t) ? t : NULL;
     }
     if (b->kind != NODE_BIND_STMT && b->kind != NODE_MUT_BIND_STMT) return NULL;
@@ -3527,7 +3541,8 @@ static Type *repr_payload_type(Ctx *cx, const char *sp) {
 static Type *repr_value_type(Type *v) {
     if (!v) return NULL;
     if (v->kind == TY_STR || v->kind == TY_BOOL || v->kind == TY_F64
-        || v->kind == TY_MAP || is_narrow_int(v)) return v;   /* 127.632: its width */
+        || v->kind == TY_MAP || is_narrow_int(v)              /* 127.632: its width */
+        || func_has_sig(v)) return v;                         /* 127.726: to call it */
     if (v->kind != TY_ARRAY) return NULL;
     const Type *e = v->elem;
     for (int d = 0; e && d < 6 && e->kind == TY_ARRAY; d++) e = e->elem;
@@ -10014,7 +10029,11 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
              * function: `let x=3;x(2)` answered 2. */
             if (fb||local_in_force(cx,nb,(int)strlen(nb),node)) {
                 Type *xt=infer(cx,node->children[0]);
-                if (xt&&xt->kind!=TY_UNKNOWN&&xt->kind!=TY_FUNC) {
+                /* 127.726: nor can one whose type is not known here: the
+                 * call was lowered as its argument.  After another error the
+                 * type may be unknown because of it. */
+                if (xt&&xt->kind!=TY_FUNC
+                    &&(xt->kind!=TY_UNKNOWN||diag_error_count()==0)) {
                     for (int i=1;i<node->child_count;i++) infer(cx,node->children[i]);
                     not_callable(cx,node,xt,nb);
                     return mk_type(A,TY_UNKNOWN);
