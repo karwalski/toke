@@ -920,7 +920,7 @@ nothing per iteration.
 
 1. *`TK_STR_VERIFY` (safety)* — conform case C736: `.len` of a slice,
    concat, interpolation and build results, a build holding a 0 byte,
-   charat/indexfrom/endswith/trimsuffix, eight `spawn`ed tasks producing
+   charat/indexfrom/endswith/trimsuffix, eight `sc` tasks producing
    strings concurrently, all under `TK_STR_VERIFY=1`; then the switch in C
    against the shipped `str.c`.  Red: `str_slice` with a planted
    `out[n/2] = 0` after sealing aborts with `TK_STR_VERIFY: header 4 !=
@@ -1014,8 +1014,8 @@ stay two mappings each, so `vm.max_map_count` is not a concern.
 **Threads.** `test-stdlib-strhdr`: eight threads race the one-time
 reservation, then allocate, seal and cross-read 160,000 strings; forty
 `fork()`s while a second thread commits chunks.  Clean under ASan/UBSan;
-TSan reports no data race.  C736 does the same at toke level with `sc` /
-`spawn` (std.task's worker pool).
+TSan reports no data race.  C736 does the same at toke level with eight
+`sc` tasks.
 
 **Not landed / next (step 5, by profile, under the ratchet):** the other 420
 `strlen` readers and 228 `strdup`/`strndup` producer lines across the
@@ -1282,7 +1282,7 @@ define dso_local fastcc i64 @m_add(i8* %a.arg, i8* %b.arg) {
 ```
 
 `@m_add` keeps the signature every function had before, so the external ABI
-does not change: a function value (`&add`), a closure, a `std.task` adapter,
+does not change: a function value (`&add`), a closure, an `sc` task's thunk,
 another module and C all reach it through `@m_add`, pass no slot, and get a
 `malloc`'d box as before. `@m_add.rs` is internal to the module.
 
@@ -1600,9 +1600,9 @@ These are limitations of the current lowering, not of the design:
    `_Thread_local`, because `tk_runtime.c` is built with `-std=c99
    -Wpedantic -Werror`, under which `_Thread_local` is a hard error.
 
-   This was reachable, not theoretical: `task.c`'s `pool_worker` calls a
-   toke function pointer (`t->result = t->fn()`) on a pool thread, so two
-   `std.task` tasks raising errors really did overwrite each other's.
+   This was reachable, not theoretical: `task.c`'s pool worker calls a
+   toke function pointer (`t->result = t->fn(t->fv)`) on a pool thread, so two
+   tasks raising errors really did overwrite each other's.
 3. **Nothing enforces that every error exit sets the slot** (127.59).
 4. **The declared error type is not checked against what is
    observable.** `mdnserr` declares five variants and no function returns

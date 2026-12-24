@@ -453,10 +453,8 @@ identifier is never valid otherwise, so the parser recognises that spelling
 alone. `spawn&x` is the bitwise and of `spawn` and `x` whenever a
 declaration named `spawn` is in scope; only when none is does name
 resolution take `spawn &name` (or `spawn &alias.f`), as a whole expression,
-for the withdrawn form (127.603). *Implemented by 127.569, 127.603 and
-127.572: `spawn` is an ordinary identifier everywhere except that, inside an
-`sc` block, those spellings still compile as the retired spawn form (the
-`std.task` path, unchanged), and 127.572 makes them E2038.*
+for the withdrawn form (127.603). Both spellings are recognised only inside an
+`sc` block. *Implemented by 127.569, 127.603 and 127.572.*
 
 ### 4.4 Forward Declaration
 
@@ -713,11 +711,9 @@ text that stood here, which no compiler has implemented since D4=B (story
 
 > **Implementation status (2026-12-24).** The construct compiles and runs.
 > Each rule below is marked with the story that implements it: **127.569**
-> (parser), **127.570** (checker), **127.571** (lowering and runtime) have
-> landed; **127.572** (withdrawal of `std.task` and the `spawn` form) has
-> not. Until it does, the compiler also accepts the earlier form (an `sc{ }`
-> block holding `spawn &f`, `spawn g` or `spawn fn..` of a `():T` function
-> value, results read through `std.task`). The examples in this section are
+> (parser), **127.570** (checker), **127.571** (lowering and runtime) and
+> **127.572** (withdrawal of `std.task` and the `spawn` form) have landed.
+> The examples in this section are
 > fenced as `text` except the complete program of Section 7.1.11, which the
 > documentation gate compiles.
 
@@ -935,16 +931,19 @@ A task expression inside an `{arena}` block (Section 7.3) must belong to an
 The `std.task` module (`task.scope`, `task.spawn`, `task.awaitall`,
 `task.result`, `task.cancel`) and the `spawn` form are withdrawn
 (ADR-0017 D7). Each is `[errors.md E2038]`, whose message names the `sc`
-replacement (*withdrawal: 127.572*):
+replacement. The type checker reports them, all in one run, because the `fix`
+of `spawn X` depends on the type of `X` (*implemented by 127.572*):
 
 - an `i=..:std.task;` import, and each `task.*` call through such an alias,
   with no `fix` (the rewrite moves statements into a block);
 - `spawn X`, with the `fix` `sc name()` when `X` is `&name` and `sc X()` when
-  `X` is a value the checker types `():T`; no `fix` otherwise.
+  `X` is a name or a closure literal, where the checker types `X` as `():T`;
+  no `fix` otherwise. (`X` a call or an element, `spawn mk(4)`, has none
+  because calling a call's result directly does not lower yet: 127.713.)
 
 `[errors.md E4081]` (operand of `task.spawn` / `spawn` not a `():T` value)
-retires with that surface: its number and meaning are kept and it is no
-longer emitted. E4050, E4051 and E4052 (spawn / await rules removed under
+is retired with that surface: its number and meaning are kept and it is never
+emitted. E4050, E4051 and E4052 (spawn / await rules removed under
 D4=B) stay retired. None of the four is reused for a rule of this section.
 
 #### 7.1.11 Example
@@ -1180,7 +1179,7 @@ The following error codes are referenced by this specification:
 | E2031 | 6.4        | Circular import detected                    |
 | E2035 | 6.3        | Malformed version string                    |
 | E2037 | 6.3        | Version conflict between imports            |
-| E2038 | 4.3, 7.1.10 | Use of the withdrawn concurrency surface (`std.task`, `spawn`); the construct is `sc` (planned: 127.572) |
+| E2038 | 4.3, 7.1.10 | Use of the withdrawn concurrency surface (`std.task`, `spawn`); the construct is `sc` |
 | E3011 | 4.6        | Identifier not declared                     |
 | E3012 | 4.5        | Identifier already declared in scope        |
 | E3020 | 5.2        | `!` on non-error-union value                |

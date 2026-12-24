@@ -59,7 +59,7 @@ line two"""
     m = 6 & 3 == 2
     none = []
     with scope():
-        spawn(twice(1))
+        task(twice(1))
     return total + b.in_ + r + int(w)
 
 

@@ -754,11 +754,9 @@ static Node *parse_literal(Parser *p) {
  * and it is, and names.c (respawn_form) takes the withdrawn form `spawn &w`
  * from there when no declaration named `spawn` is in scope.
  *
- * Staging (ADR-0017 S2 of S5): the form still parses into NODE_SPAWN_EXPR,
- * which the shipped checker (E4081) and lowering handle, so programs that
- * use it keep compiling and behaving as before.  127.572 withdraws it: the
- * recogniser then reports the withdrawal.  Until then it stays limited to `sc` bodies,
- * where the old node is the only form the old lowering supports.
+ * 127.572: the form is withdrawn.  It still parses into NODE_SPAWN_EXPR so
+ * that the checker can report it as E2038 with the `sc` rewrite, whose
+ * `fix` depends on the operand's type; nothing lowers the node.
  */
 static int spawn_form(Parser *p) {
     if(!p->in_sc||peek(p)!=TK_IDENT||!teq(p,cur(p),"spawn")) return 0;

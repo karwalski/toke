@@ -54,7 +54,6 @@
 #include "i18n.h"
 #include "ws.h"
 #include "auth.h"
-#include "task.h"
 #include "toon.h"
 #include "llm.h"
 #include "llm_tool.h"
@@ -2185,13 +2184,6 @@ extern int64_t tk_str_slice_w(int64_t s, int64_t start, int64_t end_);
 /* ── llm / tool wrappers (llm.h, llm_tool.h) ──────────────────────── */
 
 /* 136.33: fmt.print moved to fmt_glue.c. */
-
-/* ── task wrappers (task.h) ───────────────────────────────────────── */
-int64_t tk_task_scope_w(void) { return tk_task_scope(); }
-int64_t tk_task_spawn_w(int64_t scope, int64_t fn) { return tk_task_spawn(scope, fn); }
-int64_t tk_task_awaitall_w(int64_t scope) { return tk_task_awaitall(scope); }
-int64_t tk_task_result_w(int64_t handle) { return tk_task_result(handle); }
-int64_t tk_task_cancel_w(int64_t scope) { return tk_task_cancel(scope); }
 
 /* ── HTTP linker-gap additions ───────────────────────────────────────── */
 

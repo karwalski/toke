@@ -376,12 +376,6 @@ const char *stdlib_symbol_for(const char *mod, int is_std, const char *method) {
         snprintf(mem_buf, sizeof mem_buf, "tk_mem_%s", method);
         return mem_buf;
     }
-    /* std.task functions — direct tk_task_* naming (Story 76.1.1a) */
-    if (!strcmp(mod, "task")) {
-        static char task_buf[128];
-        snprintf(task_buf, sizeof task_buf, "tk_task_%s", method);
-        return task_buf;
-    }
     /* std.math scalar functions — map directly to libc (linked via -lm) */
     if (!strcmp(mod, "math")) {
         if (!strcmp(method, "sin"))   return "sin";
@@ -1003,17 +997,7 @@ const StdlibDecl g_stdlib_decls[] = {
     {"tk_os_stdin_fd", "declare i64 @tk_os_stdin_fd()", 0},
     {"tk_os_stdout_fd", "declare i64 @tk_os_stdout_fd()", 0},
     {"tk_os_stderr_fd", "declare i64 @tk_os_stderr_fd()", 0},
-    /* std.task */
-    {"tk_task_scope", "declare i64 @tk_task_scope()", 0},
-    {"tk_task_spawn", "declare i64 @tk_task_spawn(i64, i64)", 0},
-    /* 127.549: what task.spawn / `spawn` lower to -- (scope, C-ABI adapter,
-     * function value); tk_task_spawn stays the symbol the checker judges
-     * task.spawn's two arguments against */
-    {"tk_task_spawn_fv", "declare i64 @tk_task_spawn_fv(i64, i64, i64)", 0},
-    {"tk_task_awaitall", "declare i64 @tk_task_awaitall(i64)", 0},
-    {"tk_task_result", "declare i64 @tk_task_result(i64)", 0},
-    {"tk_task_cancel", "declare i64 @tk_task_cancel(i64)", 0},
-    /* 127.571 (ADR-0017 D6): the `sc` construct's runtime (task.c) */
+    /* the `sc` construct (127.571); no toke name reaches these */
     {"tk_sc_open", "declare i64 @tk_sc_open()", 0},
     {"tk_sc_start", "declare i64 @tk_sc_start(i64, i64, i64, i64)", 0},
     {"tk_sc_read", "declare i64 @tk_sc_read(i64)", 0},

@@ -364,6 +364,9 @@ phase_for_code(int code, DiagSeverity sev)
      * stage at the wrong pass.  The code is stable; only its stage is fixed.
      * The number is shared with E1001 (a lexer error), hence the severity. */
     if (code == 1001 && sev == DIAG_WARNING) return "type_check";
+    /* 127.572: E2038 (the withdrawn std.task / `spawn`) is raised by the type
+     * checker, which alone knows the operand types its `fix` depends on. */
+    if (code == 2038 && sev == DIAG_ERROR) return "type_check";
     if (code >= 1000 && code <= 1999) return "lex";
     if (code >= 2000 && code <= 2999) return "parse";
     if (code >= 3000 && code <= 3999) return "name_resolution";

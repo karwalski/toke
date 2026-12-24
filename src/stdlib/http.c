@@ -3359,7 +3359,7 @@ static HttpClientResp err_resp_client(const char *msg, uint64_t code)
  * fields for a client the caller handed in.
  *
  * Open addressing with linear probing and backward-shift deletion, under a
- * mutex: std.task may run client calls on several threads. */
+ * mutex: `sc` tasks may run client calls on several threads. */
 static pthread_mutex_t      g_owned_mu = PTHREAD_MUTEX_INITIALIZER;
 static const HttpClient   **g_owned;       /* NULL = empty slot */
 static size_t               g_owned_cap;   /* 0 or a power of two */

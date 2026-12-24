@@ -469,6 +469,57 @@ Two import declarations reference the same module path with different major vers
 
 **Fix:** Align all imports of the same module to the same major version.
 
+### E2038
+
+**Withdrawn concurrency surface: `std.task` or `spawn`**
+
+| Field    | Value |
+|----------|-------|
+| Severity | error |
+| Stage    | type_check |
+
+`sc` is the one concurrency construct (ADR-0017). The `std.task` module and the
+`spawn` form it needed are withdrawn (127.572). One E2038 is reported at the
+import, at each `task.*` call and at each `spawn X`, all in one run, and each
+names its replacement:
+
+| Withdrawn | Write |
+|---|---|
+| `i=task:std.task;` | nothing: `sc` needs no import |
+| `task.scope()` | a block, `sc{..}` |
+| `task.spawn(s;&f)`, `spawn &f` | `let h=sc f();` inside the block; `f` may take arguments |
+| `task.awaitall(s)` | nothing: every way out of the block joins its tasks |
+| `task.result(h)` | `h()` inside the block; the result has `f`'s own type |
+| `task.cancel(s)` | no replacement: every task started runs to its end |
+
+**Fix:** `spawn X` carries `sc name()` when `X` is `&name`, and `sc X()` when
+`X` is a name or a closure literal, where that function takes no parameters.
+There is no `fix` for any other operand, the import or a `task.*` call: the
+rewrite needs arguments, or moves statements into a block.
+
+<!-- skip-check -->
+```text
+m=test;
+f=w():i64{<42};
+f=main():i64{
+  let r=mut.0;
+  sc{let h=spawn &w;r=1};
+  <r
+};
+```
+
+The same program with `sc`:
+
+```toke
+m=test;
+f=w():i64{<42};
+f=main():i64{
+  let r=mut.0;
+  sc{let h=sc w();r=h()};
+  <r
+};
+```
+
 ---
 
 ## Name Resolution Errors (E3xxx)
@@ -1440,30 +1491,17 @@ f=main():i64{let m=mt $s{a:1;b:2} {$a:n n+10;$b:n n+20};<m};
 
 ### E4081
 
-**task.spawn / spawn operand is not a function value taking no parameters**
+**Retired: task.spawn / spawn operand is not a function value taking no parameters**
 
 | Field    | Value |
 |----------|-------|
 | Severity | error |
 | Stage    | type_check |
 
-`task.spawn(scope;f)` and `sc{ spawn f }` run the function value `f` on a
-pool thread, calling it with no arguments. `task.tki` declares the parameter
-`i64`, so until 127.549 any integer was accepted and called as code: a
-function with parameters read garbage for them, and `task.spawn(s;w())` or
-`spawn w()` called `w` at once, on the spawning thread, and spawned its
-result. The operand must be `&name`, a function name, a closure or another
-value of type `():T` (any return type: `task.result` gives a bool as 0/1, an
-f64 as its bits for `math.frombits`). There is no `fix`: whether `&w`, a
-closure, or a different function was meant is not decidable.
-
-<!-- skip-check -->
-```text
-m=test;
-i=task:std.task;
-f=w():i64{<42};
-f=main():i64{let s=task.scope();let h=task.spawn(s;w());<0};
-```
+Never emitted since 127.572, and its number is never reused. It judged what
+`task.spawn(scope;f)` and `sc{ spawn f }` ran; both are withdrawn, and every use
+of either is [E2038](#e2038). The operand of a task, `sc E`, must be a call:
+[E4085](#e4085).
 
 ### E4082
 

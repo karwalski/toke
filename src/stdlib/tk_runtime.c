@@ -27,7 +27,7 @@
  * $err arm loads it.  runtime-abi.md §7.
  *
  * 127.101: thread-local, as llvm.c always claimed it was and as this file
- * always denied.  std.task's pool_worker invokes a toke function pointer on a
+ * always denied.  task.c's pool worker invokes a toke function pointer on a
  * worker thread, so a shared slot really did let two threads overwrite each
  * other's error. */
 #undef tk_current_error
@@ -428,7 +428,7 @@ void tk_runtime_init(int argc, char **argv) {
     ms_init();
     /* 127.109: release the main thread's error box at exit.  Registered HERE,
      * not lazily from tk_err_box: atexit handlers run on the main thread, so a
-     * lazy registration from a std.task worker would enter the handler once
+     * lazy registration from an sc task's worker would enter the handler once
      * per raising thread and each entry would act on the MAIN thread's TLS. */
     atexit(tk_err_release);
     /* 124.4a/g: parse capability grants from the RAW argv first (tk_cap_init
@@ -857,7 +857,7 @@ void tk_match_trap(const char *sum, int64_t tag) {
  * 8-aligned, so the low bit tells a closure apart from a plain function
  * address (`&add`), which the same function-typed slot may hold and which is
  * never counted.  0 (an unset binding) is neither.  The count is atomic: a
- * closure value may reach another thread through std.task. */
+ * closure value may reach another thread as an sc task's operand. */
 static int64_t *tk_clos_base(int64_t v)
 {
     return (int64_t *)(intptr_t)((v - 1) - 2 * (int64_t)sizeof(int64_t));

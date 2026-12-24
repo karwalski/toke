@@ -197,7 +197,10 @@ static const StdlibModule stdlib_table[] = {
     { "set",           "collections.c collections_glue.c",      "",                                                                 "" },
     { "vec",           "collections.c collections_glue.c",      "",                                                                 "" },
     { "array",         "collections.c collections_glue.c",      "",                                                                 "" },  /* 127.42: tk_array_* glue, no .tki */
-    { "task",          "task.c",                                "",                                                                 "-lpthread" },
+    /* 127.572: the pool of the `sc` construct.  Not a module: std.task is
+     * withdrawn, and "#sc" is not a name an import path can spell.  Added by
+     * need_sc_module when a program starts a task. */
+    { "#sc",           "task.c",                                "",                                                                 "-lpthread" },
     { "clipboard",     "clipboard_glue.c",                      "",                                                                 "" },
     /* 136.45: "fs" and "string" are withdrawn -- bare second names for
      * std.file and std.str that existed only because one downstream project
@@ -406,9 +409,9 @@ static int g_need_sc;
 void stdlib_deps_need_sc(void) { g_need_sc = 1; }
 /* Append the pool's module to the needed list when a program starts tasks. */
 static void need_sc_module(char *needed, size_t sz) {
-    if (!g_need_sc || word_in_list(needed, "task")) return;
+    if (!g_need_sc || word_in_list(needed, "#sc")) return;
     size_t cur = strlen(needed);
-    snprintf(needed + cur, sz - cur, "%stask", cur ? " " : "");
+    snprintf(needed + cur, sz - cur, "%s#sc", cur ? " " : "");
 }
 
 int resolve_stdlib_deps(const char *stdlib_dir, const SymbolTable *st,

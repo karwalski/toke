@@ -7902,55 +7902,102 @@ static void check_map_getor_default(Ctx *cx, const Node *call) {
               "expected", vn, "got", dn_, (const char *)NULL);
 }
 
-/* 127.549: what a task runs.  `task.spawn(scope;f)` and `sc{ spawn f }` hand
- * the runtime a function VALUE, which a pool thread calls with no arguments
- * (through the C-ABI adapter llvm.c emits for its signature).  task.tki
- * declares the parameter `i64`, so nothing judged the argument: an integer
- * was called as code, a function with parameters read garbage for them, and
- * `spawn w()` called w at once and spawned its RESULT.  E4081 for an
- * operand whose type is known and is not a function value taking no
- * parameters.  No `fix`: whether `&w`, a closure, or a different function
- * was meant is the program's call. */
-static void check_task_operand(Ctx *cx, const Node *at, const Node *fn_n,
-                               const char *form) {
-    if (!fn_n) return;
-    const Type *t = fn_n->rtype ? fn_n->rtype : infer(cx, fn_n);
-    if (!t || t->kind == TY_UNKNOWN) return;
-    if (func_has_sig(t) && t->field_count == 0) return;
-    if (!tc_first_report(cx, at) || !tc_can_emit(cx)) return;
-    char tn[96], msg[512];
-    snprintf(tn, sizeof tn, "%s", type_name(t));
-    if (func_has_sig(t))
-        snprintf(msg, sizeof msg,
-                 "%s runs a function with no arguments, and this function "
-                 "value of type '%s' takes %d parameter%s", form, tn,
-                 t->field_count, t->field_count == 1 ? "" : "s");
-    else if (fn_n->kind == NODE_CALL_EXPR)
-        snprintf(msg, sizeof msg,
-                 "%s runs a function value, and this operand is a call whose "
-                 "result is a '%s': the call would run now, on this thread -- "
-                 "pass the function itself (`&name`) or a closure", form, tn);
-    else
-        snprintf(msg, sizeof msg,
-                 "%s runs a function value, and this operand is a '%s'",
-                 form, tn);
-    diag_emit(DIAG_ERROR, E4081, fn_n->start, fn_n->line, fn_n->col, msg,
-              "expected", "():T", "got", tn, (const char *)NULL);
+/* ── 127.572 (ADR-0017 D7): the withdrawn concurrency surface, E2038 ───────
+ *
+ * std.task and the `spawn` form are gone; `sc` is the one construct.  The
+ * import, each `task.*` call through its alias and each `spawn X` inside an
+ * `sc` block get one E2038 naming the replacement.  All are reported here
+ * and in one run: whether `spawn X` has a `fix` depends on X's type.  None
+ * counts against the per-function cap on type errors, so a migration sees
+ * every place at once. */
+static void withdrawn_import(Ctx *cx, const Node *imp) {
+    if (!imp || imp->kind != NODE_IMPORT || imp->child_count < 2 || !imp->children[0]) return;
+    char ab[128], pb[256]; TOKSTR(ab, cx->src, imp->children[0]);
+    const char *mp = import_module_path(cx, ab, pb, sizeof pb);
+    if (!mp || strcmp(mp, "std.task") != 0) return;
+    cx->had_error = 1;
+    diag_emit(DIAG_ERROR, E2038, imp->start, imp->line, imp->col,
+              "std.task is withdrawn: `sc` is the one concurrency construct, and "
+              "it needs no import -- open a block `sc{..}`, start a task with "
+              "`sc f(x)`, read its result with `h()`; the block joins its tasks",
+              "expected", "sc", "got", "std.task", (const char *)NULL);
 }
-static void check_task_spawn_call(Ctx *cx, const Node *call) {
-    if (!call || call->child_count != 3) return;
-    const Node *cal = call->children[0];
+/* 1 when `call` is `alias.f(..)` with `alias` the std.task import. */
+static int withdrawn_call(Ctx *cx, const Node *call) {
+    const Node *cal = call->child_count > 0 ? call->children[0] : NULL;
     if (!cal || cal->kind != NODE_FIELD_EXPR || cal->child_count < 2
         || !cal->children[0] || !cal->children[1]
-        || cal->children[0]->kind != NODE_IDENT) return;
-    char mb[16]; TOKSTR(mb, cx->src, cal->children[1]);
-    if (strcmp(mb, "spawn") != 0) return;
-    char ab[128]; TOKSTR(ab, cx->src, cal->children[0]);
-    char pb[256];
-    const char *mp = alias_shadowed(cx, cal->children[0]) ? NULL
-                   : import_module_path(cx, ab, pb, sizeof pb);
-    if (!mp || strcmp(mp, "std.task") != 0) return;
-    check_task_operand(cx, call, call->children[2], "task.spawn");
+        || cal->children[0]->kind != NODE_IDENT) return 0;
+    char ab[128], pb[256]; TOKSTR(ab, cx->src, cal->children[0]);
+    const char *mp = import_module_path(cx, ab, pb, sizeof pb);
+    if (!mp || strcmp(mp, "std.task") != 0 || alias_shadowed(cx, cal->children[0])) return 0;
+    if (!tc_first_report(cx, call)) return 1;
+    static const char *const repl[][2] = {
+        { "scope",    "open a block, `sc{..}`: it needs no handle" },
+        { "spawn",    "start the task inside an `sc{..}` block with a call, `sc f(x)`" },
+        { "awaitall", "delete it: every way out of the `sc{..}` block joins its tasks" },
+        { "result",   "call the task's handle inside its `sc{..}` block, `h()`: the result has the function's own type" },
+        { "cancel",   "there is no replacement: every task started runs to its end" },
+    };
+    char mb[64], got[128], msg[512]; TOKSTR(mb, cx->src, cal->children[1]);
+    const char *r = "use the `sc` construct";
+    for (size_t i = 0; i < sizeof repl / sizeof *repl; i++)
+        if (!strcmp(mb, repl[i][0])) r = repl[i][1];
+    snprintf(got, sizeof got, "task.%s", mb);
+    snprintf(msg, sizeof msg, "%s is withdrawn (std.task): %s", got, r);
+    cx->had_error = 1;
+    diag_emit(DIAG_ERROR, E2038, call->start, call->line, call->col, msg,
+              "expected", "sc", "got", got, (const char *)NULL);
+    return 1;
+}
+/* The source text of a `spawn`'s operand, less the `&` of `&name`.  The
+ * operand is a whole expression: it starts after the word and ends at the
+ * first delimiter outside its own brackets.  0 when it is not plainly one
+ * line of code that `sc X()` can quote. */
+static int spawn_operand_text(Ctx *cx, const Node *sp, char *buf, size_t sz) {
+    const char *s = cx->src + sp->tok_start + sp->tok_len;
+    while (*s == ' ' || *s == '\t') s++;
+    if (*s == '&') { s++; while (*s == ' ' || *s == '\t') s++; }
+    if (*s == '(') return 0;
+    const char *p = s;
+    int depth = 0;
+    for (; *p; p++) {
+        if (*p == '\n' || *p == '#' || (*p == '/' && p[1] == '/') || (*p == '(' && p[1] == '*')) return 0;
+        if (*p == '"') {
+            for (p++; *p && *p != '"'; p++) if (*p == '\\' && p[1]) p++;
+            if (!*p) return 0;
+        } else if (*p == '(' || *p == '{') depth++;
+        else if (*p == ')' || *p == '}') { if (depth-- == 0) break; }
+        else if (*p == ';' && depth == 0) break;
+    }
+    while (p > s && (p[-1] == ' ' || p[-1] == '\t' || p[-1] == '\r')) p--;
+    size_t n = (size_t)(p - s);
+    if (n == 0 || n >= sz) return 0;
+    memcpy(buf, s, n); buf[n] = '\0';
+    return 1;
+}
+/* `spawn X`.  The `fix` is `sc X()` (`sc name()` for `&name`), only where X is
+ * a name or a closure literal of a function taking no parameters.  A function
+ * that needs arguments, or `spawn w()`, which ran w on this thread, has no
+ * single rewrite, and `sc mk(4)()` does not lower yet (127.713). */
+static void withdrawn_spawn(Ctx *cx, const Node *node) {
+    const Node *x = node->child_count > 0 ? node->children[0] : NULL;
+    const Type *t = x ? infer(cx, x) : NULL;
+    if (!tc_first_report(cx, node)) return;
+    cx->had_error = 1;
+    char xt[256], fix[272]; fix[0] = '\0';
+    if (x && func_has_sig(t) && t->field_count == 0 &&
+        (x->kind == NODE_IDENT || x->kind == NODE_FUNC_REF || x->kind == NODE_CLOSURE) &&
+        spawn_operand_text(cx, node, xt, sizeof xt))
+        snprintf(fix, sizeof fix, "sc %s()", xt);
+    const char *msg = "`spawn` is withdrawn: `sc` starts a task, and its operand "
+                      "is the call the task makes, `sc f(x)`";
+    if (fix[0])
+        diag_emit(DIAG_ERROR, E2038, node->start, node->line, node->col, msg,
+                  "expected", "sc", "got", "spawn", "fix", fix, (const char *)NULL);
+    else
+        diag_emit(DIAG_ERROR, E2038, node->start, node->line, node->col, msg,
+                  "expected", "sc", "got", "spawn", (const char *)NULL);
 }
 
 /* 127.226: a type node standing where a literal element would be. */
@@ -9160,6 +9207,10 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
         { int tv=0;                                   /* 127.227 item 1 */
           for (int i=1;i<node->child_count;i++) tv|=type_as_value(cx,node->children[i]);
           if (tv) return mk_type(A,TY_UNKNOWN); }
+        if (withdrawn_call(cx,node)) {                /* 127.572 */
+            for (int i=1;i<node->child_count;i++) infer(cx,node->children[i]);
+            return mk_type(A,TY_UNKNOWN);
+        }
         /* 127.570 (ADR-0017 D1.4, D4.2): `h()` reads the task handle h and
          * is of the task's result type T -- the error union for a fallible
          * task, so `h()!` and `mt h(){..}` work unchanged.  A handle takes no
@@ -9400,8 +9451,6 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
             check_map_store(cx,node);
             /* 127.324: and a map's getor default must be a V. */
             check_map_getor_default(cx,node);
-            /* 127.549: and what task.spawn runs must be a ():T value. */
-            check_task_spawn_call(cx,node);
             /* 127.323: and a fallible result passed as a std argument,
              * unless one of the checks above reported this call. */
             std_call_union_args(cx,node,uats,nuats,diag_error_count()!=uec0);
@@ -11185,14 +11234,9 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
      * a value (E4033 via type_as_value where that is judged). */
     case NODE_SC_TYPE:
         return mk_type(A,TY_UNKNOWN);
-    /* spawn expr — returns task handle (i64) (story 76.1.1b) */
-    case NODE_SPAWN_EXPR: {
-        if (node->child_count>0) {
-            infer(cx,node->children[0]);
-            check_task_operand(cx,node,node->children[0],"spawn");   /* 127.549 */
-        }
-        return mk_type(A,TY_I64);
-    }
+    case NODE_SPAWN_EXPR:                                 /* 127.572 */
+        withdrawn_spawn(cx,node);
+        return mk_type(A,TY_UNKNOWN);
     default: {
         Type *last=mk_type(A,TY_VOID);
         for (int i=0;i<node->child_count;i++) last=infer(cx,node->children[i]);
@@ -12345,7 +12389,7 @@ static void sc_rules(Ctx *cx, const Node *root) {
 /* 127.571: see types.h. */
 int sc_uses_pool(const Node *n) {
     if (!n) return 0;
-    if (n->kind == NODE_SC_TASK_EXPR || n->kind == NODE_SPAWN_EXPR) return 1;
+    if (n->kind == NODE_SC_TASK_EXPR) return 1;
     for (int i = 0; i < n->child_count; i++) if (sc_uses_pool(n->children[i])) return 1;
     return 0;
 }
@@ -12362,6 +12406,7 @@ int type_check(const Node *ast, const char *src,
     cx.interp_host=NULL;                                    /* 127.476 */
     cx.root=ast;
     cx.has_sc=sc_has_forms(ast,0);                          /* 127.570 */
+    for (int i=0;i<ast->child_count;i++) withdrawn_import(&cx,ast->children[i]);
     for (int i=0;i<ast->child_count;i++) infer(&cx,ast->children[i]);
     if (cx.has_sc) { cx.fn_error_count=0; sc_rules(&cx,ast); }   /* 127.570 */
     return cx.had_error?-1:0;

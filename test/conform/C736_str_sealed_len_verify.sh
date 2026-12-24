@@ -17,7 +17,7 @@
 #      result holding a 0 byte (sealed with the C-string length, 2 not 5);
 #   2. charat at 0, at len-1 and at len (0: out of range), indexfrom inside
 #      and past the end, endswith, trimsuffix — the same values main prints;
-#   3. threads: eight `spawn`ed tasks (std.task's worker pool) and main each
+#   3. threads: eight `sc` tasks and main each
 #      build 20,000 strings by interpolation, concat, the builder and slice
 #      and fold their .len / indexfrom into a sum -- every task's sum equals
 #      main's, so no allocation raced another;
@@ -88,12 +88,11 @@ else
     echo "  FAIL: compile"; sed 's/^/      /' "${WORK}/c.log" | head -5; FAIL=$((FAIL + 1))
 fi
 
-# 3. Threads: sealed strings produced concurrently by spawned tasks.
+# 3. Threads: sealed strings produced concurrently by tasks.
 cat > "${WORK}/th.tk" <<'EOF'
 m=main;
 i=io:std.io;
 i=s:std.str;
-i=task:std.task;
 f=work():i64{
   let tot=mut.0;
   lp(let i=0;i<20000;i=i+1){
@@ -109,26 +108,21 @@ f=work():i64{
   <tot
 };
 f=main():i64{
-  let h=mut.@(0;0;0;0;0;0;0;0);
-  sc{
-    h=h.set(0;spawn &work);
-    h=h.set(1;spawn &work);
-    h=h.set(2;spawn &work);
-    h=h.set(3;spawn &work);
-    h=h.set(4;spawn &work);
-    h=h.set(5;spawn &work);
-    h=h.set(6;spawn &work);
-    h=h.set(7;spawn &work)
-  };
   let tot=mut.0;
-  lp(let k=0;k<8;k=k+1){tot=tot+task.result(h.get(k))};
-  io.println("\(work()) \(tot)");
+  let own=mut.0;
+  sc{
+    let h=mut.@(sc():i64);
+    lp(let k=0;k<8;k=k+1){h=h.append(sc work())};
+    own=work();
+    lp(let k=0;k<8;k=k+1){tot=tot+h.get(k)()}
+  };
+  io.println("\(own) \(tot)");
   <0
 };
 EOF
 if "${TKC}" --allow-all "${WORK}/th.tk" --out "${WORK}/th" >"${WORK}/c.log" 2>&1; then
     out="$(TK_STR_VERIFY=1 "${WORK}/th" 2>&1)"; rc=$?
-    expect "8 spawned tasks + main, TK_STR_VERIFY=1: each sum 1651105, total 8x" "${rc} ${out}" "0 1651105 13208840"
+    expect "8 tasks + main, TK_STR_VERIFY=1: each sum 1651105, total 8x" "${rc} ${out}" "0 1651105 13208840"
 else
     echo "  FAIL: compile (threads)"; sed 's/^/      /' "${WORK}/c.log" | head -5; FAIL=$((FAIL + 1))
 fi

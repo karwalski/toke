@@ -222,7 +222,7 @@ typedef struct SctInfo { const Node *task; int nslot; SctSlot *slot; } SctInfo;
  *            failure (C375 check 6), so the box passes through like a slot
  *            wrapper's. */
 typedef struct { int cur_err, reraise, trap, zok; char from[NAME_BUF], to[NAME_BUF]; } PropClass;
-typedef struct { FILE *out; const char *src; Arena *arena; int tmp, str_idx, lbl; int term; int break_lbl; FnSig *fns; int fn_count; int fn_cap; PtrLocal *ptrs; int ptr_count; int ptr_cap; StructInfo *structs; int struct_count; int struct_cap; const char *cur_fn_ret; ImportAlias *imports; int import_count; int import_cap; LocalType *locals; int local_count; int local_cap; GlobalVar *globals; int global_count; int global_cap; NameAlias *aliases; int alias_count; int alias_cap; int name_scope; char *str_globals; int str_globals_len; int str_globals_cap; /* 138.14: grown on demand — a fixed 64 KB buffer cut the IR inside a constant and toke exited 0 */ int str_globals_oom; char cur_fn_name[NAME_BUF]; char cur_fn_err[NAME_BUF]; /* 114.41: current fn's T!$E error type name, or "" */ int cur_fn_err_is_ok; /* 127.700: the current fn is `T!T` with T a scalar or str (fn_err_is_ok) */ int err_box_pending; /* 127.109: the next struct/sum box emitted is THIS fn's error box -> allocate it from the per-thread error buffer, not malloc */ char fwd_decls[TKC_FWD_DECL_SIZE]; int fwd_decls_len; int max_iters; int loop_guard_idx; /* Debug metadata (Story 76.1.5) */ int debug; int dbg_next; int dbg_file; int dbg_cu; int cur_fn_dbg; int dbg_line, dbg_col; /* 127.667: the location the last marker set */ char dbg_source_file[256]; char dbg_source_dir[512]; /* Closure support (Story 76.1.9c) */ NameEnv *names; int closure_idx; char lifted_buf[TKC_LIFTED_BUF_SIZE]; int lifted_len; /* FFI diagnostic (Story 76.1.2d) */ const char *source_file; /* Structured concurrency (Story 76.1.1b) */ int sc_scope; /* Symbol mangling: module path prefix for function names */ char module_prefix[256]; /* -I search paths for .tki lookup (Story 81b.8) */ const char **search_paths; int search_path_count; /* 114.18/ADR-0006: per-function set of linearly-owned array locals eligible for in-place mutation */ char linear_arr[64][NAME_BUF]; int linear_arr_count; /* 127.108: the module's AST root and the function under analysis, so la_bad_use can consult a user callee's body */ const Node *la_prog; const Node *la_fn; /* 126.8: mut array locals proven to hold strings (mut.@() + string append/assign) → tag @str */ char str_arr[64][NAME_BUF]; int str_arr_count; /* 127.10: let-bound locals proven (by RHS shape) to hold a str; feeds rhs_proves_str_array */ char str_loc[64][NAME_BUF]; int str_loc_count; /* 124.0a: closure lowering — deferred lifted-fn defs + closure-bound-local signatures */ const Node *pend_clos[512]; int pend_clos_count; char (*clos_lname)[NAME_BUF]; const Node **clos_lnode; int *clos_lser; int clos_lcount; int clos_lcap; /* 127.224 item 8: grown on demand — a fixed 64 dropped the 65th closure-bound local in a module, whose call then lowered as its argument (silent wrong value) */ /* 135.16: let-bound fallible values.  The gates that decide whether an ok/err match discriminates on the error channel (114.53/54/55), on the void status word (127.95), or on the value sentinel only ever inspected the `mt` scrutinee WHEN IT WAS A CALL, so `let r=f(); mt r` silently fell back to the sentinel and reported an ok value of 0 as a failure.  A fallible initialiser now records its convention here AND snapshots @tk_current_error into `fall_slot` at the binding, because the global is live state: any later fallible call would overwrite it before the `mt` ran. */ char fall_name[TKC_MAX_FALLIBLE_LOCALS][NAME_BUF]; char fall_slot[TKC_MAX_FALLIBLE_LOCALS][NAME_BUF]; char fall_errty[TKC_MAX_FALLIBLE_LOCALS][NAME_BUF]; unsigned char fall_uce[TKC_MAX_FALLIBLE_LOCALS]; unsigned char fall_zok[TKC_MAX_FALLIBLE_LOCALS]; /* 135.16a: 1 = the slot was minted at a non-fallible `let` because a later assignment is fallible; only an error-channel (uce) assignment may activate it */ unsigned char fall_pre[TKC_MAX_FALLIBLE_LOCALS]; /* 127.665: the binding's `!` classification (classify_propagate on the RHS, at the binding), so `let r=f(); r!$e` decides as `f()!$e` does */ PropClass fall_prop[TKC_MAX_FALLIBLE_LOCALS]; int fall_count; /* 124.0c: locals bound to a function reference (`let g=&add`), per function, so `g(args)` lowers as an indirect call through the stored pointer rather than a call of a global named @g */ char (*fref_lname)[NAME_BUF]; const Node **fref_lnode; int fref_lcount; int fref_lcap; /* closure-bound locals are keyed by the f= they were bound in: clos_lser[i] is that function's serial, fn_serial the current one, in_lifted set while a lifted closure body is emitted */ int fn_serial; int in_lifted; /* 124.0c item 3: closure-bound lets of the current f= whose env is released at its exits (see compute_closure_releases) */ const Node *crel_init[TKC_CREL_MAX]; int crel_count; /* 124.0c item 3: the LLVM name each slot's binding got, so an assignment finds its slot */ char crel_lname[TKC_CREL_MAX][NAME_BUF]; /* 124.0c item 3: locals of the current function that hold a function value (LLVM names), and the one name read in a borrowing position (emit_borrowed) */ char (*fnv_name)[NAME_BUF]; int fnv_count; int fnv_cap; const Node *fnv_borrow; /* 127.245: `<mt ..` in a T!$E fn whose arms yield the error value: that match, and the i64 slot its error-valued arms set to 1 */ const Node *mt_ret_match; int mt_ret_slot; /* 127.252 (1): demand past the max_locals caps (pointer locals, local types, name aliases) in the current function, reported ONCE at its end by locals_cap_flush -- previously one unlocated E9010 per overflowing local. lov_name dedupes overflowing local-type names so a re-set name is not counted twice; past TKC_LOV_NAMES distinct names the count stops growing, so the reported need stays a lower bound. */ int ptr_over, local_over, alias_over; char lov_name[TKC_LOV_NAMES][NAME_BUF]; int lov_count; /* 127.310: the module's own source, which a constant's literal lives in (c->src is swapped while a string interpolation is lowered) */ const char *mod_src; /* 127.548: the C-ABI adapters (__tk_fvc_<key>) the array combinators (and, 127.549, std.task) were handed in this module, emitted once each at the module tail */ char (*fvc_key)[32]; int fvc_count; int fvc_cap; /* 127.236: the return slot (runtime-abi.md §5.1).  rs_on: the function being emitted is the body of a @<name>.rs entry point, whose %__rs.arg is the caller's slot (or null); rs_si: its return type; rs_lit: the `<$T{..}` literal about to be built into the slot; rs_nodes/rs_fwd: the call sites of this function proven to own a slot (rs_fwd 1 = forward %__rs.arg); rs_used: emit @__tk_rs_box at the module tail */ int rs_on; const StructInfo *rs_si; const Node *rs_lit; const Node **rs_nodes; unsigned char *rs_fwd; int rs_n; int rs_cap; int rs_used; /* 127.571 (ADR-0017): the scope registers (%tN of tk_sc_open) of the sc blocks open at the emission point, innermost last; how many were open where the innermost enclosing loop began (a `br` closes the ones above); the task thunks pending emission; and, while a thunk body is emitted, the thunk, whose env_* operands are read from its environment instead of evaluated */ int *sc_stack; int sc_depth; int sc_cap; int sc_loop_base; struct SctInfo **sct; int sct_count; int sct_cap; const struct SctInfo *sct_cur; int *sct_reg; } Ctx;
+typedef struct { FILE *out; const char *src; Arena *arena; int tmp, str_idx, lbl; int term; int break_lbl; FnSig *fns; int fn_count; int fn_cap; PtrLocal *ptrs; int ptr_count; int ptr_cap; StructInfo *structs; int struct_count; int struct_cap; const char *cur_fn_ret; ImportAlias *imports; int import_count; int import_cap; LocalType *locals; int local_count; int local_cap; GlobalVar *globals; int global_count; int global_cap; NameAlias *aliases; int alias_count; int alias_cap; int name_scope; char *str_globals; int str_globals_len; int str_globals_cap; /* 138.14: grown on demand — a fixed 64 KB buffer cut the IR inside a constant and toke exited 0 */ int str_globals_oom; char cur_fn_name[NAME_BUF]; char cur_fn_err[NAME_BUF]; /* 114.41: current fn's T!$E error type name, or "" */ int cur_fn_err_is_ok; /* 127.700: the current fn is `T!T` with T a scalar or str (fn_err_is_ok) */ int err_box_pending; /* 127.109: the next struct/sum box emitted is THIS fn's error box -> allocate it from the per-thread error buffer, not malloc */ char fwd_decls[TKC_FWD_DECL_SIZE]; int fwd_decls_len; int max_iters; int loop_guard_idx; /* Debug metadata (Story 76.1.5) */ int debug; int dbg_next; int dbg_file; int dbg_cu; int cur_fn_dbg; int dbg_line, dbg_col; /* 127.667: the location the last marker set */ char dbg_source_file[256]; char dbg_source_dir[512]; /* Closure support (Story 76.1.9c) */ NameEnv *names; int closure_idx; char lifted_buf[TKC_LIFTED_BUF_SIZE]; int lifted_len; /* FFI diagnostic (Story 76.1.2d) */ const char *source_file; /* Symbol mangling: module path prefix for function names */ char module_prefix[256]; /* -I search paths for .tki lookup (Story 81b.8) */ const char **search_paths; int search_path_count; /* 114.18/ADR-0006: per-function set of linearly-owned array locals eligible for in-place mutation */ char linear_arr[64][NAME_BUF]; int linear_arr_count; /* 127.108: the module's AST root and the function under analysis, so la_bad_use can consult a user callee's body */ const Node *la_prog; const Node *la_fn; /* 126.8: mut array locals proven to hold strings (mut.@() + string append/assign) → tag @str */ char str_arr[64][NAME_BUF]; int str_arr_count; /* 127.10: let-bound locals proven (by RHS shape) to hold a str; feeds rhs_proves_str_array */ char str_loc[64][NAME_BUF]; int str_loc_count; /* 124.0a: closure lowering — deferred lifted-fn defs + closure-bound-local signatures */ const Node *pend_clos[512]; int pend_clos_count; char (*clos_lname)[NAME_BUF]; const Node **clos_lnode; int *clos_lser; int clos_lcount; int clos_lcap; /* 127.224 item 8: grown on demand — a fixed 64 dropped the 65th closure-bound local in a module, whose call then lowered as its argument (silent wrong value) */ /* 135.16: let-bound fallible values.  The gates that decide whether an ok/err match discriminates on the error channel (114.53/54/55), on the void status word (127.95), or on the value sentinel only ever inspected the `mt` scrutinee WHEN IT WAS A CALL, so `let r=f(); mt r` silently fell back to the sentinel and reported an ok value of 0 as a failure.  A fallible initialiser now records its convention here AND snapshots @tk_current_error into `fall_slot` at the binding, because the global is live state: any later fallible call would overwrite it before the `mt` ran. */ char fall_name[TKC_MAX_FALLIBLE_LOCALS][NAME_BUF]; char fall_slot[TKC_MAX_FALLIBLE_LOCALS][NAME_BUF]; char fall_errty[TKC_MAX_FALLIBLE_LOCALS][NAME_BUF]; unsigned char fall_uce[TKC_MAX_FALLIBLE_LOCALS]; unsigned char fall_zok[TKC_MAX_FALLIBLE_LOCALS]; /* 135.16a: 1 = the slot was minted at a non-fallible `let` because a later assignment is fallible; only an error-channel (uce) assignment may activate it */ unsigned char fall_pre[TKC_MAX_FALLIBLE_LOCALS]; /* 127.665: the binding's `!` classification (classify_propagate on the RHS, at the binding), so `let r=f(); r!$e` decides as `f()!$e` does */ PropClass fall_prop[TKC_MAX_FALLIBLE_LOCALS]; int fall_count; /* 124.0c: locals bound to a function reference (`let g=&add`), per function, so `g(args)` lowers as an indirect call through the stored pointer rather than a call of a global named @g */ char (*fref_lname)[NAME_BUF]; const Node **fref_lnode; int fref_lcount; int fref_lcap; /* closure-bound locals are keyed by the f= they were bound in: clos_lser[i] is that function's serial, fn_serial the current one, in_lifted set while a lifted closure body is emitted */ int fn_serial; int in_lifted; /* 124.0c item 3: closure-bound lets of the current f= whose env is released at its exits (see compute_closure_releases) */ const Node *crel_init[TKC_CREL_MAX]; int crel_count; /* 124.0c item 3: the LLVM name each slot's binding got, so an assignment finds its slot */ char crel_lname[TKC_CREL_MAX][NAME_BUF]; /* 124.0c item 3: locals of the current function that hold a function value (LLVM names), and the one name read in a borrowing position (emit_borrowed) */ char (*fnv_name)[NAME_BUF]; int fnv_count; int fnv_cap; const Node *fnv_borrow; /* 127.245: `<mt ..` in a T!$E fn whose arms yield the error value: that match, and the i64 slot its error-valued arms set to 1 */ const Node *mt_ret_match; int mt_ret_slot; /* 127.252 (1): demand past the max_locals caps (pointer locals, local types, name aliases) in the current function, reported ONCE at its end by locals_cap_flush -- previously one unlocated E9010 per overflowing local. lov_name dedupes overflowing local-type names so a re-set name is not counted twice; past TKC_LOV_NAMES distinct names the count stops growing, so the reported need stays a lower bound. */ int ptr_over, local_over, alias_over; char lov_name[TKC_LOV_NAMES][NAME_BUF]; int lov_count; /* 127.310: the module's own source, which a constant's literal lives in (c->src is swapped while a string interpolation is lowered) */ const char *mod_src; /* 127.548: the C-ABI adapters (__tk_fvc_<key>) the array combinators (and the task thunks, 127.571) were handed in this module, emitted once each at the module tail */ char (*fvc_key)[32]; int fvc_count; int fvc_cap; /* 127.236: the return slot (runtime-abi.md §5.1).  rs_on: the function being emitted is the body of a @<name>.rs entry point, whose %__rs.arg is the caller's slot (or null); rs_si: its return type; rs_lit: the `<$T{..}` literal about to be built into the slot; rs_nodes/rs_fwd: the call sites of this function proven to own a slot (rs_fwd 1 = forward %__rs.arg); rs_used: emit @__tk_rs_box at the module tail */ int rs_on; const StructInfo *rs_si; const Node *rs_lit; const Node **rs_nodes; unsigned char *rs_fwd; int rs_n; int rs_cap; int rs_used; /* 127.571 (ADR-0017): the scope registers (%tN of tk_sc_open) of the sc blocks open at the emission point, innermost last; how many were open where the innermost enclosing loop began (a `br` closes the ones above); the task thunks pending emission; and, while a thunk body is emitted, the thunk, whose env_* operands are read from its environment instead of evaluated */ int *sc_stack; int sc_depth; int sc_cap; int sc_loop_base; struct SctInfo **sct; int sct_count; int sct_cap; const struct SctInfo *sct_cur; int *sct_reg; } Ctx;
 
 /*
  * box_alloc (127.109) — which allocator the box about to be emitted comes
@@ -3813,29 +3813,6 @@ static void emit_fvc_adapters(Ctx *c) {
     }
 }
 
-/* 127.549: `task.spawn(scope;f)` and `sc{ spawn f }` run the function value
- * `f` on a pool thread.  It goes to the runtime as (C-ABI adapter, value),
- * the 127.548 pair with no arguments: the adapter calls the value as a toke
- * call does (closure tag test, fastcc) and widens its result to a defined
- * i64, which task.result returns -- the bare value used to be called as
- * `int64_t (*)(void)`, so a bool task read an undefined i1 register on
- * x86-64, an f64 task's result was never read, and a closure was called as
- * code.  The task outlives this statement, so it takes a reference (+1:
- * emit_owned) that the runtime releases when the task is done (task.c). */
-static int emit_task_spawn(Ctx *c, int scope_v, const Node *fn_n) {
-    int fv;
-    if (fn_n->kind != NODE_FUNC_REF && fnv_expr(c, fn_n)) fv = emit_owned(c, fn_n);
-    else fv = emit_expr(c, fn_n);
-    fv = coerce_value(c, fv, expr_llvm_type(c, fn_n), "i64");
-    char asym[64]; fvc_adapter(c, fn_n, 0, asym, sizeof asym);
-    int ap = next_tmp(c);
-    fprintf(c->out, "  %%t%d = ptrtoint i64 (i64)* @%s to i64\n", ap, asym);
-    int t = next_tmp(c);
-    fprintf(c->out, "  %%t%d = call i64 @tk_task_spawn_fv(i64 %%t%d, i64 %%t%d, i64 %%t%d)\n",
-            t, scope_v, ap, fv);
-    return t;
-}
-
 /* ── 127.571 (ADR-0017 D5, D6): the task expression `sc E` and its read ────
  *
  * `sc f(a;b)` lowers to
@@ -5835,10 +5812,6 @@ static int emit_expr(Ctx *c, const Node *n)
         }
         return t;
     }
-    case NODE_SPAWN_EXPR:
-        /* spawn expr (story 76.1.1b): the operand is a function value the
-         * checker has judged (E4081), run as task.spawn runs it (127.549) */
-        return emit_task_spawn(c, c->sc_scope, n->children[0]);
     case NODE_BINARY_EXPR: {
         /* Short-circuit codegen for && and || */
         if (n->op == TK_AND || n->op == TK_OR) {
@@ -7068,7 +7041,7 @@ static int emit_expr(Ctx *c, const Node *n)
                             "io", "str", "env", "file", "path", "args", "toml",
                             "md", "log", "http", "router", "json", "toon", "yaml",
                             "i18n", "math", "time", "crypto", "net", "sys", "ws",
-                            "os", "mem", "process", "db", "task", "encoding",
+                            "os", "mem", "process", "db", "encoding",
                             "csv", "template", "test", "sse", "image", "canvas",
                             "chart", "stack", "queue", "set", "vec", NULL
                         };
@@ -7128,12 +7101,6 @@ static int emit_expr(Ctx *c, const Node *n)
 
         int args[TKC_MAX_PARAMS], na = n->child_count - 1;
         const char *arg_tys[TKC_MAX_PARAMS];
-        /* 127.549: task.spawn hands the runtime (adapter, value) */
-        if (resolved_fn && !strcmp(tb, "tk_task_spawn") && na == 2) {
-            int sv = emit_expr(c, n->children[1]);
-            sv = coerce_value(c, sv, expr_llvm_type(c, n->children[1]), "i64");
-            return emit_task_spawn(c, sv, n->children[2]);
-        }
         /* 124.0c item 3: a toke function borrows a function-valued argument
          * for the call (its `<` retains if it keeps it); an owned one — a
          * closure literal, a call returning a closure — is released after. */
@@ -7336,8 +7303,6 @@ static int emit_expr(Ctx *c, const Node *n)
                         "tk_os_o_rdonly", "tk_os_o_wronly", "tk_os_o_rdwr",
                         "tk_os_o_creat", "tk_os_o_trunc", "tk_os_o_append",
                         "tk_os_stdin_fd", "tk_os_stdout_fd", "tk_os_stderr_fd",
-                        "tk_task_scope", "tk_task_spawn",
-                        "tk_task_awaitall", "tk_task_result", "tk_task_cancel",
                         "tk_str_push_w", "tk_str_arrayget_w", "tk_str_arraylen_w",
                         "tk_arr_push_w", "tk_str_containsre_w", "tk_str_i64tof64_w",
                         NULL
@@ -12102,14 +12067,14 @@ static int la_body_bad(Ctx *c, const Node *body, const char *x, int depth) {
  * return operand (not in STRICT mode — see la_param_nonretaining), bare
  * argument to a non-retaining stdlib call (127.25), bare argument in a
  * non-retaining parameter position of a user function (127.108). Any other
- * bare occurrence — or any occurrence inside a closure or a spawn — disqualifies. */
+ * bare occurrence — or any occurrence inside a closure or a task — disqualifies. */
 static int la_bad_use(Ctx *c, const Node *n, const char *x, int strict, int depth) {
     if (!n) return 0;
     if (n->kind == NODE_IDENT)
         return la_ident_is(c, n, x);   /* a bare ident reached here = a use */
     /* 127.571 (ADR-0017 O1): a value passed to a task is read by it while
      * this function goes on, so it is an alias like a closure's capture. */
-    if (n->kind == NODE_CLOSURE || n->kind == NODE_SPAWN_EXPR || n->kind == NODE_SC_TASK_EXPR)
+    if (n->kind == NODE_CLOSURE || n->kind == NODE_SC_TASK_EXPR)
         return la_mentions(c, n, x);    /* any capture of x is unsafe */
     /* 127.307: `<$T{d:x;..}` is a terminal return like `<x`: the function
      * ends, so x is never updated again and the struct holds the only live
@@ -12330,8 +12295,7 @@ static int rs_bad(Ctx *c, const Node *n, const Node *par, const Node *gp,
                   const char *x, int allow_mt, const Node *fn, int depth)
 {
     if (!n) return 0;
-    if (n->kind == NODE_CLOSURE || n->kind == NODE_SPAWN_EXPR ||
-        n->kind == NODE_SC_TASK_EXPR || n->kind == NODE_FUNC_REF)
+    if (n->kind == NODE_CLOSURE || n->kind == NODE_SC_TASK_EXPR || n->kind == NODE_FUNC_REF)
         return la_mentions(c, n, x);
     if (n->kind == NODE_IDENT) {
         if (!la_ident_is(c, n, x)) return 0;
@@ -12452,7 +12416,7 @@ static int rs_member(Ctx *c, const Node *call)
 static void rs_scan(Ctx *c, const Node *n, const Node *par, const Node *fn, const Node *body)
 {
     if (!n) return;
-    if (n->kind == NODE_CLOSURE || n->kind == NODE_SPAWN_EXPR || n->kind == NODE_SC_TASK_EXPR)
+    if (n->kind == NODE_CLOSURE || n->kind == NODE_SC_TASK_EXPR)
         return;
     const FnSig *p;
     switch (n->kind) {
@@ -13844,12 +13808,9 @@ static void emit_stmt_ir(Ctx *c, const Node *n)
          * every edge that leaves it: here for falling off the end, at a `br`
          * (sc_close_down_to), and before each `ret` inside, wherever it comes
          * from (`<`, an mt arm's `<`, a `!` that propagates), which
-         * close_sc_scopes() inserts from the two markers below.
-         * The withdrawn `spawn` form keeps std.task's scope until 127.572. */
+         * close_sc_scopes() inserts from the two markers below. */
         const Node *sb = n->child_count > 0 ? n->children[0] : NULL;
         int has_task = sc_body_has(sb, NODE_SC_TASK_EXPR);
-        int has_spawn = sc_body_has(sb, NODE_SPAWN_EXPR);
-        int prev_sc = c->sc_scope;
         if (has_task) {
             int sv = next_tmp(c);
             fprintf(c->out, "  %%t%d = call i64 @tk_sc_open()\n", sv);
@@ -13863,17 +13824,8 @@ static void emit_stmt_ir(Ctx *c, const Node *n)
             c->sc_stack[c->sc_depth++] = sv;
             fprintf(c->out, "  ; tk.sc.open %%t%d\n", sv);
         }
-        if (has_spawn) {
-            c->sc_scope = next_tmp(c);
-            fprintf(c->out, "  %%t%d = call i64 @tk_task_scope()\n", c->sc_scope);
-        }
         c->term = 0;
         if (sb) emit_stmt(c, sb);
-        if (has_spawn && !c->term) {
-            int aw = next_tmp(c);
-            fprintf(c->out, "  %%t%d = call i64 @tk_task_awaitall(i64 %%t%d)\n", aw, c->sc_scope);
-        }
-        c->sc_scope = prev_sc;
         if (has_task) {
             if (!c->term) sc_close_down_to(c, c->sc_depth - 1);
             fprintf(c->out, "  ; tk.sc.end\n");

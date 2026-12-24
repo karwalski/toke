@@ -114,7 +114,7 @@ wrap the call in a function of your own that declares its return type.
 
 **Status (2026-12-24):** the construct compiles and runs (127.569 parser,
 127.570 checker, 127.571 lowering and runtime). `std.task` and the `spawn`
-form still compile; 127.572 withdraws them (E2038).
+form are withdrawn (127.572); each use is E2038, which names what to write.
 
 ### 7. ~~Bitwise operators deferred~~ — IMPLEMENTED
 

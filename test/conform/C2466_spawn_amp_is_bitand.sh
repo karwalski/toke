@@ -16,22 +16,21 @@
 # parses as the bitwise and it is.  Name resolution, which knows whether a
 # declaration named `spawn` is in scope, takes `spawn &w` / `spawn &alias.f`
 # as the withdrawn form when none is, inside an `sc` block, as a whole
-# expression; the staged std.task path is unchanged until 127.572 makes it
-# E2038.
+# expression, and the checker reports it as E2038 (127.572).
 #
 # WHAT IS ASSERTED:
 #   1. `let spawn=6; sc{ let y=spawn&x; }` builds and prints 2 (and with
 #      spaces, `spawn & x`, and inside a closure in the block);
 #   2. --dump-ast reads it as a BINARY_EXPR, not a SPAWN_EXPR;
-#   3. staging: with no `spawn` declared, `spawn &w` inside `sc` (a let
-#      initialiser and a call argument) still starts w as a task: 42 42;
-#      and `spawn &add` is still E4081 (C2309);
+#   3. with no `spawn` declared, `spawn &w` inside `sc` (a let initialiser
+#      and a call argument) is E2038 with the fix `sc w()`, and `spawn &add`
+#      is E2038 without one (127.572; C2309);
 #   4. errors: `spawn &w` outside `sc` is E3011 for `spawn`, unchanged; and
 #      `spawn &w|1` inside it (an operand, not a whole expression) is E3011
 #      too (E4031 before, from the old reading `spawn ((&w)|1)`).
 #
 # Negative control: on fddf326b case 1 fails (E9003), case 2 shows
-# SPAWN_EXPR and `spawn &w|1` is E4031; case 3 and `spawn &w` outside `sc`
+# SPAWN_EXPR and `spawn &w|1` is E4031; `spawn &w` outside `sc`
 # pass there.
 #
 # Story: 127.603
@@ -76,7 +75,6 @@ codes() {
 cat > band.tk <<'TOKE'
 m=band;
 i=io:std.io;
-i=task:std.task;
 f=main():i64{
   let spawn=6;
   let x=3;
@@ -97,36 +95,29 @@ if grep -q 'SPAWN_EXPR' ast.out; then fail "2 --dump-ast: SPAWN_EXPR present"
 elif grep -q 'BINARY_EXPR' ast.out; then pass "2 --dump-ast: BINARY_EXPR, no SPAWN_EXPR"
 else fail "2 --dump-ast: no BINARY_EXPR ($(head -c 200 ast.out))"; fi
 
-# ── 3. staging: the withdrawn form with no spawn declared ───────────────────
-cat > stage.tk <<'TOKE'
-m=stage;
-i=io:std.io;
-i=task:std.task;
+# ── 3. the withdrawn form with no spawn declared ────────────────────────────
+cat > gone.tk <<'TOKE'
+m=gone;
 f=w():i64{<42};
-f=main():i64{
-  let r=mut.@(0;0);
-  sc{ r=r.set(0;spawn &w); let h=spawn &w; r=r.set(1;h); };
-  io.println("\(task.result(r.get(0))) \(task.result(r.get(1)))");
-  <0
-};
-TOKE
-build_run "3 spawn &w in sc (no spawn declared): still a task" stage.tk "42 42"
-cat > e4081.tk <<'TOKE'
-m=e;
-i=task:std.task;
 f=add(a:i64):i64{<a};
 f=main():i64{
+  let r=mut.@(0;0);
+  sc{ r=r.set(0;spawn &w); let h=spawn &w; };
   sc{ let h=spawn &add; };
   <0
 };
 TOKE
-got="$(codes e4081.tk)"
-[ "${got}" = "E4081" ] && pass "3 spawn &add: E4081, unchanged" || fail "3 spawn &add: [${got}], want E4081"
+got="$("${TKC}" --check --diag-json gone.tk 2>&1 | python3 -c '
+import json,sys
+for l in sys.stdin:
+    d=json.loads(l)
+    if d["severity"]=="error": print(d["error_code"],d["pos"]["line"],d.get("fix"),end="; ")')"
+[ "${got}" = "E2038 6 sc w(); E2038 6 sc w(); E2038 7 None; " ] \
+    && pass "3 spawn &w: E2038, fix sc w(); spawn &add: E2038, no fix" || fail "3 withdrawn form: [${got}]"
 
 # ── 4. unchanged errors ─────────────────────────────────────────────────────
 cat > out.tk <<'TOKE'
 m=o;
-i=task:std.task;
 f=w():i64{<42};
 f=main():i64{
   let h=spawn &w;
@@ -137,7 +128,6 @@ got="$(codes out.tk)"
 [ "${got}" = "E3011" ] && pass "4 spawn &w outside sc: E3011" || fail "4 outside sc: [${got}], want E3011"
 cat > opnd.tk <<'TOKE'
 m=o;
-i=task:std.task;
 f=w():i64{<42};
 f=main():i64{
   sc{ let h=spawn &w|1; };
