@@ -1015,6 +1015,14 @@ Tests: `C1860`–`C1866`, `D605`–`D608` (`6055e9ca`, `c79119a7`, `e5678505`, `
   `router.md`, `tls.md`. Test: C2423 (RLIMIT_NOFILE 64 in a child, table
   filled exactly; no timer in the verdict).
 
+- **`router.serve` and `tls.listen` stop spinning on Linux when descriptors
+  run out** (127.720; 127.597 had fixed this on macOS only). Linux's
+  `accept()` needs a free descriptor even when nobody is connecting, so both
+  servers used 100% CPU while the table was full, and answered the first
+  connection late or not at all. They now wait for a connection before they
+  accept, as `http.serve` does. `router.serve` also returns `$err` when its
+  listener fails for good; it used to retry for ever. C2423 now runs Linux's
+  order on every host.
 - **A `std.csv` or `std.ocr` failure belongs to the call that failed, in
   every task** (127.598; the 127.594 rule for `std.file`). `csv.c` kept one
   process-wide last-error record (`g_csv_err` / `g_csv_kind` /

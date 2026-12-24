@@ -49,7 +49,15 @@
 # c); on every platform tls fails a-c, as tls_listen has returned and its
 # port refuses connections.
 #
-# Story: 127.597
+# LINUX'S ORDER, ON EVERY HOST (127.720).  Linux's accept() takes a descriptor
+# before it looks for a connection.  So with the table full it fails EMFILE at
+# once even when nobody is connecting, and one already blocked holds a
+# descriptor from before the table filled.  Darwin does neither, and router.c
+# and tls.c passed here while they spun on Linux.  On other hosts the three
+# servers are therefore run a second time ("+linux") with accept() compiled as
+# a shim that keeps Linux's order, and held to the Linux expectations.
+#
+# Story: 127.597, 127.720
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
@@ -325,46 +333,85 @@ if [ -z "${OSSL_LIBS}" ]; then
 fi
 # -Werror: the three loops' code is compiled here with the warnings on.
 PCF=(-std=c99 -D_GNU_SOURCE -DTK_HAVE_OPENSSL -Wall -Wextra -Werror -Wno-deprecated-declarations -I"${S}" ${OSSL_CFLAGS})
-PLINK="$("${REPO_ROOT}/scripts/stdlib_link_set.sh" --stdlib "${S}" --tkc "${TKC}" --cc "${CC}" \
-        --objects http router tls -- "${PCF[@]}" 2>probe.ls)" || PLINK=""
-PLS=(); while IFS= read -r l; do [ -n "$l" ] && PLS+=("$l"); done <<< "${PLINK}"
-if [ -z "${PLINK}" ]; then
-    fail "probe: stdlib link set failed"; sed 's/^/      | /' probe.ls | head -5
-    echo "C2423: ${PASS} passed, ${FAIL} failed"; exit 1
-fi
 LFL="$("${REPO_ROOT}/scripts/stdlib_link_set.sh" --stdlib "${S}" --tkc "${TKC}" --flags http router tls 2>/dev/null)" || LFL=""
 LF=(); while IFS= read -r l; do [ -n "$l" ] && LF+=("$l"); done <<< "${LFL}"
-if ! tk_build "${CC}" "${PCF[@]}" -o probe probe.c "${PLS[@]}" ${LF[@]+"${LF[@]}"} ${OSSL_LIBS} -lz -lpthread -lm >probe.cl 2>&1; then
-    fail "probe: compile"; sed 's/^/      | /' probe.cl | head -10
-    echo "C2423: ${PASS} passed, ${FAIL} failed"; exit 1
+
+# build_probe OUT [extra cc flag...] -- the probe and the stdlib it links.
+build_probe() {
+    local out="$1"; shift
+    local flags=("${PCF[@]}" "$@") link objs=() l
+    link="$("${REPO_ROOT}/scripts/stdlib_link_set.sh" --stdlib "${S}" --tkc "${TKC}" --cc "${CC}" \
+            --objects http router tls -- "${flags[@]}" 2>probe.ls)" || link=""
+    if [ -z "${link}" ]; then
+        fail "${out}: stdlib link set failed"; sed 's/^/      | /' probe.ls | head -5; return 1
+    fi
+    while IFS= read -r l; do [ -n "$l" ] && objs+=("$l"); done <<< "${link}"
+    if ! tk_build "${CC}" "${flags[@]}" -o "${out}" probe.c "${objs[@]}" ${LF[@]+"${LF[@]}"} ${OSSL_LIBS} -lz -lpthread -lm >probe.cl 2>&1; then
+        fail "${out}: compile"; sed 's/^/      | /' probe.cl | head -10; return 1
+    fi
+}
+
+cat > linux_accept.h <<'EOF'
+/* accept() in Linux's order: a descriptor first, then a connection. */
+#ifndef C2423_LINUX_ACCEPT_H
+#define C2423_LINUX_ACCEPT_H
+#include <errno.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <sys/socket.h>
+#include <unistd.h>
+static inline int linux_accept(int srv, struct sockaddr *a, socklen_t *l) {
+    int slot = dup(srv);                    /* EMFILE here, connection or not */
+    if (slot < 0) return -1;
+    struct pollfd pf = { srv, POLLIN, 0 };
+    int nb = fcntl(srv, F_GETFL, 0) & O_NONBLOCK;
+    int n = poll(&pf, 1, nb ? 0 : -1);      /* blocked, holding the slot */
+    int e = n < 0 ? errno : EAGAIN;
+    close(slot);
+    if (n <= 0) { errno = e; return -1; }
+    return accept(srv, a, l);
+}
+#define accept linux_accept
+#endif
+EOF
+
+RUNS="http router tls"
+build_probe probe || { echo "C2423: ${PASS} passed, ${FAIL} failed"; exit 1; }
+if [ "$(uname -s)" != Linux ]; then
+    build_probe probe+linux -include "${WORK}/linux_accept.h" \
+        || { echo "C2423: ${PASS} passed, ${FAIL} failed"; exit 1; }
+    RUNS="${RUNS} http+linux router+linux tls+linux"
 fi
 
-for m in http router tls; do
-    tk_run ./probe "${m}" "$(( TK_RUN_SECS / 5 > 5 ? TK_RUN_SECS / 5 : 5 ))" > "out_${m}.txt" 2> "err_${m}.txt"; rc=$?
-    out="$(cat "out_${m}.txt")"
-    show() { sed 's/^/      | /' "out_${m}.txt"; grep DIAGNOSTIC "err_${m}.txt" | sed 's/^/      ! /' | head -6; }
-    if [ "${rc}" -ne 0 ]; then fail "${m}: probe rc $(tk_rc "${rc}")"; show; continue; fi
+for run in ${RUNS}; do
+    m="${run%+linux}"; order=host; bin=probe
+    [ "${run}" = "${m}" ] || { order=linux; bin=probe+linux; }
+    [ "$(uname -s)" = Linux ] && order=linux
+    tk_run "./${bin}" "${m}" "$(( TK_RUN_SECS / 5 > 5 ? TK_RUN_SECS / 5 : 5 ))" > "out_${run}.txt" 2> "err_${run}.txt"; rc=$?
+    out="$(cat "out_${run}.txt")"
+    show() { sed 's/^/      | /' "out_${run}.txt"; grep DIAGNOSTIC "err_${run}.txt" | sed 's/^/      ! /' | head -6; }
+    if [ "${rc}" -ne 0 ]; then fail "${run}: probe rc $(tk_rc "${rc}")"; show; continue; fi
     # Linux keeps the connection queued when accept() fails EMFILE (the
     # spin), so there the server must answer each one with its 503.
     want_a="a: 3 refused, [0-3] with a 503"
-    [ "$(uname -s)" = Linux ] && [ "${m}" != tls ] && want_a="a: 3 refused, 3 with a 503"
+    [ "${order}" = linux ] && [ "${m}" != tls ] && want_a="a: 3 refused, 3 with a 503"
     grep -qx "${want_a}" <<< "${out}" \
-        && pass "${m} a: three connections refused at once with the table full" \
-        || { fail "${m} a: not refused (want '${want_a}')"; show; }
+        && pass "${run} a: three connections refused at once with the table full" \
+        || { fail "${run} a: not refused (want '${want_a}')"; show; }
     grep -qx "b: 1 exhausted line(s) naming the server" <<< "${out}" \
-        && pass "${m} b: one accept_fd_exhausted line, naming ${m} and EMFILE" \
-        || { fail "${m} b: exhausted line"; show; }
+        && pass "${run} b: one accept_fd_exhausted line, naming ${m} and EMFILE" \
+        || { fail "${run} b: exhausted line"; show; }
     case "${m}" in
         http)   want="c: served HTTP/1.1 404 Not Found" ;;
         router) want="c: served HTTP/1.1 200 OK" ;;
         tls)    want="c: accepted" ;;
     esac
     if grep -qx "${want}" <<< "${out}" && grep -qx "c: 1 resumed line(s) counting the refusals" <<< "${out}"; then
-        pass "${m} c: served again once a descriptor freed; one accept_resumed counting the refusals"
-    else fail "${m} c: resume (want '${want}')"; show; fi
+        pass "${run} c: served again once a descriptor freed; one accept_resumed counting the refusals"
+    else fail "${run} c: resume (want '${want}')"; show; fi
     grep -qx "d: cpu under 2 s" <<< "${out}" \
-        && pass "${m} d: no spin (child CPU under 2 s)" \
-        || { fail "${m} d: cpu"; show; }
+        && pass "${run} d: no spin (child CPU under 2 s)" \
+        || { fail "${run} d: cpu"; show; }
 done
 
 echo "------------------------------------------------------------"
