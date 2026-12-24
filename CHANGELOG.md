@@ -1010,6 +1010,25 @@ Tests: `C1860`–`C1866`, `D605`–`D608` (`6055e9ca`, `c79119a7`, `e5678505`, `
   succeeding, so `f=go(n:i64):i64!$e{chk(n)!$e;<n}` returned `$ok` when
   `chk` failed. It now reads the error slot, as for any `T!$E` callee.
   Tests: C2595.
+- **An error keeps its own payload** (127.630, 127.683). Every raise on a
+  thread reuses one error box, and two things read it too late. An error
+  literal took the box before its fields were computed, so
+  `$err:e <$serr{$bad:e.msg}` returned `""`, and a field value that called a
+  failing function overwrote the fields already stored. And `$err:e` bound the
+  box itself, so the next failure anywhere changed `e`: three errors appended
+  to an array read `3 3 3`, a closure over `e` answered for a later error, and
+  a message kept from a std error became another error's text after eight more
+  failures. An error literal now computes its fields first, and an arm gives
+  `e` a copy of its own when its body needs one. An arm that ignores `e`,
+  reads its scalar fields or re-raises it still allocates nothing.
+  Tests: C2660.
+- **Re-raising a bound error fails at the caller** (127.700, 127.701).
+  `<mt f(n){$ok:v v;$err:e e}` returned the error's address as an ok value,
+  and `$err:e <e` turned a failure with no payload (a map miss through `!`)
+  into an ok `0`. In a function whose ok and error types are the same scalar
+  or `$str` (`$str!$str`), a bound name is still an ok value, and only
+  `$err(x)` fails. `$err:e <e` of a scalar or `$str` error (`i64!$str`) also
+  returned the payload as an ok value; it now fails. Tests: C2661.
 
 ### Fixed — standard library
 

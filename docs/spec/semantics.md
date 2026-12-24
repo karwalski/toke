@@ -529,6 +529,17 @@ An error union type `T!Err` represents a value that is either a success
 value of type `T` or an error value. Error unions are declared in function
 return types.
 
+An `$err:e` binding is a value like any other: it keeps the error it was bound
+to for as long as the program can reach it -- stored in an array or a record,
+captured by a closure, passed to a function, or read after a later call has
+failed (story 127.683). Returning it from a function with the same error type,
+as `<e` or as the arm's value in `<mt f(x){$ok:v v;$err:e e}`, fails with that
+error; a failure that carried no payload stays a failure (127.700, 127.701).
+Where the success type and the error type are the same scalar or `$str`
+(`$str!$str`, `i64!i64`), a value's type does not say which of the two it is:
+every returned value is a success, a bound `e` included, and only `$err(x)`
+fails.
+
 A value of an error union type is read only after it is unwrapped -- by an
 `mt` with `$ok`/`$err` arms, by `!` (5.2), or by `getor` for a map lookup
 (10.1). Using it where its `T` is read is `[errors.md E4031]`, with no `fix`
