@@ -113,15 +113,20 @@ int main(void)
     return 0;
 }
 EOT
-LINKSET="$("${REPO_ROOT}/scripts/stdlib_link_set.sh" --tkc "${TKC}" --stdlib "${S}" toml 2>"${WORK}/ls.err")" \
-    || { echo "FAIL: stdlib link set"; cat "${WORK}/ls.err"; exit 1; }
-LINK=(); while IFS= read -r l; do LINK+=("$l"); done <<< "${LINKSET}"
+link() {   # link FLAG...: LINK = std.toml's set, built with these compile flags
+    local set
+    set="$("${REPO_ROOT}/scripts/stdlib_link_set.sh" --tkc "${TKC}" --stdlib "${S}" --cc "${CC}" \
+        --objects toml -- "$@" 2>"${WORK}/ls.err")" || { echo "FAIL: stdlib link set"; cat "${WORK}/ls.err"; exit 1; }
+    LINK=(); while IFS= read -r l; do LINK+=("$l"); done <<< "${set}"
+}
 san() {   # san NAME FLAG
     printf 'int main(void){return 0;}\n' > "${WORK}/e.c"
     if ! { "${CC}" "$2" "${WORK}/e.c" -o "${WORK}/e" && "${WORK}/e"; } > /dev/null 2>&1; then
         echo "SKIP $1: this host cannot run $2"; return
     fi
-    if ! "${CC}" -std=c99 -D_GNU_SOURCE -g -O1 -w "$2" -iquote "${S}" "${WORK}/t.c" "${LINK[@]}" \
+    local cf=(-std=c99 -D_GNU_SOURCE -g -O1 -w "$2" -iquote "${S}")
+    link "${cf[@]}"
+    if ! "${CC}" "${cf[@]}" "${WORK}/t.c" "${LINK[@]}" \
             -o "${WORK}/t" -lpthread -lm > "${WORK}/log" 2>&1; then
         echo "FAIL $1 build"; head -c 600 "${WORK}/log"; FAIL=$((FAIL + 1)); return
     fi
@@ -262,7 +267,9 @@ int main(void)
     return 0;
 }
 EOT
-if "${CC}" -std=c99 -D_GNU_SOURCE -O2 -w -iquote "${S}" "${WORK}/r.c" "${LINK[@]}" -o "${WORK}/r" -lpthread -lm > "${WORK}/log" 2>&1; then
+CF=(-std=c99 -D_GNU_SOURCE -O2 -w -iquote "${S}")
+link "${CF[@]}"
+if "${CC}" "${CF[@]}" "${WORK}/r.c" "${LINK[@]}" -o "${WORK}/r" -lpthread -lm > "${WORK}/log" 2>&1; then
     expect "5 a free takes no other thread's handle" "$( (ulimit -t 300; "${WORK}/r") 2>&1)" "read=0 view=0 free=0 pair=0"
 else
     echo "FAIL 5 build"; head -c 600 "${WORK}/log"; FAIL=$((FAIL + 1))

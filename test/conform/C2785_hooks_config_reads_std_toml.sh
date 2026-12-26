@@ -45,10 +45,12 @@ int main(int argc, char **argv)
     return 0;
 }
 EOT
-LINKSET="$("${REPO_ROOT}/scripts/stdlib_link_set.sh" --tkc "${TKC}" --stdlib "${S}" toml 2>"${WORK}/ls.err")" \
+CF=(-std=c99 -D_GNU_SOURCE -g -w -iquote "${S}")
+LINKSET="$("${REPO_ROOT}/scripts/stdlib_link_set.sh" --tkc "${TKC}" --stdlib "${S}" --cc "${CC}" \
+    --objects toml -- "${CF[@]}" 2>"${WORK}/ls.err")" \
     || { echo "FAIL: stdlib link set"; cat "${WORK}/ls.err"; exit 1; }
 LINK=(); while IFS= read -r l; do LINK+=("$l"); done <<< "${LINKSET}"
-if ! "${CC}" -std=c99 -D_GNU_SOURCE -g -w -iquote "${S}" "${WORK}/t.c" "${LINK[@]}" -o "${WORK}/t" -lpthread -lm > "${WORK}/log" 2>&1; then
+if ! "${CC}" "${CF[@]}" "${WORK}/t.c" "${LINK[@]}" -o "${WORK}/t" -lpthread -lm > "${WORK}/log" 2>&1; then
     echo "FAIL build"; head -c 800 "${WORK}/log"; echo "C2785: 0 passed, 1 failed"; exit 1
 fi
 cd "${WORK}" || exit 1
