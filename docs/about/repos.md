@@ -27,7 +27,7 @@ be told apart.
 | [toke-test-programs](https://github.com/karwalski/toke-test-programs) | Executable toke programs used as regression and conformance material for the compiler. | Apache-2.0 | Matthew Watt | `toke-test-programs` |
 | [toke-mcp](https://github.com/karwalski/toke-mcp) | MCP server, language server and VS Code extension. | MIT | Matthew Watt | `toke-mcp` |
 | [ooke](https://github.com/karwalski/ooke) | ooke, toke's web framework and static site generator, written in toke; it builds tokelang.dev; a toke binary on std.http serves it. | MIT | Matthew Watt | `toke-ooke` |
-| [loke](https://github.com/karwalski/loke) | loke, toke's local intelligence layer, written in toke. | MIT | Matthew Watt | `loke` |
+| [loke](https://github.com/karwalski/loke) | loke, toke's local intelligence layer, written in toke. | Apache-2.0 | Matthew Watt | `loke` |
 | [toke-web](https://github.com/karwalski/toke-web) | Source for tokelang.dev, built with ooke and served by a toke binary on std.http. | MIT | Matthew Watt | `toke-website` |
 | [homebrew-toke](https://github.com/karwalski/homebrew-toke) | Homebrew tap for toke: the `tkc` and `ooke` formulae. Not installable yet: the formulae carry placeholder checksums until the release artefacts they download are published. | MIT | Matthew Watt | `homebrew-toke` |
 | [toke-ocr](https://github.com/karwalski/toke-ocr) | Optical character recognition for clean machine-printed documents, written in toke (Epic 139). Separate from `std.ocr`, the platform-engine binding in the standard library. | MIT | Matthew Watt | `toke-ocr` |
@@ -48,7 +48,8 @@ Matthew Watt. The split between the two licences is the dual model recorded in
 [`LICENSING.md`](https://github.com/karwalski/toke/blob/main/LICENSING.md): MIT where
 simple terms help adoption (the specification, the standard library, and the
 libraries, tools and site written in toke), Apache-2.0 where its patent grant matters
-(the compiler, the corpus pipeline, the tokenizer, model training and the benchmarks).
+(the compiler, the corpus pipeline, the tokenizer, model training and the benchmarks)
+and for loke, which is an application rather than a library.
 
 ooke and loke are toke sub-projects, not separate products — see
 [`docs/about/ecosystem.md`](/docs/about/ecosystem/).
