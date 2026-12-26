@@ -1,0 +1,180 @@
+#!/usr/bin/env bash
+# C2784_toml_threads_and_leaks.sh — std.toml under concurrent use, and its
+# allocations (story 127.743).
+#
+# The vendored parser checks UTF-8 only when a process-wide, unsynchronised
+# option says so.  src/stdlib/toml.c sets it once under a lock every load
+# takes.  A document is now one result with its own string pool, and a handle
+# is an address inside its tree.
+#
+#   1  ThreadSanitizer: 8 threads whose FIRST load is invalid UTF-8 (refused in
+#      all 8: the option is set before any of them parses), then load, read
+#      through every accessor and free their own documents, and read one
+#      shared document; all 8 then free the shared one: exactly one succeeds,
+#      and a section of it is refused afterwards
+#   2  the same under AddressSanitizer and UndefinedBehaviorSanitizer
+#   3  allocations: 1000 rounds of load + every accessor + free, and of each
+#      kind of failed load, leave nothing allocated beyond the document
+#      registry
+#
+# Negative control: with the lock and unlock removed from toml_options_once
+# part 1 reports a data race; without the free(doc) in toml_free_root part 3
+# counts it.
+#
+# Story: 127.743
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+TKC="${TKC:-${REPO_ROOT}/tkc}"
+if [ ! -x "${TKC}" ]; then echo "FAIL: tkc binary not found at ${TKC} (run 'make' first)"; exit 1; fi
+PASS=0; FAIL=0
+expect() {
+    if [ "$2" = "$3" ]; then echo "PASS $1"; PASS=$((PASS + 1))
+    else echo "FAIL $1"; echo "        expected: $3"; echo "        got:      $2"; FAIL=$((FAIL + 1)); fi
+}
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/tkc_toml_XXXXXX")"; trap 'rm -rf "${WORK}"' EXIT
+S="${C2784_STDLIB:-${REPO_ROOT}/src/stdlib}"
+V="${S}/../../stdlib/vendor/tomlc17/tomlc17.c"
+CC="${CC:-cc}"
+
+cat > "${WORK}/t.c" <<'EOT'
+#include <pthread.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+#include "tk_runtime.h"
+typedef int64_t I;
+I tk_toml_load_w(I); I tk_toml_section_w(I,I); I tk_toml_str_w(I,I); I tk_toml_i64_w(I,I); I tk_toml_f64_w(I,I);
+I tk_toml_strarr_w(I,I); I tk_toml_sectionarr_w(I,I); I tk_toml_keys_w(I); I tk_toml_len_w(I); I tk_toml_free_w(I);
+#define S(x) ((I)(intptr_t)(x))
+#define NT 8
+static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t cv = PTHREAD_COND_INITIALIZER;
+static int waiting, gen, bad, freed;
+static I shared;
+static const char DOC[] = "s=\"x\"\nn=1.5\na=[\"p\",\"q\"]\n[t]\nk=7\n[[r]]\nz=1\n[[r]]\nz=2\n";
+static void meet(void)
+{
+    pthread_mutex_lock(&mu);
+    int g = gen;
+    if (++waiting == NT) { waiting = 0; gen++; pthread_cond_broadcast(&cv); }
+    else while (g == gen) pthread_cond_wait(&cv, &mu);
+    pthread_mutex_unlock(&mu);
+}
+static int reads_ok(I d)
+{
+    I t = tk_toml_section_w(d, S("t")), r = tk_toml_sectionarr_w(d, S("r"));
+    if (!t || !r || !tk_toml_strarr_w(d, S("a"))) return 0;
+    return tk_toml_i64_w(t, S("k")) == 7 && tk_toml_i64_w(((I *)(intptr_t)r)[1], S("z")) == 2 &&
+           strcmp((const char *)(intptr_t)tk_toml_str_w(d, S("s")), "x") == 0 &&
+           tk_toml_f64_w(d, S("n")) != 0 && tk_toml_keys_w(d) != 0 && tk_toml_len_w(d) == 5;
+}
+static void *run(void *arg)
+{
+    int n = 0, f;
+    (void)arg;
+    meet();
+    if (tk_toml_load_w(S("a=\"\351\"\n")) != 0) n++;
+    for (int i = 0; i < 200; i++) {
+        I d = tk_toml_load_w(S(DOC));
+        if (!d || !reads_ok(d)) n++;
+        if (tk_toml_load_w(S("a=[1,\n")) != 0) n++;
+        if (tk_toml_free_w(d) != 1 || tk_toml_free_w(d) != 0) n++;
+        if (i == 0) { meet(); pthread_mutex_lock(&mu); if (!shared) shared = tk_toml_load_w(S(DOC)); pthread_mutex_unlock(&mu); }
+        if (!reads_ok(shared)) n++;
+    }
+    I sec = tk_toml_section_w(shared, S("t"));
+    meet();
+    f = (int)tk_toml_free_w(shared);
+    meet();
+    if (tk_toml_i64_w(sec, S("k")) != 0 || !tk_current_error) n++;
+    pthread_mutex_lock(&mu); bad += n; freed += f; pthread_mutex_unlock(&mu);
+    return NULL;
+}
+int main(void)
+{
+    pthread_t th[NT];
+    for (int i = 0; i < NT; i++) if (pthread_create(&th[i], NULL, run, NULL)) return 2;
+    for (int i = 0; i < NT; i++) pthread_join(th[i], NULL);
+    printf("bad=%d freed=%d\n", bad, freed);
+    return 0;
+}
+EOT
+LINKSET="$("${REPO_ROOT}/scripts/stdlib_link_set.sh" --tkc "${TKC}" --stdlib "${S}" toml 2>"${WORK}/ls.err")" \
+    || { echo "FAIL: stdlib link set"; cat "${WORK}/ls.err"; exit 1; }
+LINK=(); while IFS= read -r l; do LINK+=("$l"); done <<< "${LINKSET}"
+san() {   # san NAME FLAG
+    printf 'int main(void){return 0;}\n' > "${WORK}/e.c"
+    if ! { "${CC}" "$2" "${WORK}/e.c" -o "${WORK}/e" && "${WORK}/e"; } > /dev/null 2>&1; then
+        echo "SKIP $1: this host cannot run $2"; return
+    fi
+    if ! "${CC}" -std=c99 -D_GNU_SOURCE -g -O1 -w "$2" -iquote "${S}" "${WORK}/t.c" "${LINK[@]}" \
+            -o "${WORK}/t" -lpthread -lm > "${WORK}/log" 2>&1; then
+        echo "FAIL $1 build"; head -c 600 "${WORK}/log"; FAIL=$((FAIL + 1)); return
+    fi
+    # detect_leaks=0: strings and error boxes live as long as the program; 3 counts the parser's own.
+    ASAN_OPTIONS=detect_leaks=0 "${WORK}/t" > "${WORK}/out" 2> "${WORK}/err"; local rc=$?
+    expect "$1" "rc=${rc} $(cat "${WORK}/out") $(grep -m1 -E 'WARNING: ThreadSanitizer|ERROR: AddressSanitizer|runtime error' "${WORK}/err")" "rc=0 bad=0 freed=1 "
+}
+san "1 no data race" -fsanitize=thread
+san "2 no memory error or undefined behaviour" -fsanitize=address,undefined
+
+# 3: toml.c and the parser compiled with their allocator renamed to a counter.
+cat > "${WORK}/n.c" <<'EOT'
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include "toml.h"
+static long live, seen;
+void *n_malloc(size_t n) { live++; seen++; return malloc(n); }
+void *n_realloc(void *p, size_t n) { if (!p) { live++; seen++; } return realloc(p, n); }
+void n_free(void *p) { if (p) live--; free(p); }
+/* toml_load_file is not called here */
+#include "file.h"
+StrFileResult file_read(const char *p) { StrFileResult r = {NULL, 1, {0, "unused"}}; (void)p; return r; }
+static void use(const char *src)
+{
+    TomlResult r = toml_load(src);
+    if (r.is_err) return;
+    TomlStrResult s = toml_get_str(r.ok, "s");
+    if (!s.is_err) n_free((void *)(uintptr_t)s.ok);
+    (void)toml_get_str(r.ok, "a");
+    for (const char *k = "sidbt"; *k; k++) {
+        TomlArrResult a = toml_get_arr(r.ok, "a", *k);
+        if (*k == 's' && !a.is_err) for (int64_t i = 0; i < a.len; i++) n_free((void *)(intptr_t)a.data[i]);
+        n_free(a.data);
+    }
+    TomlResult t = toml_get_section(r.ok, "t");
+    if (!t.is_err) toml_free_table(t.ok);   /* a view: nothing */
+    toml_free_root(r.ok);
+}
+int main(void)
+{
+    static const char *docs[] = {
+        "s=\"x\"\na=[\"p\",\"q\"]\n[t]\nk={v=[1,{w=2}]}\n[[r]]\nz=1\n", "a=[\"p\",1]", "",
+        "a=[1,[2,{b=[3,", "a={b=1,b=2}", "a=1\na=2", "a=\"x", "a=\"\351\"", "[t]\nx=1\n[t]",
+        "a.b.c.d.e.f.g.h.i.j.k=1", "a=1\n\"a\\u0000b\"=2", "s=\"\\ud800\"",
+        "a=[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[1]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]" };
+    use(docs[0]);
+    long base = live;   /* the registry's one block stays */
+    for (size_t d = 0; d < sizeof docs / sizeof docs[0]; d++) {
+        seen = 0;
+        for (int i = 0; i < 1000; i++) use(docs[d]);
+        if (live != base) { printf("doc %d leaks %ld per 1000\n", (int)d, live - base); base = live; }
+        if (d != 7 && seen < 1000) printf("doc %d: the counter saw %ld allocations\n", (int)d, seen);
+    }
+    printf("live after the first round: %s\n", base == 1 ? "1" : "not 1");
+    return 0;
+}
+EOT
+R=(-Dmalloc=n_malloc -Drealloc=n_realloc -Dfree=n_free)
+if "${CC}" -std=c99 -D_GNU_SOURCE -g -w -iquote "${S}" "${R[@]}" -c "${S}/toml.c" -o "${WORK}/w.o" > "${WORK}/log" 2>&1 \
+   && "${CC}" -std=c99 -D_GNU_SOURCE -g -w "${R[@]}" -c "${V}" -o "${WORK}/v.o" >> "${WORK}/log" 2>&1 \
+   && "${CC}" -std=c99 -D_GNU_SOURCE -g -w -iquote "${S}" "${WORK}/n.c" "${WORK}/w.o" "${WORK}/v.o" -o "${WORK}/n" -lpthread -lm >> "${WORK}/log" 2>&1; then
+    expect "3 nothing stays allocated" "$("${WORK}/n" 2>&1)" "live after the first round: 1"
+else
+    echo "FAIL 3 build"; head -c 600 "${WORK}/log"; FAIL=$((FAIL + 1))
+fi
+
+echo "C2784: ${PASS} passed, ${FAIL} failed"
+[ "${FAIL}" -eq 0 ]
