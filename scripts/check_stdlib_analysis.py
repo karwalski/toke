@@ -149,12 +149,11 @@ if subprocess.run([CC, "-Wno-format-truncation", "-x", "c", "-c", os.devnull,
                   capture_output=True).returncode == 0:
     BASE_FLAGS.append("-Wno-format-truncation")
 
-# Per-file extra flags.  KEEP IN SYNC with the Makefile: CMARK_FLAGS,
-# TOML_FLAGS and the src/stdlib/encrypt.o override are the same three
-# exceptions, for the same three reasons.
+# Per-file extra flags.  KEEP IN SYNC with the Makefile: CMARK_FLAGS
+# and the src/stdlib/encrypt.o override are the same two exceptions, for the
+# same two reasons.
 EXTRA_FLAGS = {
     "src/stdlib/md.c": ["-Istdlib/vendor/cmark/src", "-Wno-pedantic"],
-    "src/stdlib/toml.c": ["-Istdlib/vendor/tomlc99"],
     # __int128 for Ed25519 arithmetic — allowed by GCC/clang, rejected by
     # -Wpedantic.  Same suppression the Makefile applies to encrypt.o.
     "src/stdlib/encrypt.c": ["-Wno-pedantic"],

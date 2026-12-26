@@ -65,7 +65,7 @@
  *   - extra_flags: extra linker flags needed by the module
  *
  * Dependencies from Makefile test targets and #include analysis.
- * Vendor sources (cmark, tomlc99) are appended separately for md/toml.
+ * Vendor sources (cmark, tomlc17) are appended separately for md/toml.
  */
 
 static const StdlibModule stdlib_table[] = {
@@ -124,7 +124,7 @@ static const StdlibModule stdlib_table[] = {
     { "md",            "md.c md_glue.c",                        "",                                                                 "" },  /* vendor sources appended separately */
     /* 135.1: zip.c #includes the vendored miniz.c into its own translation
      * unit (see the header comment there), so miniz is NOT listed as a
-     * separate vendor source the way tomlc99 and cmark are — but it is still
+     * separate vendor source the way tomlc17 and cmark are — but it is still
      * probed at compile time by append_vendor_sources() so a missing checkout
      * is named rather than surfacing as an opaque clang E9003. std.zip has no
      * module deps: it needs nothing but libc. */
@@ -371,8 +371,8 @@ static void append_vendor_sources(char *buf, size_t bufsz, const char *dir,
 
     if (!strcmp(module, "toml")) {
         char path[4200];
-        snprintf(path, sizeof path, "%s/tomlc99/toml.c", vendor);
-        require_vendor_file(path, "tomlc99", "toml");
+        snprintf(path, sizeof path, "%s/tomlc17/tomlc17.c", vendor);
+        require_vendor_file(path, "tomlc17", "toml");
         append_word(buf, bufsz, path, ovf);
     } else if (!strcmp(module, "md")) {
         /* One probe is enough: the nineteen cmark sources ship together. */

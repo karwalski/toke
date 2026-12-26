@@ -13,6 +13,7 @@
 #include <strings.h>
 #include <stdint.h>
 #include <time.h>
+#include "toml.h"   /* 127.743: config_load_toml reads through std.toml */
 
 /* ── Hook types (69.1.1 – 69.1.4) ──────────────────────────────────── */
 
@@ -211,16 +212,6 @@ void hook_clear_all(void)
 
 /* ── TOML-based server configuration (69.2.1) ──────────────────────── */
 
-/* Forward declaration for toml parser (from toml.c / tomlc99) */
-typedef struct toml_table_t toml_table_t;
-extern toml_table_t *toml_parse_file(FILE *fp, char *errbuf, int errbufsz);
-extern void          toml_free(toml_table_t *tab);
-extern toml_table_t *toml_table_in(const toml_table_t *tab, const char *key);
-extern int           toml_rtos(const char *s, char **ret);
-extern int           toml_rtoi(const char *s, int64_t *ret);
-extern int           toml_rtob(const char *s, int *ret);
-extern const char   *toml_raw_in(const toml_table_t *tab, const char *key);
-
 typedef struct {
     char    *host;
     uint64_t port;
@@ -238,28 +229,42 @@ typedef struct {
     int      waf;             /* 1 = enable WAF */
 } ServerConfig;
 
+/* 127.743: read through std.toml's own C interface (toml.h), as a program
+ * does.  This file used to declare the vendored parser's functions by hand;
+ * the replacement parser has functions of the same names with other
+ * signatures, which would have linked and misbehaved. */
+static void cfg_str(void *tab, const char *key, char **out)
+{
+    TomlStrResult r = toml_get_str(tab, key);
+    if (!r.is_err) *out = (char *)(uintptr_t)r.ok;   /* malloc'd; config_free frees it */
+}
+static void cfg_u64(void *tab, const char *key, uint64_t *out)
+{
+    TomlI64Result r = toml_get_i64(tab, key);
+    if (!r.is_err) *out = (uint64_t)r.ok;
+}
+static void cfg_bool(void *tab, const char *key, int *out)
+{
+    TomlBoolResult r = toml_get_bool(tab, key);
+    if (!r.is_err) *out = r.ok;
+}
+
 /*
  * config_load_toml — load server configuration from a TOML file.
- * Returns heap-allocated ServerConfig. Caller owns.
+ * Returns heap-allocated ServerConfig. Caller owns.  A key that is absent or
+ * has another type keeps its default.  An absent section is a NULL table,
+ * which every accessor refuses.
  */
 ServerConfig *config_load_toml(const char *path)
 {
-    FILE *fp = fopen(path, "r");
-    if (!fp) {
-        fprintf(stderr, "config: cannot open %s\n", path);
-        return NULL;
-    }
-
-    char errbuf[256];
-    toml_table_t *root = toml_parse_file(fp, errbuf, sizeof(errbuf));
-    fclose(fp);
-    if (!root) {
-        fprintf(stderr, "config: parse error: %s\n", errbuf);
+    TomlResult root = toml_load_file(path);
+    if (root.is_err) {
+        fprintf(stderr, "config: %s: %s\n", path ? path : "(null)", root.err_msg);
         return NULL;
     }
 
     ServerConfig *cfg = calloc(1, sizeof(ServerConfig));
-    if (!cfg) { toml_free(root); return NULL; }
+    if (!cfg) { toml_free_root(root.ok); return NULL; }
 
     /* Defaults */
     cfg->port = 8080;
@@ -269,79 +274,30 @@ ServerConfig *config_load_toml(const char *path)
     cfg->max_body_size = 1048576;
     cfg->compression = 1;
 
-    /* [server] section */
-    toml_table_t *server = toml_table_in(root, "server");
-    if (server) {
-        const char *raw;
-        int64_t iv;
-        char *sv;
+    void *server = toml_get_section(root.ok, "server").ok;
+    cfg_str(server, "host", &cfg->host);
+    cfg_u64(server, "port", &cfg->port);
+    cfg_u64(server, "workers", &cfg->workers);
+    cfg_u64(server, "timeout", &cfg->timeout_secs);
+    cfg_u64(server, "max_header_size", &cfg->max_header_size);
+    cfg_u64(server, "max_body_size", &cfg->max_body_size);
 
-        raw = toml_raw_in(server, "host");
-        if (raw && toml_rtos(raw, &sv) == 0) cfg->host = sv;
+    void *tls = toml_get_section(root.ok, "tls").ok;
+    cfg_str(tls, "cert", &cfg->cert_path);
+    cfg_str(tls, "key", &cfg->key_path);
 
-        raw = toml_raw_in(server, "port");
-        if (raw && toml_rtoi(raw, &iv) == 0) cfg->port = (uint64_t)iv;
+    void *logging = toml_get_section(root.ok, "logging").ok;
+    cfg_str(logging, "access_log", &cfg->access_log);
+    cfg_str(logging, "error_log", &cfg->error_log);
 
-        raw = toml_raw_in(server, "workers");
-        if (raw && toml_rtoi(raw, &iv) == 0) cfg->workers = (uint64_t)iv;
+    void *features = toml_get_section(root.ok, "features").ok;
+    cfg_bool(features, "compression", &cfg->compression);
+    cfg_bool(features, "caching", &cfg->caching);
+    cfg_bool(features, "waf", &cfg->waf);
+    TomlI64Result rps = toml_get_i64(features, "rate_limit_rps");
+    if (!rps.is_err) cfg->rate_limit_rps = (int)rps.ok;
 
-        raw = toml_raw_in(server, "timeout");
-        if (raw && toml_rtoi(raw, &iv) == 0) cfg->timeout_secs = (uint64_t)iv;
-
-        raw = toml_raw_in(server, "max_header_size");
-        if (raw && toml_rtoi(raw, &iv) == 0) cfg->max_header_size = (uint64_t)iv;
-
-        raw = toml_raw_in(server, "max_body_size");
-        if (raw && toml_rtoi(raw, &iv) == 0) cfg->max_body_size = (uint64_t)iv;
-    }
-
-    /* [tls] section */
-    toml_table_t *tls = toml_table_in(root, "tls");
-    if (tls) {
-        const char *raw;
-        char *sv;
-
-        raw = toml_raw_in(tls, "cert");
-        if (raw && toml_rtos(raw, &sv) == 0) cfg->cert_path = sv;
-
-        raw = toml_raw_in(tls, "key");
-        if (raw && toml_rtos(raw, &sv) == 0) cfg->key_path = sv;
-    }
-
-    /* [logging] section */
-    toml_table_t *logging = toml_table_in(root, "logging");
-    if (logging) {
-        const char *raw;
-        char *sv;
-
-        raw = toml_raw_in(logging, "access_log");
-        if (raw && toml_rtos(raw, &sv) == 0) cfg->access_log = sv;
-
-        raw = toml_raw_in(logging, "error_log");
-        if (raw && toml_rtos(raw, &sv) == 0) cfg->error_log = sv;
-    }
-
-    /* [features] section */
-    toml_table_t *features = toml_table_in(root, "features");
-    if (features) {
-        const char *raw;
-        int bv;
-        int64_t iv;
-
-        raw = toml_raw_in(features, "compression");
-        if (raw && toml_rtob(raw, &bv) == 0) cfg->compression = bv;
-
-        raw = toml_raw_in(features, "caching");
-        if (raw && toml_rtob(raw, &bv) == 0) cfg->caching = bv;
-
-        raw = toml_raw_in(features, "waf");
-        if (raw && toml_rtob(raw, &bv) == 0) cfg->waf = bv;
-
-        raw = toml_raw_in(features, "rate_limit_rps");
-        if (raw && toml_rtoi(raw, &iv) == 0) cfg->rate_limit_rps = (int)iv;
-    }
-
-    toml_free(root);
+    toml_free_root(root.ok);
     return cfg;
 }
 

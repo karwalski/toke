@@ -221,11 +221,11 @@ jobs:
           # stdlib .tki interface files
           cp stdlib/*.tki "${STAGING}/stdlib/" 2>/dev/null || true
 
-          # Vendor sources (cmark, tomlc99, miniz). Copy the whole tree so a
+          # Vendor sources (cmark, tomlc17, miniz). Copy the whole tree so a
           # newly vendored library cannot be left out again (132.73: miniz was
           # missing, so a std.zip program could not build from a release).
           cp -r stdlib/vendor/. "${STAGING}/stdlib/vendor/"
-          for v in cmark tomlc99 miniz; do
+          for v in cmark tomlc17 miniz; do
             test -d "${STAGING}/stdlib/vendor/$v" || { echo "vendor/$v missing from the tarball"; exit 1; }
           done
 
@@ -369,7 +369,7 @@ jobs:
 
       # syft's file source unpacks an archive: the SBOM's root package is the
       # archive (by SHA-256) and it lists the tkc executable inside.  syft has
-      # no C-source cataloger, so the vendored cmark/tomlc99/miniz are not in
+      # no C-source cataloger, so the vendored cmark/tomlc17/miniz are not in
       # it (stdlib/vendor/README.md tracks them).  Measured on a dispatch run
       # 2026-11-22: 1 package, 1 file per archive.
       - name: Generate an SPDX SBOM for each archive
@@ -486,7 +486,7 @@ jobs:
             - `tkc` — the compiler binary
             - `src/stdlib/` — C sources needed for linking user programs
             - `stdlib/*.tki` — interface files for standard library modules
-            - `stdlib/vendor/` — vendored cmark, tomlc99 and miniz sources
+            - `stdlib/vendor/` — vendored cmark, tomlc17 and miniz sources
             - `LICENSE`, `NOTICE`, `LICENSING.md`, `stdlib/LICENSE` (MIT, the standard library)
 
             ### Verifying a download

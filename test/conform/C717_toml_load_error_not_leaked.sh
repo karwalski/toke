@@ -77,7 +77,7 @@ fi
 
 # ── 1. behaviour ─────────────────────────────────────────────────────────
 expect "1-messages-kept" "$(PAT_N=3 ./tl | tr '\n' '|')" \
-    "a: line 1: syntax error|b: line 1: invalid or missing key|bad=3|"
+    "a: line 1: missing value|b: line 1: missing key|bad=3|"
 
 # ── 2-3. allocation count ────────────────────────────────────────────────
 if [ "$(uname -s)" != "Darwin" ]; then
