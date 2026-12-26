@@ -215,6 +215,7 @@ fi
 # 5: threads 0-3 free their own documents; 4-7 race in pairs to free one.
 cat > "${WORK}/r.c" <<'EOT'
 #include <pthread.h>
+#include <sched.h>
 #include <stdint.h>
 #include <stdio.h>
 #include "tk_runtime.h"
@@ -228,7 +229,9 @@ static void add(long *c) { __atomic_add_fetch(c, 1, __ATOMIC_RELAXED); }
 static void meet(int p, int me, int stage)   /* both of the pair have reached `stage` */
 {
     __atomic_store_n(&pr[p].at[me], stage, __ATOMIC_RELEASE);
-    while (__atomic_load_n(&pr[p].at[!me], __ATOMIC_ACQUIRE) < stage) { }
+    /* spin first, to free in step; then yield, or 8 threads on a small runner wait out whole time slices */
+    for (int k = 0; __atomic_load_n(&pr[p].at[!me], __ATOMIC_ACQUIRE) < stage; k++)
+        if (k > 2000) sched_yield();
 }
 static void *run(void *arg)
 {
