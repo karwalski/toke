@@ -254,6 +254,11 @@ static void cfg_bool(void *tab, const char *key, int *out)
  * Returns heap-allocated ServerConfig. Caller owns.  A key that is absent or
  * has another type keeps its default.  An absent section is a NULL table,
  * which every accessor refuses.
+ *
+ * The file is read by std.file's rules, as every other std file read is: a
+ * path whose final component is a symlink is refused (AMB-07), and so is a
+ * directory.  Before 127.743 this function opened the path with fopen, which
+ * follows the link.  Pass the path of the file itself.
  */
 ServerConfig *config_load_toml(const char *path)
 {

@@ -11,9 +11,12 @@
 #   3  a file that is not TOML gives NULL and the parser's message with the
 #      line
 #   4  a file that is not there gives NULL
+#   5  a path whose final component is a symlink gives NULL and says so, as
+#      every std.file read does (AMB-07); a directory gives NULL
 #
 # Negative control: C2785_STDLIB=<src/stdlib of 613fa47e> with that tree's tkc:
-# case 3 fails (the old parser accepted the bad value).
+# case 3 fails (the old parser accepted the bad value) and so does case 5 (it
+# followed the link).
 #
 # Story: 127.743
 set -uo pipefail
@@ -76,6 +79,10 @@ DEF="$(printf '' > e.toml; ./t e.toml 2>&1)"
 expect "2 defaults" "$(./t b.toml 2>&1)" "$(echo "${DEF}" | awk '{$3=9; print}')"
 expect "3 not TOML" "$(./t c.toml 2>&1 | tr '\n' '|')" "config: c.toml: line 2: extra characters after the value or table header|NULL|"
 expect "4 no such file" "$(./t none.toml 2>/dev/null)" "NULL"
+ln -s a.toml link.toml; mkdir dir
+expect "5 a symlink" "$(./t link.toml 2>&1 | tr '\n' '|')" \
+    "config: link.toml: final path component is a symlink and std.file does not follow it (AMB-07)|NULL|"
+expect "5 a directory" "$(./t dir 2>/dev/null)" "NULL"
 
 echo "C2785: ${PASS} passed, ${FAIL} failed"
 [ "${FAIL}" -eq 0 ]
