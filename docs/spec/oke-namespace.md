@@ -77,10 +77,14 @@ Holds the principles of the toke projects: open source, transparent, free and fa
 
 **Traditional stack equivalent:** OSS foundation charter, statement of principles (Apache, CNCF).
 
-### soke — the agentic layer that protects toke
+### soke — stewardship and assurance
+The agentic guardian of toke, its dependencies, its obligations and its purpose.
+
 Watches four things: the components toke is built with, links to or ships; toke itself (code, issues, vulnerabilities, releases and documentation); obligations (licences, sign-off, provider terms and governance rules); and purpose, meaning whether toke still matches what it says it stands for. It finds problems, proves them and prepares fixes.
 
 **soke advises and prepares. The owner decides.** soke does not merge, release, change policy or give legal advice. It cannot change its own rules, its own permissions or the woke charter, and it holds no permission system for other software.
+
+soke is made of agents, but it is not the ecosystem's general agent layer. It has one job, protecting toke, and it oversees the whole stack. See [How woke, soke, loke and yoke differ](#how-woke-soke-loke-and-yoke-differ).
 
 **Status:** assigned 2026-12-26 (story 141.1). Nothing is built yet. It will be worked on in its own repository, separate from toke, which had not been created publicly on that date. toke's rule that `*oke` projects are written in toke has not been settled for soke: its handoff proposes Python, and the owner decides.
 **Traditional stack equivalent:** Dependency assurance, security response, release auditing (Dependabot, OSS-Fuzz, OpenSSF Scorecard).
@@ -98,6 +102,17 @@ Watches four things: the components toke is built with, links to or ships; toke 
 | Packages and accounts | Taken on npm by an unrelated package, and as a GitHub account. Not found on PyPI, crates.io or Homebrew |
 
 **Not checked:** the European Union (EUIPO and TMview) and WIPO trade mark registers, the full USPTO search tool (only individual records were read), similar-sounding marks, and domain names. No native speaker was asked, and spellings in other scripts were only partly checked. The owner chose the name on 2026-12-26 with these checks open, so naming rules 2 and 3 below are only partly met. An EU search and a full US search are still needed, at the latest before any registration or paid product.
+
+### How woke, soke, loke and yoke differ
+
+| Name | Status | What it does |
+|---|---|---|
+| woke | Assigned, charter not adopted | Says what toke stands for |
+| soke | Assigned, not built | Checks toke against that, and protects it |
+| loke | Assigned, pre-release | Provides the private, controlled route to AI models. Agents could run through it, but it is not an agent system |
+| yoke | Reserved, not planned | Would coordinate agents for any purpose, if that is ever built |
+
+If the part of soke that runs its agents later proves useful to other projects, it could be split out as yoke. It will not be built separately before then.
 
 ---
 
@@ -117,7 +132,7 @@ These names are held for likely future use. Their proposed roles are suggestions
 | roke | Caching / ephemeral storage | English "roke" means fog, mist, vapour. Evocative of data that appears and disappears. | Cache layer (Redis, Memcached, CDN edge) |
 | voke | Virtualisation / containers | V maps to VM/virtualisation. Not a clear name: two live US class 42 trade marks (Reg. 5481653, software as a service; Reg. 3393440, technology consultancy), two live Australian marks (1167711, class 42, technology consultancy; 2604044, class 9, eyewear), and the npm and PyPI names are taken. Wiktionary also lists ヴォケ (*voke*) as a slang form of ボケ (*boke*), the word avoided below. A Japanese speaker should confirm that before this name is used. | Container runtime (Docker, Wasm, VM isolation) |
 | xoke | Extensions / plugin system | X maps to "extension" across many tech contexts. Urban Dictionary has a drug-slang entry. | Plugin / extension API (LSP, WASI, kernel modules) |
-| yoke | Binding / orchestration | English "yoke" means a coupling device. Natural fit for connecting services. | Orchestration (Kubernetes, Terraform, systemd) |
+| yoke | Binding / orchestration: a general layer that coordinates agents for any purpose | A yoke joins workers so that they pull together. Not planned as separate work; it could start as the agent runner split out of soke. Not a clear name (checked 2026-12-26): taken on PyPI, npm, crates.io and Homebrew, and [Yoke](https://github.com/yokecd/yoke) is an active Kubernetes deployment tool. It works as a name within the toke family, but packages would need scoped or different names. Trade marks not checked. | Agent orchestration (LangGraph, CrewAI) |
 
 ### Released role: auth, governance and permissions
 
@@ -135,7 +150,7 @@ Until 2026-12-26 soke was reserved for "Auth / governance / permissions". That i
 
 This is where the work belongs, not a claim that it is finished. ooke has no authentication, sessions, CSRF protection or rate limiting today, as its README says.
 
-A name will be considered again if auth becomes its own repository, with its own releases and at least two projects that use it. `eoke` ("entry") is the first candidate. It is not reserved.
+A name will be considered again if auth becomes its own repository, with its own releases and at least two projects that use it. None of the open names (`eoke`, `foke`, `uoke`) is an obvious fit. `eoke` ("entry") is the nearest, and it is not reserved.
 
 ---
 
@@ -199,7 +214,7 @@ Legend: name = assigned | name? = reserved or open
         Avoided: boke, coke, goke, poke
 ```
 
-The z-to-a ordering is a guideline, not a strict rule. Some names will inevitably serve cross-cutting concerns (e.g. woke as a principles charter applies to every layer, and soke watches every layer). The primary purpose of the ordering is to make the stack intuitive and memorable.
+The z-to-a ordering is a guideline, not a strict rule. Some names will inevitably serve cross-cutting concerns (e.g. woke as a principles charter applies to every layer, and soke oversees every layer). The primary purpose of the ordering is to make the stack intuitive and memorable.
 
 ---
 
@@ -210,7 +225,7 @@ When assigning a new `*oke` name, follow these checks:
 1. **Check this registry first.** If the name is listed as avoided, do not use it. If it is reserved, discuss with the team whether the proposed role still fits.
 2. **Search for conflicts.** Before committing a new name, search for meanings in English, Japanese, Korean, Chinese, Spanish, Portuguese, Hindi, Arabic, Indonesian, and Afrikaans at minimum. Check Urban Dictionary, Wiktionary, and the OED.
 3. **Check trademarks.** Search USPTO, EUIPO, and IP Australia for the four-letter name in software/technology classes.
-4. **Prefer names with resonant existing meanings.** A name like "yoke" (coupling) or "roke" (mist) that aligns with its technical role is stronger than a completely empty name.
+4. **Prefer names with resonant existing meanings.** A name like "yoke" (joining workers together) or "roke" (mist) that aligns with its technical role is stronger than a completely empty name.
 5. **Avoid names that are common English words with strong existing associations** (joke is the exception because it leans into the association deliberately).
 6. **Update this document** when any name is assigned, reserved, or released.
 
@@ -223,4 +238,4 @@ When assigning a new `*oke` name, follow these checks:
 | 2026-04-06 | 0.1 | Initial draft. Established namespace registry, linguistic audit, layer architecture, and naming rules. |
 | 2026-05-23 | 0.2 | Updated assigned names with current production status (Gate 2 PASS, loke in production, ooke serving tokelang.dev, moke reclassified as demo application). *(The Gate 2 PASS was withdrawn on 2026-11-15, owner decision D4: `docs/decisions/gate2-decision.md`.)* |
 | 2026-09-19 | 0.3 | Story 132.14: character set corrected to 59, stdlib count to 57, loke size figures withdrawn as unreproducible. |
-| 2026-12-26 | 0.4 | Story 141.1: soke moved from reserved to assigned, as the agentic layer that protects toke, with its conflict checks. Its old role (auth, governance and permissions) released, with the home of each part recorded. woke entry updated: repository started, charter drafted, not adopted, name conflicts listed. Layer diagram updated. Corrected against sources: status line version, name pattern ("letter", not "consonant"), stdlib count (67), tokenizer claim, what serves tokelang.dev, loke's processing claim, moke's dataset count, and the notes on doke, foke, ioke, noke, uoke, voke and xoke. |
+| 2026-12-26 | 0.4 | Story 141.1: soke moved from reserved to assigned, as stewardship and assurance (the agentic guardian of toke), with its conflict checks. yoke stays reserved, its role now given as general agent coordination, with its name conflicts listed. Added how woke, soke, loke and yoke differ. soke's old role (auth, governance and permissions) released, with the home of each part recorded. woke entry updated: repository started, charter drafted, not adopted, name conflicts listed. Layer diagram updated. Corrected against sources: status line version, name pattern ("letter", not "consonant"), stdlib count (67), tokenizer claim, what serves tokelang.dev, loke's processing claim, moke's dataset count, and the notes on doke, foke, ioke, noke, uoke, voke and xoke. |

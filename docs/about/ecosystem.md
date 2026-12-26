@@ -39,9 +39,11 @@ Data analysis demo exercising loke's privacy pipeline, governance controls, and 
 
 - [GitHub (in loke)](https://github.com/karwalski/loke)
 
-## soke — the agentic layer that protects toke (planned)
+## soke — stewardship and assurance (planned)
 
-Watches the components toke is built on, toke itself, its obligations, and whether it still matches its stated purpose. It finds problems, proves them and prepares fixes. soke advises and prepares; the owner decides. Nothing is built yet, and its repository is not public.
+The agentic guardian of toke, its dependencies, its obligations and its purpose. It finds problems, proves them and prepares fixes. soke advises and prepares; the owner decides. Nothing is built yet, and its repository is not public.
+
+soke has one job, protecting toke. A general layer for coordinating agents would be called yoke, which is reserved and not planned.
 
 ## woke — principles charter (draft)
 
