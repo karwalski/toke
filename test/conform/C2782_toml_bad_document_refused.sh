@@ -12,7 +12,14 @@
 # newline first), which src/stdlib/toml.c corrects; a control character in a
 # string keeps its own line.
 #
+# Cases 22-29: a triple quote that is never closed is reported on the line it
+# OPENS, not on the last line of the file, which is what tomlc17 names.  The
+# quotes, comments and escapes before it must not be mistaken for it.  30 is
+# the TOML 1.1 consequence docs/stdlib/toml.md states: a newline is legal in an
+# inline table, so a missing } is found at what follows.
+#
 # Negative control: with TKC=<tkc of 613fa47e> cases 1-15 print "ok N".
+# Without toml_open_line in src/stdlib/toml.c cases 22-29 name the last line.
 #
 # Story: 127.743
 set -uo pipefail
@@ -71,6 +78,16 @@ printf 'a=1\n"a\\u0000b"=2\n' > "${D}"; load "20 two keys that are one \$str" "l
 expect "21 a cut message is still UTF-8" \
     "$("${WORK}/p2" --allow-read "${WORK}/k.toml" 2>/dev/null | iconv -f UTF-8 -t UTF-8 > "${WORK}/u" 2>/dev/null && head -c 30 "${WORK}/u")" \
     "line 2: cannot locate table at"
+
+printf 'x=1\na = """one line""\nb=2\nc=3\nd=4\n' > "${D}"; load '22 """ never closed' 'line 2: unterminated """'
+printf "x=1\na = '''one line''\nb=2\nc=3\n" > "${D}"; load "23 ''' never closed" "line 2: unterminated multiline lit string"
+printf 'x=1\r\na=[1,\r\n """x\r\ny\r\n' > "${D}"; load '24 """ never closed, CRLF, in an array' 'line 3: unterminated """'
+printf '# it is """\n"k # \\""=1\nb="""p\n\\"""q""""\nc="" # "\nd="""\nz\n' > "${D}"; load '25 after comments, escapes and closed strings' 'line 6: unterminated """'
+printf "a='''x\n\\\\''''\nb='\\\\'\nc=''\nd='''\n\"\"\"\n" > "${D}"; load "26 a backslash does not escape in '''" "line 5: unterminated multiline lit string"
+printf "a=\"\"\"\n'''\n\"\"\"\nb='''\"\"\"'''\nc=\"\"\"'''\n\n" > "${D}"; load '27 one kind of quote inside the other' 'line 5: unterminated """'
+printf 'a="""x\\\n   y"""\nb="""x\\\n   y\n' > "${D}"; load '28 a line-ending backslash' 'line 3: unterminated """'
+printf 'a="""' > "${D}"; load '29 nothing after the quotes' 'line 1: unterminated """'
+printf 'x=1\na={b=1\nc=2\n' > "${D}"; load "30 no closing }" "line 3: missing comma"
 
 echo "C2782: ${PASS} passed, ${FAIL} failed"
 [ "${FAIL}" -eq 0 ]

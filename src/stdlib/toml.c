@@ -113,6 +113,33 @@ static int toml_line_has_ctl(const char *src, int line)
     return 0;
 }
 
+/*
+ * The line on which the string src leaves open begins, or 0.  Only for a
+ * document tomlc17 read up to an unterminated triple-quoted string, so a
+ * quote outside a comment always opens a string, and every one before the
+ * last is closed.
+ */
+static int toml_open_line(const char *s)
+{
+    int line = 1;
+    while (*s) {
+        char q = *s;
+        if (q == '#') { while (*s && *s != '\n') s++; continue; }
+        if (q != '"' && q != '\'') { if (q == '\n') line++; s++; continue; }
+        int opened = line, triple = s[1] == q && s[2] == q;
+        s += triple ? 3 : 1;
+        /* of four or five quotes in a row the last three close */
+        while (*s && !(triple ? s[0] == q && s[1] == q && s[2] == q && s[3] != q : *s == q)) {
+            if (q == '"' && *s == '\\' && s[1]) s++;
+            if (*s == '\n') line++;
+            s++;
+        }
+        if (!*s) return opened;
+        s += triple ? 3 : 1;
+    }
+    return 0;
+}
+
 static void toml_set_msg(const char *raw, const char *src)
 {
     int line = 0, used = 0;
@@ -126,6 +153,13 @@ static void toml_set_msg(const char *raw, const char *src)
         if (line > 1 && strcmp(text, "invalid char in string") == 0 && !toml_line_has_ctl(src, line)) {
             line--;
             text = "unterminated string";
+        }
+        /* An open """ or ''' runs to the end of the document, which is the
+         * line tomlc17 names; the mistake is where the string begins. */
+        if (strcmp(text, "unterminated \"\"\"") == 0 ||
+            strcmp(text, "unterminated multiline lit string") == 0) {
+            int opened = toml_open_line(src);
+            if (opened) line = opened;
         }
         for (size_t i = 0; i < sizeof toml_texts / sizeof toml_texts[0]; i++)
             if (strcmp(text, toml_texts[i].raw) == 0) { text = toml_texts[i].text; break; }

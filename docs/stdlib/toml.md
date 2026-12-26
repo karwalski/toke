@@ -15,7 +15,7 @@ All functions return a result type of the form `ok!$tomlerr`. Check for error wi
 
 ## What Is Accepted
 
-Every TOML 1.0 document is read as TOML 1.0 defines it, apart from the limits below. TOML 1.1 adds four forms, which are accepted too: newlines, comments and a trailing comma inside an inline table; the escapes `\e` and `\xHH` in a basic string; and a time without seconds (`07:32`). A document that breaks the TOML rules anywhere is refused as a whole by `toml.load`, with the line number, even if the program never reads the value that is wrong.
+Every TOML 1.0 document is read as TOML 1.0 defines it, apart from the limits below. TOML 1.1 adds four forms, which are accepted too: newlines, comments and a trailing comma inside an inline table; the escapes `\e` and `\xHH` in a basic string; and a time without seconds (`07:32`). A document that breaks the TOML rules anywhere is refused as a whole by `toml.load`, with the line number, even if the program never reads the value that is wrong. The line is the one that holds the mistake where the parser can tell: a string that is never closed is reported on the line where it opens. A missing `}` or `]` is reported at the first thing that cannot follow, which may be on a later line, because a newline is allowed inside both.
 
 A document must be UTF-8; a byte order mark at its start is skipped.
 
