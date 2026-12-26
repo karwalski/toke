@@ -124,11 +124,13 @@ cat > "${WORK}/n.c" <<'EOT'
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include "toml.h"
 static long live, seen;
 void *n_malloc(size_t n) { live++; seen++; return malloc(n); }
 void *n_realloc(void *p, size_t n) { if (!p) { live++; seen++; } return realloc(p, n); }
 void n_free(void *p) { if (p) live--; free(p); }
+char *n_strdup(const char *s) { size_t n = strlen(s) + 1; char *c = n_malloc(n); if (c) memcpy(c, s, n); return c; }
 /* toml_load_file is not called here */
 #include "file.h"
 StrFileResult file_read(const char *p) { StrFileResult r = {NULL, 1, {0, "unused"}}; (void)p; return r; }
@@ -167,7 +169,7 @@ int main(void)
     return 0;
 }
 EOT
-R=(-Dmalloc=n_malloc -Drealloc=n_realloc -Dfree=n_free)
+R=(-Dmalloc=n_malloc -Drealloc=n_realloc -Dfree=n_free -Dstrdup=n_strdup)
 if "${CC}" -std=c99 -D_GNU_SOURCE -g -w -iquote "${S}" "${R[@]}" -c "${S}/toml.c" -o "${WORK}/w.o" > "${WORK}/log" 2>&1 \
    && "${CC}" -std=c99 -D_GNU_SOURCE -g -w "${R[@]}" -c "${V}" -o "${WORK}/v.o" >> "${WORK}/log" 2>&1 \
    && "${CC}" -std=c99 -D_GNU_SOURCE -g -w -iquote "${S}" "${WORK}/n.c" "${WORK}/w.o" "${WORK}/v.o" -o "${WORK}/n" -lpthread -lm >> "${WORK}/log" 2>&1; then

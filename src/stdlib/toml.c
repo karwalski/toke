@@ -133,10 +133,11 @@ static void toml_set_msg(const char *raw, const char *src)
         const char *on = strstr(raw, "on line ");
         if (on && sscanf(on, "on line %d", &line) == 1) text = "invalid UTF-8";
     }
-    if (line > 0) snprintf(g_toml_err, sizeof g_toml_err, "line %d: %s", line, text);
-    else          snprintf(g_toml_err, sizeof g_toml_err, "%s", text[0] ? text : "parse error");
+    int len = line > 0 ? snprintf(g_toml_err, sizeof g_toml_err, "line %d: %s", line, text)
+                       : snprintf(g_toml_err, sizeof g_toml_err, "%s", text[0] ? text : "parse error");
 
-    size_t n = strlen(g_toml_err), k = 0;
+    size_t n = len < 0 ? 0 : (size_t)len, k = 0;
+    if (n >= sizeof g_toml_err) n = sizeof g_toml_err - 1;
     while (k < 3 && k < n && ((unsigned char)g_toml_err[n - 1 - k] & 0xC0) == 0x80) k++;
     if (k < n) {
         unsigned char c = (unsigned char)g_toml_err[n - 1 - k];
@@ -159,7 +160,7 @@ static int toml_nul_clash(const toml_datum_t *d)
               : d->type == TOML_ARRAY ? d->u.arr.size : 0;
     for (int32_t i = 0; i < n; i++) {
         const toml_datum_t *v = d->type == TOML_TABLE ? &d->u.tab.value[i] : &d->u.arr.elem[i];
-        if (d->type == TOML_TABLE && strlen(d->u.tab.key[i]) != (size_t)d->u.tab.len[i]) {
+        if (d->type == TOML_TABLE && memchr(d->u.tab.key[i], 0, (size_t)d->u.tab.len[i])) {
             for (int32_t j = 0; j < n; j++)
                 if (j != i && strcmp(d->u.tab.key[j], d->u.tab.key[i]) == 0)
                     return v->lineno > d->u.tab.value[j].lineno ? v->lineno
@@ -336,10 +337,8 @@ static int toml_slot(const toml_datum_t *v, char kind, int64_t *slot)
     switch (kind) {
     case 's': {
         if (v->type != TOML_STRING) return 0;
-        size_t n = strlen(v->u.str.ptr);   /* a $str ends at U+0000 */
-        char *c = (char *)malloc(n + 1);
+        char *c = strdup(v->u.str.ptr);   /* a $str ends at U+0000 */
         if (!c) return 0;
-        memcpy(c, v->u.str.ptr, n + 1);
         *slot = (int64_t)(intptr_t)c;
         return 1;
     }
