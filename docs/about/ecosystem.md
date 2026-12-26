@@ -28,16 +28,26 @@ What is and is not a stable interface is written down in the repository's `docs/
 
 ## loke — intelligence layer
 
-A locally-run intelligence layer that sits between users, their data, and external LLMs. Multi-layer PII detection, token optimisation, intelligent routing, governance controls, memory palace, MCP framework. All processing on-device.
+A locally-run intelligence layer that sits between users, their data, and external LLMs. Multi-layer PII detection, token optimisation, intelligent routing, governance controls, memory palace, MCP framework. loke itself runs on the user's machine. A prompt it routes to an external model still leaves the device, after filtering.
 
 - [Project page](/loke)
 - [GitHub](https://github.com/karwalski/loke)
 
 ## moke — demo application
 
-Data analysis demo exercising loke's privacy pipeline, governance controls, and LLM integration end-to-end. 26-detector analysis engine, 9 Australian-themed datasets, client-side ML. Integrated into the loke project.
+Data analysis demo exercising loke's privacy pipeline, governance controls, and LLM integration end-to-end. 26-detector analysis engine, 16 datasets (15 synthetic, 1 real), client-side ML. Integrated into the loke project.
 
 - [GitHub (in loke)](https://github.com/karwalski/loke)
+
+## soke — the agentic layer that protects toke (planned)
+
+Watches the components toke is built on, toke itself, its obligations, and whether it still matches its stated purpose. It finds problems, proves them and prepares fixes. soke advises and prepares; the owner decides. Nothing is built yet, and its repository is not public.
+
+## woke — principles charter (draft)
+
+Will state what the toke projects are for and what they promise, so that soke and anyone else can check. Not software. A charter has been drafted but not adopted. How decisions are made stays in [`docs/governance.md`](https://github.com/karwalski/toke/blob/main/docs/governance.md).
+
+The full list of names, including what soke was reserved for before, is in the [namespace specification](/docs/spec/oke-namespace/).
 
 ## aoke — human experience (reserved)
 
@@ -49,13 +59,15 @@ The bottommost layer. Silicon, electrons, circuits -- the physical substrate of 
 
 ## The *oke naming convention
 
-Every tool in the toke ecosystem uses a single consonant prefix followed by `oke`. Four characters, always pronounceable. The alphabetical ordering maps roughly to abstraction depth -- `zoke` at the hardware layer, `aoke` at the human experience layer -- giving the stack a built-in mnemonic.
+Every tool in the toke ecosystem uses a single letter followed by `oke`. Four characters, always pronounceable. The alphabetical ordering maps roughly to abstraction depth -- `zoke` at the hardware layer, `aoke` at the human experience layer -- giving the stack a built-in mnemonic.
 
 | Layer | Name | Status | Description |
 |-------|------|--------|-------------|
 | Human experience | aoke | Reserved | UX, design systems, accessibility |
-| Intelligence | loke | **Production** | Privacy, token optimisation, routing |
+| Intelligence | loke | Pre-release | Privacy, token optimisation, routing |
 | Web | ooke | **Production** | Static site gen, web framework (builds tokelang.dev; std.http serves it); 3.0.0-rc.2, unpublished |
 | Language | toke | **Production** | Compiler, spec, stdlib (67 modules) |
 | Data/demo | moke | **Active** | Analysis demo (in loke) |
+| Assurance (all layers) | soke | Planned | Watches toke, its components, obligations and purpose |
+| Principles (all layers) | woke | Draft | Principles charter; not software, not adopted |
 | Hardware | zoke | Reserved | Drivers, ISA, FPGA |
