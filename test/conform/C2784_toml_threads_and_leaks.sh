@@ -16,10 +16,13 @@
 #   3  allocations: 1000 rounds of load + every accessor + free, and of each
 #      kind of failed load, leave nothing allocated beyond the document
 #      registry
+#   4  a table of 16000 keys that hold a U+0000 costs a sort, not a comparison
+#      of every pair
 #
-# Negative control: with the lock and unlock removed from toml_options_once
-# part 1 reports a data race; without the free(doc) in toml_free_root part 3
-# counts it.
+# Negative control: with the lock and unlock removed from
+# toml_options_once part 1 reports a data race; without the free(doc) in
+# toml_free_root part 3 counts it; comparing every pair of keys, part 4 counts
+# 256 million comparisons.
 #
 # Story: 127.743
 set -uo pipefail
@@ -131,6 +134,8 @@ void *n_malloc(size_t n) { live++; seen++; return malloc(n); }
 void *n_realloc(void *p, size_t n) { if (!p) { live++; seen++; } return realloc(p, n); }
 void n_free(void *p) { if (p) live--; free(p); }
 char *n_strdup(const char *s) { size_t n = strlen(s) + 1; char *c = n_malloc(n); if (c) memcpy(c, s, n); return c; }
+static long cmps;
+int n_strcmp(const char *a, const char *b) { cmps++; return strcmp(a, b); }
 /* toml_load_file is not called here */
 #include "file.h"
 StrFileResult file_read(const char *p) { StrFileResult r = {NULL, 1, {0, "unused"}}; (void)p; return r; }
@@ -150,8 +155,24 @@ static void use(const char *src)
     if (!t.is_err) toml_free_table(t.ok);   /* a view: nothing */
     toml_free_root(r.ok);
 }
-int main(void)
+/* 16000 keys "kNNNNN\u0000", each a key of its own; then one of them twice */
+static void nulkeys(void)
 {
+    char *b = malloc(16001 * 24), *p = b;
+    for (int i = 0; i < 16000; i++) p += sprintf(p, "\"k%05d\\u0000\"=1\n", i);
+    cmps = 0;
+    TomlResult r = toml_load(b);
+    printf("%s %s", r.is_err ? r.err_msg : "loaded", cmps < 2000000 ? "sorted" : "every pair");
+    if (!r.is_err) toml_free_root(r.ok);
+    sprintf(p, "k00007=1\n");
+    r = toml_load(b);
+    printf(", %s\n", r.is_err ? r.err_msg : "loaded");
+    free(b);
+}
+int main(int argc, char **argv)
+{
+    (void)argv;
+    if (argc > 1) { nulkeys(); return 0; }
     static const char *docs[] = {
         "s=\"x\"\na=[\"p\",\"q\"]\n[t]\nk={v=[1,{w=2}]}\n[[r]]\nz=1\n", "a=[\"p\",1]", "",
         "a=[1,[2,{b=[3,", "a={b=1,b=2}", "a=1\na=2", "a=\"x", "a=\"\351\"", "[t]\nx=1\n[t]",
@@ -170,10 +191,13 @@ int main(void)
 }
 EOT
 R=(-Dmalloc=n_malloc -Drealloc=n_realloc -Dfree=n_free -Dstrdup=n_strdup)
-if "${CC}" -std=c99 -D_GNU_SOURCE -g -w -iquote "${S}" "${R[@]}" -c "${S}/toml.c" -o "${WORK}/w.o" > "${WORK}/log" 2>&1 \
+W=(-Dstrcmp=n_strcmp)   # toml.c's own comparisons only
+if "${CC}" -std=c99 -D_GNU_SOURCE -g -w -iquote "${S}" "${R[@]}" "${W[@]}" -c "${S}/toml.c" -o "${WORK}/w.o" > "${WORK}/log" 2>&1 \
    && "${CC}" -std=c99 -D_GNU_SOURCE -g -w "${R[@]}" -c "${V}" -o "${WORK}/v.o" >> "${WORK}/log" 2>&1 \
    && "${CC}" -std=c99 -D_GNU_SOURCE -g -w -iquote "${S}" "${WORK}/n.c" "${WORK}/w.o" "${WORK}/v.o" -o "${WORK}/n" -lpthread -lm >> "${WORK}/log" 2>&1; then
     expect "3 nothing stays allocated" "$("${WORK}/n" 2>&1)" "live after the first round: 1"
+    expect "4 keys that hold U+0000 are sorted, not compared pair by pair" "$("${WORK}/n" keys 2>&1)" \
+        "loaded sorted, line 16001: duplicate key (a \$str ends at U+0000)"
 else
     echo "FAIL 3 build"; head -c 600 "${WORK}/log"; FAIL=$((FAIL + 1))
 fi

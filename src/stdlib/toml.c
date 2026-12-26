@@ -151,22 +151,44 @@ static void toml_set_msg(const char *raw, const char *src)
  * `"a\u0000b"`) are one key to every $str: toml.keys would list "a" twice and
  * an accessor could only ever reach the first.  Refuse the document, as it
  * always was ("key exists"), rather than answer with the wrong value.
- * Returns the line of the second key, 0 if there is none.  Recursion is
+ * Returns the line of the second key, 0 if there is none, -1 if there is no
+ * memory to look.  The keys are sorted, not compared pair by pair: a table
+ * may hold 16384 of them, and a document many such tables.  Recursion is
  * bounded by the parser's own nesting limits.
  */
+typedef struct { const char *key; int line; } TomlKeyLine;
+
+static int toml_key_cmp(const void *a, const void *b)
+{
+    const TomlKeyLine *x = (const TomlKeyLine *)a, *y = (const TomlKeyLine *)b;
+    int c = strcmp(x->key, y->key);
+    return c ? c : (x->line > y->line) - (x->line < y->line);
+}
+
 static int toml_nul_clash(const toml_datum_t *d)
 {
     int32_t n = d->type == TOML_TABLE ? d->u.tab.size
               : d->type == TOML_ARRAY ? d->u.arr.size : 0;
-    for (int32_t i = 0; i < n; i++) {
-        const toml_datum_t *v = d->type == TOML_TABLE ? &d->u.tab.value[i] : &d->u.arr.elem[i];
-        if (d->type == TOML_TABLE && memchr(d->u.tab.key[i], 0, (size_t)d->u.tab.len[i])) {
-            for (int32_t j = 0; j < n; j++)
-                if (j != i && strcmp(d->u.tab.key[j], d->u.tab.key[i]) == 0)
-                    return v->lineno > d->u.tab.value[j].lineno ? v->lineno
-                                                                : d->u.tab.value[j].lineno;
+    int32_t z = n;   /* the first key that holds a U+0000 */
+    if (d->type == TOML_TABLE)
+        for (z = 0; z < n; z++)
+            if (memchr(d->u.tab.key[z], 0, (size_t)d->u.tab.len[z])) break;
+    if (z < n) {
+        TomlKeyLine *k = (TomlKeyLine *)malloc((size_t)n * sizeof *k);
+        if (!k) return -1;
+        for (int32_t i = 0; i < n; i++) {
+            k[i].key = d->u.tab.key[i];
+            k[i].line = d->u.tab.value[i].lineno;
         }
-        int line = toml_nul_clash(v);
+        qsort(k, (size_t)n, sizeof *k, toml_key_cmp);
+        int line = 0;
+        for (int32_t i = 1; i < n; i++)
+            if (strcmp(k[i - 1].key, k[i].key) == 0 && (!line || k[i].line < line)) line = k[i].line;
+        free(k);
+        if (line) return line;
+    }
+    for (int32_t i = 0; i < n; i++) {
+        int line = toml_nul_clash(d->type == TOML_TABLE ? &d->u.tab.value[i] : &d->u.arr.elem[i]);
         if (line) return line;
     }
     return 0;
@@ -274,6 +296,7 @@ TomlResult toml_load(const char *src)
     int clash = toml_nul_clash(&res.toptab);
     if (clash) {
         toml_free(res);
+        if (clash < 0) return toml_err("out of memory");
         snprintf(g_toml_err, sizeof g_toml_err,
                  "line %d: duplicate key (a $str ends at U+0000)", clash);
         return toml_err(g_toml_err);
