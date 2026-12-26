@@ -102,22 +102,14 @@ static const struct { const char *raw, *text; } toml_texts[] = {
     { "ENDL expected",      "extra characters after the value or table header" },
 };
 
-/* Does line `line` (from 1) of src hold a control character TOML forbids? */
-static int toml_line_has_ctl(const char *src, int line)
-{
-    while (line > 1 && *src) if (*src++ == '\n') line--;
-    for (; *src && *src != '\n'; src++) {
-        unsigned char c = (unsigned char)*src;
-        if (c == 0x7f || (c < 0x20 && c != '\t' && !(c == '\r' && src[1] == '\n'))) return 1;
-    }
-    return 0;
-}
-
 /*
- * The line on which the string src leaves open begins, or 0.  Only for a
- * document tomlc17 read up to an unterminated triple-quoted string, so a
- * quote outside a comment always opens a string, and every one before the
- * last is closed.
+ * The line on which the first string that src leaves open begins, or 0: a
+ * triple-quoted string that runs to the end of the document, any other that
+ * runs into a newline.  0 too when a control character TOML forbids comes
+ * first, inside a string: that is then the mistake tomlc17 reported, and its
+ * line is right.  Only for a document in which tomlc17's first complaint is
+ * about the inside of a string, so a quote outside a comment always opens a
+ * string, and every string before that one is well formed.
  */
 static int toml_open_line(const char *s)
 {
@@ -131,7 +123,11 @@ static int toml_open_line(const char *s)
         /* of four or five quotes in a row the last three close */
         while (*s && !(triple ? s[0] == q && s[1] == q && s[2] == q && s[3] != q : *s == q)) {
             if (q == '"' && *s == '\\' && s[1]) s++;
-            if (*s == '\n') line++;
+            unsigned char c = (unsigned char)*s;
+            int newline = c == '\n' || (c == '\r' && s[1] == '\n');
+            if (newline && !triple) return opened;
+            if (c == 0x7f || (c < 0x20 && c != '\t' && !newline)) return 0;
+            if (c == '\n') line++;
             s++;
         }
         if (!*s) return opened;
@@ -146,20 +142,16 @@ static void toml_set_msg(const char *raw, const char *src)
     const char *text = raw;
     if (sscanf(raw, "(line %d) %n", &line, &used) == 1 && used > 0) {
         text = raw + used;
-        /* A missing closing quote runs into the newline, and tomlc17 counts
-         * that newline before it reports: it names the line after the
-         * mistake.  With no forbidden character on the line it names, the
-         * newline itself was the "invalid char". */
-        if (line > 1 && strcmp(text, "invalid char in string") == 0 && !toml_line_has_ctl(src, line)) {
-            line--;
-            text = "unterminated string";
-        }
-        /* An open """ or ''' runs to the end of the document, which is the
-         * line tomlc17 names; the mistake is where the string begins. */
-        if (strcmp(text, "unterminated \"\"\"") == 0 ||
+        /* A string is reported where it opens.  A missing closing quote runs
+         * into the newline, which tomlc17 calls an "invalid char" on the line
+         * after the mistake; an open """ or ''' runs to the end of the
+         * document, and tomlc17 names its last line. */
+        int invalid = strcmp(text, "invalid char in string") == 0;
+        if (invalid || strcmp(text, "unterminated \"\"\"") == 0 ||
             strcmp(text, "unterminated multiline lit string") == 0) {
             int opened = toml_open_line(src);
             if (opened) line = opened;
+            if (opened && invalid) text = "unterminated string";
         }
         for (size_t i = 0; i < sizeof toml_texts / sizeof toml_texts[0]; i++)
             if (strcmp(text, toml_texts[i].raw) == 0) { text = toml_texts[i].text; break; }

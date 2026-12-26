@@ -18,8 +18,14 @@
 # the TOML 1.1 consequence docs/stdlib/toml.md states: a newline is legal in an
 # inline table, so a missing } is found at what follows.
 #
+# Cases 31-36: a missing closing quote keeps its line and its reason whatever
+# the next line holds, a control character included; a control character that
+# comes first, in the same string or an earlier one, is the one reported.
+#
 # Negative control: with TKC=<tkc of 613fa47e> cases 1-15 print "ok N".
 # Without toml_open_line in src/stdlib/toml.c cases 22-29 name the last line.
+# At 2bb0fda3, which looked for a control character on the line tomlc17 named,
+# cases 31-33 say "line 2" (32: "line 3"): "invalid char in string".
 #
 # Story: 127.743
 set -uo pipefail
@@ -88,6 +94,12 @@ printf "a=\"\"\"\n'''\n\"\"\"\nb='''\"\"\"'''\nc=\"\"\"'''\n\n" > "${D}"; load '
 printf 'a="""x\\\n   y"""\nb="""x\\\n   y\n' > "${D}"; load '28 a line-ending backslash' 'line 3: unterminated """'
 printf 'a="""' > "${D}"; load '29 nothing after the quotes' 'line 1: unterminated """'
 printf 'x=1\na={b=1\nc=2\n' > "${D}"; load "30 no closing }" "line 3: missing comma"
+printf 'a="x\n#\001\n' > "${D}"; load "31 no closing quote, a control character in the next line's comment" "line 1: unterminated string"
+printf "# \"\na='x\r\n b=\"\\001\"\r\n" > "${D}"; load "32 the same with ', CRLF, in the next line's string" "line 2: unterminated string"
+printf 'a="x\n\001\n' > "${D}"; load "33 the same, bare" "line 1: unterminated string"
+printf 'a="x\001\nb=1\n' > "${D}"; load "34 a control character, then no closing quote" "line 1: invalid char in string"
+printf 'a="""x\n\001"""\nb="y\n' > "${D}"; load '35 a control character in """, then no closing quote' "line 2: invalid char in string"
+printf 'a="x\ry"\nb="z\n' > "${D}"; load "36 a bare carriage return is a control character" "line 1: invalid char in string"
 
 echo "C2782: ${PASS} passed, ${FAIL} failed"
 [ "${FAIL}" -eq 0 ]
