@@ -57,9 +57,11 @@ else
     echo "FAIL 2 build"; head -c 600 "${WORK}/log"; FAIL=$((FAIL + 1))
 fi
 # 3
-expect "3a the old directory is gone" "$(ls -d "${ROOT}/stdlib/vendor/${OLD}" 2>/dev/null)" ""
+# (A checkout from before the change can keep ignored upstream files in the old
+# directory; git removes the tracked ones, so the source is what is tested.)
+expect "3a the old source is gone" "$(ls "${ROOT}/stdlib/vendor/${OLD}/toml.c" 2>/dev/null)" ""
 expect "3b no live file names it" \
-    "$(cd "${ROOT}" && grep -rIl "${OLD}" src scripts stdlib test .github docs/stdlib docs/compiler docs/runtime-abi.md \
+    "$(cd "${ROOT}" && grep -rIl --exclude-dir="${OLD}" --exclude-dir=.tk_objcache "${OLD}" src scripts stdlib test .github docs/stdlib docs/compiler docs/runtime-abi.md \
         docs/security/release-signing.md Makefile .gitignore NOTICE LICENSING.md 2>/dev/null | sort | tr '\n' ' ')" ""
 # 4: the vendored header is the only declaration of the parser's functions
 expect "4 no hand-written declaration" \
