@@ -1129,9 +1129,11 @@ def selftest_workspace():
 def selftest():
     import tempfile
     sbad, nstructured = selftest_structured()
-    from check_metrics_claims import selftest_decision_records   # 127.477
+    from check_metrics_claims import (selftest_decision_records,   # 127.477
+                                      selftest_sibling_records)    # 138.71
     bad = selftest_rule1() + selftest_workspace() + sbad + \
-        selftest_decision_records(skipped, "canonical")
+        selftest_decision_records(skipped, "canonical") + \
+        selftest_sibling_records(skipped, "canonical")
     for accept, name, text in SELFTEST:
         with tempfile.NamedTemporaryFile("w", suffix=".md", encoding="utf-8",
                                          delete=False) as fh:

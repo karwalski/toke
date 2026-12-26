@@ -1662,7 +1662,6 @@ def _selftest_structure_trees(tempfile):
             bad += 1
             print("SELFTEST FAIL [structure] a tree named toke-website/content/docs "
                   "with no build script was excluded by name")
-    bad += _selftest_sibling_records(tempfile)
     # 132.108: --self keeps this repository's own docs in a sweep of siblings
     sib = os.path.join(os.path.dirname(ROOT), "toke-mcp")
     own_docs = os.path.join(ROOT, "docs")
@@ -1677,9 +1676,11 @@ def _selftest_structure_trees(tempfile):
     return bad
 
 
-def _selftest_sibling_records(tempfile):
+def selftest_sibling_records(skip_fn, label="metrics"):
     """138.71: loke's archive and test companions are skipped, and nothing else
-    of loke, nor the same paths in another repository, is."""
+    of loke, nor the same paths in another repository, is. `skip_fn` is the
+    calling guard's skipped(), as in selftest_decision_records."""
+    import tempfile
     bad = 0
     with tempfile.TemporaryDirectory() as tmp:
         for f, want in (
@@ -1688,6 +1689,7 @@ def _selftest_sibling_records(tempfile):
                 ("loke/README.md", False),
                 ("loke/docs/claims.md", False),
                 ("loke/docs/archived.md", False),
+                ("loke/docs/archive/notes.html", False),
                 ("loke/tests/README.md", False),
                 ("loke/packages/core/a.tkc.md", False),
                 ("toke-mcp/docs/archive/a.md", False),
@@ -1696,10 +1698,10 @@ def _selftest_sibling_records(tempfile):
             os.makedirs(os.path.join(tmp, f.split("/")[0], ".git"), exist_ok=True)
             os.makedirs(os.path.dirname(path), exist_ok=True)
             open(path, "w").close()
-            if skipped(os.path.relpath(path, ROOT), path) != want:
+            if bool(skip_fn(os.path.relpath(path, ROOT), path)) != want:
                 bad += 1
-                print("SELFTEST FAIL [sibling records] %s was %s"
-                      % (f, "scanned" if want else "skipped"))
+                print("SELFTEST FAIL [%s sibling records] %s was %s"
+                      % (label, f, "scanned" if want else "skipped"))
     return bad
 
 
@@ -1792,7 +1794,7 @@ def selftest_decision_records(skip_fn, label="metrics"):
 def selftest():
     import tempfile
     bad = selftest_structure() + selftest_absent_corpus() + selftest_never_read() + \
-        selftest_decision_records(skipped)
+        selftest_decision_records(skipped) + selftest_sibling_records(skipped)
     for case in SELFTEST:
         accept, name, text = case[:3]
         suffix = case[3] if len(case) > 3 else ".md"
