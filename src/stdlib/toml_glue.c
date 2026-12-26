@@ -276,9 +276,23 @@ int64_t tk_toml_len_w(int64_t tab) {
     return toml_count((void *)(intptr_t)tab);
 }
 
+/*
+ * 127.743 (review) — the handle goes first, then the memory.  Freed first, the
+ * document's address could be handed by malloc to a document another task was
+ * loading, and the drop that followed took THAT task's live handle: its reads
+ * said "null argument" and its document could never be freed.
+ *
+ * The lookup and the drop are one step under this lock, which every drop of a
+ * tomlval takes: of two tasks that free one document, the loser finds no
+ * handle, rather than an address that may be somebody else's by then.
+ */
+static int g_toml_free_lock;
+
 int64_t tk_toml_free_w(int64_t tab) {
+    while (__atomic_exchange_n(&g_toml_free_lock, 1, __ATOMIC_ACQUIRE)) { /* spin */ }
     void *doc = (void *)(intptr_t)toml_tab(tab);   /* 138.45 */
-    if (!doc || !toml_free_root(doc)) return 0;
-    tk_handle_drop(doc);   /* and every section view into it */
-    return 1;
+    if (doc && tk_handle_owner(doc)) doc = NULL;   /* a section view: nothing to free */
+    if (doc) tk_handle_drop(doc);   /* and every section view into it */
+    __atomic_store_n(&g_toml_free_lock, 0, __ATOMIC_RELEASE);
+    return doc && toml_free_root(doc);
 }

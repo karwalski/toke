@@ -943,6 +943,11 @@ What programs lose is breaking row 36. What they gain:
 - **TOML 1.1**: newlines and comments in an inline table (a trailing comma already loaded), the escapes `\e` and `\xHH`, and times
   without seconds (`07:32`).
 - **Hostile input**: 100,000 nested `[` ended the program with a stack overflow; it is an `$err`.
+- **`toml.free` is safe while other tasks load** (an older bug, not the parser's): it freed a
+  document before it dropped the handle, so a document that another task loaded at that moment
+  could lose its handle (`$err` "toml: null argument", `toml.free` false, the document leaked).
+  Two tasks that freed one document at the same moment could crash the program; exactly one
+  now gets `true`.
 - **`--emit-deps`** prints `stdlib/vendor/tomlc17/tomlc17.c` where it printed
   `stdlib/vendor/tomlc99/toml.c`, and no `-I` directory is needed for it. A build that links what
   `--emit-deps` names needs no change; one that names the old file fails with "no such file".
