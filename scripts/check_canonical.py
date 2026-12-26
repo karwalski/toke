@@ -770,14 +770,15 @@ def check_stale(path, rel):
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from check_metrics_claims import (deployed_source, is_deployed_tree,  # noqa: E402
                                   is_generated_mirror, never_read, repo_key,
-                                  walk_readable, RECORD_PREFIXES,
+                                  walk_readable, RECORD_PREFIXES, sibling_record,
                                   scan_deployed_tree, report_stale_trees, STALE_TREES)
 from check_metrics_claims import skipped as _record_skipped  # noqa: E402
 
 
 def skipped(rel, path):
-    """This guard's SKIP_PREFIXES, plus an archived decision record (127.477)."""
-    if rel.startswith(SKIP_PREFIXES):
+    """This guard's SKIP_PREFIXES, a sibling's record (138.71), or an archived
+    decision record (127.477)."""
+    if rel.startswith(SKIP_PREFIXES) or sibling_record(path):
         return True
     return rel.startswith(RECORD_PREFIXES) and _record_skipped(rel, path)
 
