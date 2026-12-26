@@ -69,6 +69,12 @@ Data analysis demo exercising loke's privacy pipeline, governance controls, and 
 Holds the principles of the toke projects: open source, transparent, free and fair. It states what the projects are for and what they promise, in a form that can be checked. Not a software layer, and not a rule book: how decisions are made stays in [`docs/governance.md`](https://github.com/karwalski/toke/blob/main/docs/governance.md).
 
 **Status:** repository started 2026-12-26, not yet public. A charter has been drafted but not adopted. It takes effect only when the project owner adopts it.
+
+**Conflict checks, 2026-12-26.** The name is not clear of conflicts.
+- **Meaning:** the word comes from African American English, where it means alert to injustice. It is now also a contested political word, often used disapprovingly.
+- **Software:** already used by [get-woke/woke](https://github.com/get-woke/woke), which checks source code for non-inclusive language, and by packages on npm, PyPI and crates.io.
+- **Not checked:** trade marks, and meanings in languages other than English.
+
 **Traditional stack equivalent:** OSS foundation charter, statement of principles (Apache, CNCF).
 
 ### soke — the agentic layer that protects toke
@@ -76,7 +82,7 @@ Watches four things: the components toke is built with, links to or ships; toke 
 
 **soke advises and prepares. The owner decides.** soke does not merge, release, change policy or give legal advice. It cannot change its own rules, its own permissions or the woke charter, and it holds no permission system for other software.
 
-**Status:** assigned 2026-12-26 (story 141.1). Nothing is built yet. It will be worked on in its own repository, separate from toke, which had not been created publicly on that date.
+**Status:** assigned 2026-12-26 (story 141.1). Nothing is built yet. It will be worked on in its own repository, separate from toke, which had not been created publicly on that date. toke's rule that `*oke` projects are written in toke has not been settled for soke: its handoff proposes Python, and the owner decides.
 **Traditional stack equivalent:** Dependency assurance, security response, release auditing (Dependabot, OSS-Fuzz, OpenSSF Scorecard).
 
 **Meaning.** In English law a soke was a right of jurisdiction, and also the district it covered. The word comes through Middle English and Anglo-Latin *sōca* from Old English *sōcn*, "a seeking", which was also used for jurisdiction. It is related to *sēcan*, "to seek". It sounds like "soak". (Wiktionary; the 1911 *Encyclopaedia Britannica* through Wikipedia. The OED could not be opened.)
@@ -91,7 +97,7 @@ Watches four things: the components toke is built with, links to or ships; toke 
 | Australian trade marks | Exact word searched. One live class 9 mark, 2527294 (device cases). None in class 42 |
 | Packages and accounts | Taken on npm by an unrelated package, and as a GitHub account. Not found on PyPI, crates.io or Homebrew |
 
-**Not checked:** the European Union (EUIPO and TMview) and WIPO trade mark registers, the full USPTO search tool (only individual records were read), similar-sounding marks, and domain names. No native speaker was asked, and spellings in other scripts were only partly checked. An EU search and a full US search are still needed before any registration or paid product.
+**Not checked:** the European Union (EUIPO and TMview) and WIPO trade mark registers, the full USPTO search tool (only individual records were read), similar-sounding marks, and domain names. No native speaker was asked, and spellings in other scripts were only partly checked. The owner chose the name on 2026-12-26 with these checks open, so naming rules 2 and 3 below are only partly met. An EU search and a full US search are still needed, at the latest before any registration or paid product.
 
 ---
 
@@ -109,7 +115,7 @@ These names are held for likely future use. Their proposed roles are suggestions
 | noke | Networking / node layer | Not a clear name: Noke is a live US class 9 trade mark for smart locks and their software (Reg. 5209898). Also "earthworm" in Māori, where *toke* is a synonym. | Networking, HTTP, service mesh (Envoy, nginx) |
 | qoke | Queue / message layer | Q + oke maps naturally to queue semantics. Unusual spelling keeps it distinctive. | Message queue (RabbitMQ, Kafka, SQS) |
 | roke | Caching / ephemeral storage | English "roke" means fog, mist, vapour. Evocative of data that appears and disappears. | Cache layer (Redis, Memcached, CDN edge) |
-| voke | Virtualisation / containers | V maps to VM/virtualisation. Not a clear name: two live US class 42 trade marks (Reg. 5481653, software as a service; Reg. 3393440, technology consultancy), and the PyPI name is taken. Wiktionary also lists ヴォケ (*voke*) as a slang form of ボケ (*boke*), the word avoided below. A Japanese speaker should confirm that before this name is used. | Container runtime (Docker, Wasm, VM isolation) |
+| voke | Virtualisation / containers | V maps to VM/virtualisation. Not a clear name: two live US class 42 trade marks (Reg. 5481653, software as a service; Reg. 3393440, technology consultancy), two live Australian marks (1167711, class 42, technology consultancy; 2604044, class 9, eyewear), and the npm and PyPI names are taken. Wiktionary also lists ヴォケ (*voke*) as a slang form of ボケ (*boke*), the word avoided below. A Japanese speaker should confirm that before this name is used. | Container runtime (Docker, Wasm, VM isolation) |
 | xoke | Extensions / plugin system | X maps to "extension" across many tech contexts. Urban Dictionary has a drug-slang entry. | Plugin / extension API (LSP, WASI, kernel modules) |
 | yoke | Binding / orchestration | English "yoke" means a coupling device. Natural fit for connecting services. | Orchestration (Kubernetes, Terraform, systemd) |
 
@@ -120,6 +126,7 @@ Until 2026-12-26 soke was reserved for "Auth / governance / permissions". That i
 | Part of the old role | Where it sits |
 |---|---|
 | Runtime auth | [`std.auth`](/docs/stdlib/auth/) for the primitives (JWT, API keys, password hashing). Anything that needs a request, cookie or route belongs in ooke |
+| Signing in to other services (OAuth) | No shared home works yet. loke has its own OAuth client, PKCE and token store. toke's C library has OAuth and TOTP helpers, but `std.auth` does not expose them and the OAuth token exchange always returns an error. If a second project needs this, the shared part belongs in `std.auth` |
 | Permissions | toke's [capability model](/docs/spec/capabilities/), in the compiler and runtime. What one user of an application may do belongs to ooke or the application |
 | Governance: principles | woke states them |
 | Governance: decisions | The owner decides, under [`docs/governance.md`](https://github.com/karwalski/toke/blob/main/docs/governance.md) (version 0.1, still a draft) |
@@ -138,7 +145,7 @@ These names have no assigned role and are not reserved. They are available for f
 
 | Name | Notes |
 |------|-------|
-| eoke | No existing meaning or exact trade mark found in a partial check (2026-12-26). Awkward double-vowel opening. Could suit events/streaming, or auth if the condition above is met. |
+| eoke | No dictionary entry or exact trade mark found in a partial check (2026-12-26). Urban Dictionary has two entries, one a misspelling of "wokeism". Awkward double-vowel opening. Could suit events/streaming, or auth if the condition above is met. |
 | foke | Not clean: a vulgar slang entry in Urban Dictionary, and "cockroach" in Ternate, a language of Indonesia. Sounds like "folk" in some accents. Could suit community features. |
 | uoke | Vowel-heavy, slightly awkward to pronounce, and can be read aloud as "woke". Could suit utilities/stdlib. |
 
@@ -216,4 +223,4 @@ When assigning a new `*oke` name, follow these checks:
 | 2026-04-06 | 0.1 | Initial draft. Established namespace registry, linguistic audit, layer architecture, and naming rules. |
 | 2026-05-23 | 0.2 | Updated assigned names with current production status (Gate 2 PASS, loke in production, ooke serving tokelang.dev, moke reclassified as demo application). *(The Gate 2 PASS was withdrawn on 2026-11-15, owner decision D4: `docs/decisions/gate2-decision.md`.)* |
 | 2026-09-19 | 0.3 | Story 132.14: character set corrected to 59, stdlib count to 57, loke size figures withdrawn as unreproducible. |
-| 2026-12-26 | 0.4 | Story 141.1: soke moved from reserved to assigned, as the agentic layer that protects toke, with its conflict checks. Its old role (auth, governance and permissions) released, with the home of each part recorded. woke entry updated: repository started, charter drafted, not adopted. Layer diagram updated. Corrected against sources: status line version, name pattern ("letter", not "consonant"), stdlib count (67), tokenizer claim, what serves tokelang.dev, loke's processing claim, moke's dataset count, and the notes on doke, foke, ioke, noke, uoke, voke and xoke. |
+| 2026-12-26 | 0.4 | Story 141.1: soke moved from reserved to assigned, as the agentic layer that protects toke, with its conflict checks. Its old role (auth, governance and permissions) released, with the home of each part recorded. woke entry updated: repository started, charter drafted, not adopted, name conflicts listed. Layer diagram updated. Corrected against sources: status line version, name pattern ("letter", not "consonant"), stdlib count (67), tokenizer claim, what serves tokelang.dev, loke's processing claim, moke's dataset count, and the notes on doke, foke, ioke, noke, uoke, voke and xoke. |
