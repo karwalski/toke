@@ -46,11 +46,11 @@ notices to accompany copies of the software, including binary copies.
    CC-BY-SA 4.0) and cmark's test/ directory cover files that are not
    vendored here.
 
-2. tomlc99 — backs std.toml
-   Location: stdlib/vendor/tomlc99/
-   Upstream: https://github.com/cktan/tomlc99
-   Licence:  MIT; full text in stdlib/vendor/tomlc99/LICENSE
-     Copyright (c) CK Tan
+2. tomlc17 — backs std.toml
+   Location: stdlib/vendor/tomlc17/
+   Upstream: https://github.com/cktan/tomlc17
+   Licence:  MIT; full text in stdlib/vendor/tomlc17/LICENSE
+     Copyright (c) 2024-2026, CK Tan
 
 3. miniz 3.0.2 — backs std.zip
    Location: stdlib/vendor/miniz/

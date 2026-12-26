@@ -70,7 +70,7 @@ echo "--------------------------------------"
 # surface is linked, so -Wno-unused-function here; the production build of
 # this file is unchanged and still -Werror.
 # 127.270: the stdlib set is linked as cached objects built with these flags.
-CF=(-std=c99 -D_GNU_SOURCE -Wall -Wextra -Wpedantic -Werror -Wno-misleading-indentation -Wno-unused-function -g -iquote "${REPO_ROOT}/src/stdlib" -I"${REPO_ROOT}/stdlib/vendor/tomlc99")
+CF=(-std=c99 -D_GNU_SOURCE -Wall -Wextra -Wpedantic -Werror -Wno-misleading-indentation -Wno-unused-function -g -iquote "${REPO_ROOT}/src/stdlib")
 LINKSET="$("${REPO_ROOT}/scripts/stdlib_link_set.sh" --stdlib "${REPO_ROOT}/src/stdlib" --cc "${CC}" --objects http -- "${CF[@]}")" \
     || { echo "  FAIL: stdlib link set (see above)"; echo "Results: 0 passed, 1 failed"; exit 1; }
 LINK=(); while IFS= read -r l; do LINK+=("$l"); done <<< "${LINKSET}"

@@ -22,7 +22,7 @@ Extracted from `toke/Makefile` and `toke-ooke/Makefile`:
 | SQLite 3 | tkc (optional) | `-lsqlite3` | only for `test-stdlib-db` and `test-stdlib-coverage` |
 | clang + LLVM | ooke | -- | ooke links LLVM IR; requires `clang` directly |
 
-Vendored (no system install): cmark, tomlc99 -- these ship in `stdlib/vendor/`.
+Vendored (no system install): cmark, tomlc17 -- these ship in `stdlib/vendor/`.
 
 ---
 
@@ -280,8 +280,8 @@ This is the set tkc's own driver links: both read the module table in
   yourself: `-lm -lpthread`; `-DTK_HAVE_OPENSSL` when the flags include
   `-lssl` (the modules compile their TLS code under it), and with it on macOS
   `-framework Security -framework CoreFoundation`; the vendored include
-  directories `-I<toke>/stdlib/vendor/cmark/src` and
-  `-I<toke>/stdlib/vendor/tomlc99`; and on macOS with Homebrew's OpenSSL,
+  directory `-I<toke>/stdlib/vendor/cmark/src` (the other vendored sources
+  need none); and on macOS with Homebrew's OpenSSL,
   `-I$(brew --prefix)/include` and `-L$(brew --prefix)/lib`.
 
 A two-module build (bash; checked on macOS with toke 3.2.0, with and without a
@@ -305,7 +305,7 @@ for f in b.tk main.tk; do
 done
 
 # 3. the flags --emit-deps leaves to you, then one link
-cflags="-D_GNU_SOURCE -I$TOKE/stdlib/vendor/cmark/src -I$TOKE/stdlib/vendor/tomlc99"
+cflags="-D_GNU_SOURCE -I$TOKE/stdlib/vendor/cmark/src"
 ldextra=""
 grep -qx -- -lssl flags.txt && cflags="$cflags -DTK_HAVE_OPENSSL"
 if [ "$(uname -s)" = Darwin ]; then

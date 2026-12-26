@@ -43,7 +43,7 @@ for c in sorted(src.glob("*.c")):
     r = subprocess.run(["cc", "-std=c99", "-D_GNU_SOURCE", "-E", "-P",
                         "-I/opt/homebrew/include", "-I", str(src),
                         "-I", str(root / "stdlib/vendor/cmark/src"),
-                        "-I", str(root / "stdlib/vendor/tomlc99"), str(c)],
+                        str(c)],
                        capture_output=True, text=True, errors="replace")
     if r.returncode:
         out.append("UNPREPROCESSABLE:" + c.name); continue

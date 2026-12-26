@@ -177,7 +177,7 @@ C
 # file.c dependency.
 # 127.270: as cached objects built with the harness's flags.
 CF=(-std=c99 -D_GNU_SOURCE -Wall -Wextra -Wno-unused-function -g
-    -iquote "${S}" -I"${REPO_ROOT}/stdlib/vendor/tomlc99")
+    -iquote "${S}")
 if LINKSET="$("${REPO_ROOT}/scripts/stdlib_link_set.sh" --tkc "${TKC}" --stdlib "${S}" --cc "${CC}" \
         --objects http -- "${CF[@]}" 2>copy.log)" \
    && LINK=() && while IFS= read -r l; do LINK+=("$l"); done <<< "${LINKSET}" \

@@ -101,8 +101,12 @@ int main(void)
 
     /* 113.B.4: keys and count (values, then arrays, then sub-tables) */
     ASSERT(toml_count(tab.ok) == 3, "toml_count(root) == 3");
-    ASSERT_STREQ(toml_key_at(tab.ok, 0), "site", "toml_key_at(root, 0) == site");
-    ASSERT(toml_key_at(tab.ok, 3) == NULL, "toml_key_at past the end is NULL");
+    {
+        int64_t ks[3] = {0, 0, 0};
+        toml_keys(tab.ok, ks);
+        ASSERT_STREQ((const char *)(intptr_t)ks[0], "site", "toml_keys(root)[0] == site");
+        ASSERT_STREQ((const char *)(intptr_t)ks[2], "build", "toml_keys(root)[2] == build");
+    }
     ASSERT(toml_count(NULL) == 0, "toml_count(NULL) == 0");
 
     /* 113.B.4: arrays */
