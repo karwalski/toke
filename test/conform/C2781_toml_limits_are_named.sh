@@ -64,6 +64,9 @@ gen 'printf "a="; for(i=0;i<100000;i++) printf "["; print ""' > "${D}"; load "14
 gen 'printf "a="; for(i=0;i<100000;i++) printf "{b="; print ""' > "${D}"; load "15 100000 open braces"   "line 1: ${N}"
 gen 'printf "a=1."; for(i=0;i<116;i++) printf "0"; print ""' > "${D}"; load "16 a number of 118 characters" "ok 1"
 gen 'printf "a=1."; for(i=0;i<117;i++) printf "0"; print ""' > "${D}"; load "17 a number of 119 characters" "line 1: number too long"
+# Underscores and the prefix count.  The old parser left them out, and read 19.
+gen 'printf "a=0b0"; for(i=0;i<57;i++) printf "_1"; print ""' > "${D}"; load "18 0b and underscores, 117 characters" "ok 1"
+gen 'printf "a=0b0"; for(i=0;i<63;i++) printf "_1"; print ""' > "${D}"; load "19 0b and underscores, 129 characters" "line 1: number too long"
 
 echo "C2781: ${PASS} passed, ${FAIL} failed"
 [ "${FAIL}" -eq 0 ]

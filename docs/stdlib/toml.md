@@ -25,7 +25,7 @@ A document must be UTF-8; a byte order mark at its start is skipped.
 | Keys in one table | 16384 | `table has more than 16384 keys (std.toml's limit)` |
 | Parts in one dotted key or table header | 10 | `key has more than 10 dotted parts (std.toml's limit)` |
 | Nested arrays, and nested inline tables | 30 each | `arrays or inline tables nested more than 30 deep (std.toml's limit)` |
-| Characters in one number, date or time | 118 | `number too long` or `timestamp too long` |
+| Characters in one number, date or time, underscores and `0x` included | 118 | `number too long` or `timestamp too long` |
 | Document size | under 1 GiB | `document is 1 GiB or larger` |
 
 An integer outside `i64` and a float outside `f64` (`1e400`, `1e-400`) refuse the document; they are never rounded. So do a leap second (`23:59:60`) and the year `0000`, although TOML allows both. No accessor returns a date or time: `toml.has` and `toml.keys` see the key, and `toml.str` says `key is not a string`. A `$str` ends at its first zero byte, so `"a\u0000b"` is read as `a`; two keys of one table that would read as the same `$str` refuse the document.
