@@ -14634,7 +14634,13 @@ static void emit_lifted_closure(Ctx *c, const Node *clos, int cid) {
      * the LAST function's set: a closure local sharing a name with a linear
      * accumulator there took the in-place path unproven. */
     c->linear_arr_count = 0;
+    /* 127.752: so did the function that questions about a name's uses are asked
+     * of: "is this error's payload read later?" was answered from another body,
+     * and a binding whose message was read did not keep it. */
+    const Node *saved_fn = c->la_fn;
+    c->la_fn = clos;
     if (body) emit_stmt(c, body);
+    c->la_fn = saved_fn;
     if (!c->term) {
         if (c->cur_fn_err[0])   /* 127.276: as 127.112 for an f= */
             fprintf(c->out, "  store i64 0, i64* @tk_current_error ; 127.112 implicit ok return clears the slot\n");

@@ -1042,6 +1042,8 @@ Tests: `C1860`–`C1866`, `D605`–`D608` (`6055e9ca`, `c79119a7`, `e5678505`, `
 
 ### Fixed — code generation
 
+- **An error bound inside a closure keeps its message** (127.752). After later failures
+  `mt r {..$err:e e.msg}` in a closure printed the message of one of them. Test: C2790.
 - **One name bound to a str array in one block and another array in a second block reads
   each correctly** (127.747). `if(a){let v=ss();..};if(b){let v=ns();..}` with
   `ss():@($str)` and `ns():@(i64)` checked clean and crashed (exit 139), in 3.2.0 too: the
