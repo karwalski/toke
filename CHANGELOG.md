@@ -69,6 +69,7 @@ build on 3.3.0; stay on toke 3.2.0 until the matching ooke is out if you use ook
 | 43 | **A match on a fallible result needs an `$ok` arm: E4010** (127.721), also when every error variant has one. `mt t(5){$a:a "a";$b:b "err"}` over an `i64!$sum` passed `--check` and stopped the build with E9003. | 127.721 (batch Z355) | Add `$ok:v ..`. No use in toke, ooke or the website. |
 | 44 | **A name an `mt` arm binds is called only if it is a function value of a known type** (127.726): `$ok:g g(n)` with `g` an `i64` answered `n`; it is E4031, and a wrong argument is E4031 or E4026 as for any function value. | 127.726 (batch Z355) | Call the function meant. |
 | 45 | **`!` re-raises an error only into a type that can hold it: E4076** (127.696, the gaps 127.631 left). A std sum into a record (`file.read(p)!$myerr`) and a map lookup's miss into a record arrived as a nil, and the caller's `$err:e e.msg` trapped RT005; so did a user function's `str`, scalar or `$none` error. Into a `str` they arrived as an empty message. `!$none` still accepts any error. | 127.696 (batch Z355) | `mt file.read(p){$ok:v v;$err:e <$myerr{msg:"cannot read \(p)"}}`, or declare the function with the callee's error type. ooke `src/` had 15 sites (migrated on `fix/127.696-reraise-payload`), toke's samples 4, the website none. |
+| 41 | **`yaml.tojson` is `$str!$yamlerr`** (127.704, design.md: no silent wrong answers). It read lines, not structure, and could not say so: `a:` over an indented `b: 1` gave `{"a":"","b":1}`, `[]` the string `"[]"`, `a: 1 # note` the string `"1 # note"`, and an anchor, a block scalar or a second document was turned into text. It now converts nested block YAML, one-line flow collections, comments and explicit keys, types plain scalars by the YAML 1.2 core schema (`~` and an empty value are `null`, `True` is `true`, `007` is `7`, `0x1F` is `31`; `yes` stays a string), and refuses everything else with `$parse` and the byte offset, or `$toolarge` past 256 levels. A mapping with two keys of the same name is refused, by `yaml.tojson` and by `yaml.fromjson` (`{"a":1,"a":2}`), which wrote the key twice: YAML does not allow it, and a reader keeps one of the values. | 127.704 (batch Z356) | Match it: `mt yaml.tojson(y) {$ok:j j;$err:e ..}`, or `yaml.tojson(y)!$e`. A program that read `""` for an empty value gets `null`. |
 
 Measured before the flip with this checker against main `685aa852` (rows 127.319, 127.323
 and 127.462, batch Z211): 92 of 695 toke-tree sources and 15 of 509 documentation programs;
@@ -1151,6 +1152,18 @@ Tests: `C1860`–`C1866`, `D605`–`D608` (`6055e9ca`, `c79119a7`, `e5678505`, `
 - **`sse.emit` writes `retry` in full** (127.685). The `u64` went through a C
   int: `5000000000` was sent as `retry: 705032704`, and `4294967295` sent no
   `retry` line. Test: C2671.
+- **`yaml.fromjson` writes a key of more than 1,024 characters as an explicit key**
+  (127.706): `? key`, then `: value` on the next line. YAML allows no longer key in
+  `key: value`, so a YAML parser refused the document. std.yaml reads both forms.
+- **The std.yaml accessors do not read a comment as part of the value** (127.704):
+  `yaml.str` of `a: x # note` was `x # note`, and `yaml.bool` of `c: true # on` was
+  `$type`.
+- **An SSE connection's state is its `$ssectx`, and nothing else** (127.705). std.sse
+  kept a table of 64 ids that nothing was removed from: a new connection on a
+  closed one's descriptor was refused with "out of memory", the 65th id was
+  refused for the life of the process, and two tasks opening streams at once
+  raced on it. An id above 2147483647 is refused; it was cut to 32 bits, so
+  4294967297 wrote to stdout.
 - **`yaml.enc` escapes what it quotes, and quotes what YAML would not read as a
   string** (127.703). It put quotes round `C:\new\table` and left the
   backslashes bare, so the text meant a line break and a tab; `a "b": c` gave

@@ -148,6 +148,8 @@ router_use_etag gap        # no wrapper, no .tki entry (found 135.19: hidden by 
 router_use_gzip gap        # no wrapper, no .tki entry (found 135.19: hidden by the comment-blind regex)
 router_ws gap        # no wrapper, no .tki entry
 sse_is_closed gap        # no wrapper, no .tki entry
+sse_new internal      # heap context for C callers (test_sse.c); sse_glue.c needs none since 127.705
+
 str_count gap        # no wrapper, no .tki entry
 str_is_alnum gap        # no wrapper, no .tki entry
 str_is_alpha gap        # no wrapper, no .tki entry

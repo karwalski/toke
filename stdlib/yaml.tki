@@ -116,7 +116,7 @@
       "params": [
         "str"
       ],
-      "return": "str"
+      "return": "str!yamlerr"
     },
     {
       "kind": "func",

@@ -2,17 +2,12 @@
 /*
  * yaml.c — Implementation of std.yaml for the toke compiler runtime.
  *
- * Minimal YAML parser/emitter for toke. Handles:
- *   - Flat key-value mappings (key: value)
- *   - Simple sequences (- item)
- *   - Scalar types: strings, integers, floats, booleans, null
+ * yaml_from_json writes block YAML for any JSON; yaml_to_json reads nested
+ * block and one-line flow YAML and refuses what it does not read (see the
+ * comment above TjRead for the exact subset).
  *
- * Does NOT handle:
- *   - Anchors/aliases (&, *)
- *   - Multi-document streams (---)
- *   - Flow collections ({}, [])
- *   - Complex keys
- *   - Tags (!!)
+ * The keyed accessors (yaml_str, yaml_i64, ...) scan lines for a key and do
+ * not follow nesting.
  *
  * Story: 6.3.3
  */
@@ -137,55 +132,63 @@ static int64_t hex_n(const char *s, const char *e, int n) {
     return v;
 }
 
+/* The code point of the YAML 1.2 (5.7) escape at *ps, a backslash, all of it
+ * before e; *ps moves past it.  A \uD8xx\uDCxx pair is one code point, as JSON
+ * writes it; a lone surrogate and 0 come back as they are.  -1, with *ps
+ * unmoved, when no YAML escape starts there. */
+static int64_t yaml_escape(const char **ps, const char *e) {
+    const char *s = *ps;
+    if (s + 1 >= e) return -1;
+    const char c = s[1];
+    int64_t cp = -1;
+    int digits = 0;
+    switch (c) {
+    case '0':  cp = 0;      break;
+    case 'a':  cp = 0x07;   break;
+    case 'b':  cp = 0x08;   break;
+    case 't':  case '\t': cp = 0x09; break;
+    case 'n':  cp = 0x0A;   break;
+    case 'v':  cp = 0x0B;   break;
+    case 'f':  cp = 0x0C;   break;
+    case 'r':  cp = 0x0D;   break;
+    case 'e':  cp = 0x1B;   break;
+    case ' ': case '"': case '/': case '\\': cp = c; break;
+    case 'N':  cp = 0x85;   break;
+    case '_':  cp = 0xA0;   break;
+    case 'L':  cp = 0x2028; break;
+    case 'P':  cp = 0x2029; break;
+    case 'x':  digits = 2;  break;
+    case 'u':  digits = 4;  break;
+    case 'U':  digits = 8;  break;
+    default:   break;
+    }
+    if (digits) cp = hex_n(s + 2, e, digits);
+    if (cp < 0 || cp > 0x10FFFF) return -1;
+    s += 2 + digits;
+    if (digits == 4 && cp >= 0xD800 && cp <= 0xDBFF && e - s >= 6
+        && s[0] == '\\' && s[1] == 'u') {
+        const int64_t lo = hex_n(s + 2, e, 4);
+        if (lo >= 0xDC00 && lo <= 0xDFFF) {
+            cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
+            s += 6;
+        }
+    }
+    *ps = s;
+    return cp;
+}
+
 /* Append the text of the quoted scalar whose body (without its quotes) is
- * s..e, q its quote: the YAML 1.2 (5.7) escapes in "...", '' in '...'.  A
- * \uD8xx\uDCxx pair is one code point, as JSON writes it; U+0000 and a lone
- * surrogate become U+FFFD, as std.json's do, since a str can hold neither.  A
- * backslash that starts no YAML escape stays as it is written. */
+ * s..e, q its quote: the escapes of yaml_escape in "...", '' in '...'.
+ * U+0000 and a lone surrogate become U+FFFD, as std.json's do, since a str can
+ * hold neither.  A backslash that starts no YAML escape stays as it is
+ * written. */
 static void append_unquoted(TkStrBuf *b, const char *s, const char *e, char q) {
     while (s < e) {
         if (q == '\'' && *s == '\'' && s + 1 < e && s[1] == '\'') {
             strbuf_putc(b, '\''); s += 2; continue;
         }
-        if (q != '"' || *s != '\\' || s + 1 >= e) {
-            strbuf_putc(b, *s++); continue;
-        }
-        const char c = s[1];
-        int64_t cp = -1;
-        int digits = 0;
-        switch (c) {
-        case '0':  cp = 0;      break;
-        case 'a':  cp = 0x07;   break;
-        case 'b':  cp = 0x08;   break;
-        case 't':  cp = 0x09;   break;
-        case 'n':  cp = 0x0A;   break;
-        case 'v':  cp = 0x0B;   break;
-        case 'f':  cp = 0x0C;   break;
-        case 'r':  cp = 0x0D;   break;
-        case 'e':  cp = 0x1B;   break;
-        case ' ': case '"': case '/': case '\\': cp = c; break;
-        case 'N':  cp = 0x85;   break;
-        case '_':  cp = 0xA0;   break;
-        case 'L':  cp = 0x2028; break;
-        case 'P':  cp = 0x2029; break;
-        case 'x':  digits = 2;  break;
-        case 'u':  digits = 4;  break;
-        case 'U':  digits = 8;  break;
-        default:   break;
-        }
-        if (digits) cp = hex_n(s + 2, e, digits);
-        if (cp < 0 || cp > 0x10FFFF) {          /* no YAML escape */
-            strbuf_putc(b, *s++); continue;
-        }
-        s += 2 + digits;
-        if (digits == 4 && cp >= 0xD800 && cp <= 0xDBFF && e - s >= 6
-            && s[0] == '\\' && s[1] == 'u') {
-            const int64_t lo = hex_n(s + 2, e, 4);
-            if (lo >= 0xDC00 && lo <= 0xDFFF) {
-                cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
-                s += 6;
-            }
-        }
+        int64_t cp = q == '"' && *s == '\\' ? yaml_escape(&s, e) : -1;
+        if (cp < 0) { strbuf_putc(b, *s++); continue; }
         if (cp == 0 || (cp >= 0xD800 && cp <= 0xDFFF)) cp = 0xFFFD;
         strbuf_append_utf8(b, (uint32_t)cp);
     }
@@ -201,26 +204,78 @@ static char strip_quotes(const char **s, const char **e) {
     return q;
 }
 
-/* When the line line..eol starts with the key `key`, plain or quoted, the byte
- * after its ':'; else NULL. */
-static const char *match_key(const char *line, const char *eol,
+/* 1 when c ends a YAML token: a blank, a line end or the end of the text. */
+static int ws_or_end(char c) {
+    return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\0';
+}
+
+/* 1 when nothing but blanks and a comment is left between p and eol. */
+static int rest_blank(const char *p, const char *eol) {
+    const char *q = skip_inline_ws(p);
+    return q >= eol || (*q == '#' && q > p);
+}
+
+/* 127.704: the end of the value that starts at s on a line ending at eol,
+ * without its trailing blanks and comment.  A '#' starts a comment only after
+ * a blank and outside quotes. */
+static const char *value_end(const char *s, const char *eol) {
+    const char *e = eol;
+    if (*s == '"' || *s == '\'') {
+        const char *qe = quoted_end(s, eol);
+        if (qe && rest_blank(qe, eol)) return qe;
+    }
+    const int flow = *s == '[' || *s == '{';
+    for (const char *q = s; q < eol; q++) {
+        const char prev = q > s ? q[-1] : '\0';
+        if (flow && (*q == '"' || *q == '\'')
+            && (prev == '[' || prev == '{' || prev == ',' || prev == ':'
+                || prev == ' ' || prev == '\t')) {
+            const char *qe = quoted_end(q, eol);
+            if (qe) { q = qe - 1; continue; }
+        }
+        if (*q == '#' && (prev == ' ' || prev == '\t')) { e = q; break; }
+    }
+    while (e > s && (e[-1] == ' ' || e[-1] == '\t')) e--;
+    return e;
+}
+
+/* 1 when the scalar s..e, plain or quoted, is the text `key`. */
+static int scalar_is(const char *s, const char *e, const char *key, size_t klen) {
+    const char q = strip_quotes(&s, &e);
+    if (!q) return (size_t)(e - s) == klen && strncmp(s, key, klen) == 0;
+    TkStrBuf b = TK_STRBUF_INIT;
+    append_unquoted(&b, s, e, q);
+    const int same = !b.oom && b.len == klen
+                     && (klen == 0 || memcmp(b.buf, key, klen) == 0);
+    strbuf_free(&b);
+    return same;
+}
+
+/* When the line at line, ending at *eol, starts with the key `key`, plain or
+ * quoted, the byte after its ':'; else NULL.  127.706: an explicit key
+ * (`? key`, then `: value` on the next line) moves *eol to that line's end. */
+static const char *match_key(const char *line, const char **eol,
                              const char *key, size_t klen) {
+    if (*line == '?' && (line[1] == ' ' || line[1] == '\t')) {
+        const char *k = skip_inline_ws(line + 1);
+        const char *v = skip_inline_ws(skip_newline(*eol));
+        if (*v != ':' || !ws_or_end(v[1])
+            || !scalar_is(k, value_end(k, *eol), key, klen))
+            return NULL;
+        *eol = find_eol(v);
+        return v + 1;
+    }
     if (*line != '"' && *line != '\'') {
-        if ((size_t)(eol - line) >= klen + 1 && strncmp(line, key, klen) == 0
+        if ((size_t)(*eol - line) >= klen + 1 && strncmp(line, key, klen) == 0
             && line[klen] == ':')
             return line + klen + 1;
         return NULL;
     }
-    const char *qe = quoted_end(line, eol);
+    const char *qe = quoted_end(line, *eol);
     if (!qe) return NULL;
     const char *colon = skip_inline_ws(qe);
-    if (colon >= eol || *colon != ':') return NULL;
-    TkStrBuf b = TK_STRBUF_INIT;
-    append_unquoted(&b, line + 1, qe - 1, *line);
-    const int same = !b.oom && b.len == klen
-                     && (klen == 0 || memcmp(b.buf, key, klen) == 0);
-    strbuf_free(&b);
-    return same ? colon + 1 : NULL;
+    if (colon >= *eol || *colon != ':') return NULL;
+    return scalar_is(line, qe, key, klen) ? colon + 1 : NULL;
 }
 
 /*
@@ -241,16 +296,14 @@ static int find_yaml_key(const char *raw, const char *key,
         const char *eol = find_eol(line);
 
         /* Check if this line starts with "key:" */
-        const char *after = match_key(line, eol, key, klen);
+        const char *after = match_key(line, &eol, key, klen);
         if (after) {
             const char *vs = skip_inline_ws(after);
 
             /* Handle inline value */
-            if (vs < eol && *vs != '\0' && *vs != '\n') {
-                /* Strip optional trailing comment */
-                const char *ve = eol;
-                /* Trim trailing whitespace */
-                while (ve > vs && (*(ve - 1) == ' ' || *(ve - 1) == '\t')) ve--;
+            if (!rest_blank(after, eol)) {
+                /* Without a trailing comment and blanks (127.704) */
+                const char *ve = value_end(vs, eol);
                 /* Strip surrounding quotes if present */
                 *quote = strip_quotes(&vs, &ve);
                 *val_start = vs;
@@ -429,9 +482,9 @@ YamlArrayResult yaml_arr(Yaml y, const char *key) {
             const char *item = skip_inline_ws(line + 1);
             const char *eol = find_eol(item);
             if (eol > ve) eol = ve;
-            /* Trim trailing whitespace */
-            while (eol > item && (*(eol - 1) == ' ' || *(eol - 1) == '\t')) eol--;
-            if (eol < item) eol = item;
+            /* Without a trailing comment and blanks (127.704) */
+            eol = eol <= item || rest_blank(line + 1, eol) ? item
+                                                          : value_end(item, eol);
             const char q = strip_quotes(&item, &eol);
             TkStrBuf b = TK_STRBUF_INIT;
             append_unquoted(&b, item, eol, q);
@@ -584,6 +637,8 @@ static const char YAML_JSON_TOOLARGE[] =
     "(1 MiB + 64 bytes per input byte, at most 256 MiB)";
 static const char YAML_JSON_TOODEEP[] =
     "yaml.fromjson: the JSON nests more than 256 levels deep";
+static const char YAML_JSON_REPEATED[] =
+    "yaml.fromjson: YAML cannot hold an object with two members of the same name";
 
 /* The most bytes yaml_from_json may return for an input of `inlen` bytes. */
 static size_t yaml_json_bound(size_t inlen) {
@@ -762,17 +817,76 @@ static int yaml_json_check(const char *json, YCheck *c) {
     return 1;
 }
 
+/*
+ * The keys of the mappings being converted (127.704).  YAML wants the keys of a
+ * mapping to be unique, and a JSON reader keeps one of two equal names, so a
+ * repeated key is refused both ways.  A converter adds each key as it writes
+ * it, and calls keys_repeated when the mapping ends, which takes that mapping's
+ * keys off again.  Keys are compared as written to the output, where equal
+ * strings have equal text, whatever escapes or quotes the input used.  Sorting
+ * keeps a hostile document at O(n log n).
+ */
+typedef struct {
+    size_t      off, len;  /* the key's text in the output buffer */
+    const char *s;         /* the same as a pointer, set to sort */
+    const char *at;        /* the key in the input */
+} YKey;
+
+typedef struct { YKey *v; size_t n, cap; } YKeys;
+
+/* 0 when out of memory. */
+static int keys_add(YKeys *ks, size_t off, size_t len, const char *at) {
+    if (ks->n == ks->cap) {
+        const size_t cap = ks->cap ? ks->cap * 2 : 16;
+        if (cap > SIZE_MAX / sizeof *ks->v) return 0;
+        YKey *v = realloc(ks->v, cap * sizeof *v);
+        if (!v) return 0;
+        ks->v = v;
+        ks->cap = cap;
+    }
+    ks->v[ks->n++] = (YKey){ off, len, NULL, at };
+    return 1;
+}
+
+static int key_cmp(const void *pa, const void *pb) {
+    const YKey *a = pa, *b = pb;
+    if (a->len != b->len) return a->len < b->len ? -1 : 1;
+    const int c = memcmp(a->s, b->s, a->len);
+    return c ? c : a->off < b->off ? -1 : a->off > b->off;
+}
+
+/* Take off the keys from `first` on, one mapping's; returns where the input
+ * first repeats one of them, or NULL. */
+static const char *keys_repeated(YKeys *ks, size_t first, const TkStrBuf *ob) {
+    const size_t n = ks->n - first;
+    ks->n = first;
+    if (n < 2 || ob->oom) return NULL;
+    YKey *v = ks->v + first;
+    const char *at = NULL;
+    for (size_t i = 0; i < n; i++) v[i].s = ob->buf + v[i].off;
+    qsort(v, n, sizeof *v, key_cmp);
+    for (size_t i = 1; i < n; i++)
+        if (v[i].len == v[i - 1].len && memcmp(v[i].s, v[i - 1].s, v[i].len) == 0
+            && (!at || v[i].at < at))
+            at = v[i].at;
+    return at;
+}
+
 /* Why the converter stopped (YSink.code). */
-enum { YJ_OK = 0, YJ_NOPROGRESS = 1, YJ_TOODEEP = 2, YJ_TOOLARGE = 3 };
+enum { YJ_OK = 0, YJ_NOPROGRESS = 1, YJ_TOODEEP = 2, YJ_TOOLARGE = 3,
+       YJ_REPEATED = 4, YJ_NOMEM = 5 };
 
 /* Where json_to_yaml_r writes: b NULL only counts. */
 typedef struct {
     TkStrBuf *b;
     size_t    n;       /* bytes produced so far */
+    size_t    chars;   /* the same in characters (127.706) */
     size_t    limit;   /* yaml_json_bound of the input, + 1 (see below) */
     int       code;    /* YJ_*: nonzero stops every frame */
     int       lead;    /* the first byte produced is the newline that
                           yaml_from_json_r trims */
+    YKeys    *keys;    /* NULL: keys are not compared (the measuring pass) */
+    const char *at;    /* YJ_REPEATED: the second key, in the input */
 } YSink;
 
 static void ys_put(YSink *o, const char *s, size_t n) {
@@ -780,6 +894,8 @@ static void ys_put(YSink *o, const char *s, size_t n) {
     if (n > o->limit - o->n) { o->code = YJ_TOOLARGE; return; }
     if (o->n == 0 && n > 0) o->lead = s[0] == '\n';
     o->n += n;
+    for (size_t i = 0; i < n; i++)
+        o->chars += ((unsigned char)s[i] & 0xC0) != 0x80;
     if (o->b) strbuf_appendn(o->b, s, n);
 }
 
@@ -879,8 +995,8 @@ static int js_must_escape(uint32_t cp) {
  * character that is an indicator, a digit or a sign (numbers, dates and
  * times, .inf, ~, <<, =); ": ", " #", a leading or trailing space, a trailing
  * ':'; and the words YAML 1.1 or 1.2 reads as null or a bool.  A key holding
- * any ':' is refused too, since find_yaml_key and yaml_to_json end a plain
- * key at its first ':'. */
+ * any ':' is refused too, since find_yaml_key ends a plain key at its first
+ * ':'. */
 static int js_plain(const char *p, StrSrc src, int key) {
     static const char *const words[] = {
         "true", "false", "null", "yes", "no", "on", "off", "y", "n"
@@ -944,6 +1060,30 @@ static void ys_string(YSink *o, const char **pp, int key) {
 }
 
 /*
+ * 127.706: write the key whose opening quote is at *pp, with its ':'.  YAML
+ * allows `key: value` only when the key as written, quotes and escapes
+ * included, is at most 1,024 characters; until then a longer one was written
+ * that way all the same, and a YAML parser refused the document.  It is now an
+ * explicit key, `? key`, with `: value` on the next line.
+ */
+#define YAML_MAX_IMPLICIT_KEY 1024u
+
+static void ys_key(YSink *o, const char **pp, int indent) {
+    const char *k = *pp;
+    YSink probe = { NULL, 0, 0, SIZE_MAX, YJ_OK, 0, NULL, NULL };
+    ys_string(&probe, &k, 1);
+    const int explicit_key = probe.chars > YAML_MAX_IMPLICIT_KEY;
+    if (explicit_key) ys_put(o, "? ", 2);
+    const size_t off = o->n;
+    k = *pp;
+    ys_string(o, pp, 1);
+    if (o->keys && !o->code && !keys_add(o->keys, off, o->n - off, k))
+        o->code = YJ_NOMEM;
+    if (explicit_key) ys_line(o, indent);
+    ys_put(o, ": ", 2);
+}
+
+/*
  * yaml_enc — a string as a YAML scalar that reads back as the same string.
  *
  * 127.703: it put quotes round a value and escaped nothing inside them, so a
@@ -959,7 +1099,7 @@ const char *yaml_enc(const char *v) {
     const int plain = !strpbrk(v, ":#[]{},&*!|>'\"%@\n")
                       && js_plain(v, SRC_STR, 1);
     TkStrBuf ob = TK_STRBUF_INIT;
-    YSink o = { &ob, 0, SIZE_MAX, YJ_OK, 0 };
+    YSink o = { &ob, 0, 0, SIZE_MAX, YJ_OK, 0, NULL, NULL };
     ys_scalar(&o, v, SRC_STR, plain);
     return seal_buf(&ob, 0, "\"\"");
 }
@@ -996,13 +1136,13 @@ static void json_to_yaml_r(const char **pp, YSink *o, int indent) {
         p++;
         p = json_skip_ws(p);
         if (*p == '}') { *pp = p + 1; ys_put(o, "{}", 2); return; }
+        const size_t first = o->keys ? o->keys->n : 0;
         while (*p && *p != '}') {
             /* Key */
             p = json_skip_ws(p);
             if (*p != '"') break;
             ys_line(o, indent);
-            ys_string(o, &p, 1);
-            ys_put(o, ": ", 2);
+            ys_key(o, &p, indent);
             p = json_skip_ws(p);
             if (*p == ':') p++;
             p = json_skip_ws(p);
@@ -1017,6 +1157,10 @@ static void json_to_yaml_r(const char **pp, YSink *o, int indent) {
             if (*p == ',') p++;
         }
         if (!o->code && *p == '}') p++;
+        if (!o->code && o->keys) {
+            o->at = keys_repeated(o->keys, first, o->b);
+            if (o->at) o->code = YJ_REPEATED;
+        }
         *pp = p;
         return;
     }
@@ -1069,6 +1213,8 @@ static StrYamlResult yaml_json_err(YamlErrKind kind, const char *msg) {
  *   - the input is not JSON (127.600): YAML_ERR_PARSE, message
  *     "yaml.fromjson: not valid JSON: <what>", and *err_at (when err_at is
  *     not NULL) the byte offset of the first byte that is not JSON;
+ *   - an object has two members of one name (127.704): YAML_ERR_PARSE, *err_at
+ *     the second, because a YAML mapping cannot hold both;
  *   - it nests more than 256 arrays or objects (127.577, counted by the
  *     check since 127.600): YAML_ERR_TOOLARGE, *err_at where the 257th opens;
  *   - the YAML would exceed yaml_json_bound() (127.577): YAML_ERR_TOOLARGE.
@@ -1091,7 +1237,7 @@ StrYamlResult yaml_from_json_at(const char *json, size_t *err_at) {
      * returned, which loses the leading newline a top-level mapping or
      * sequence starts with: count to one past it, then judge what is left. */
     const size_t bound = yaml_json_bound(tk_strlen(json));
-    YSink m = { NULL, 0, bound + 1, YJ_OK, 0 };
+    YSink m = { NULL, 0, 0, bound + 1, YJ_OK, 0, NULL, NULL };
     const char *p = json;
     json_to_yaml_r(&p, &m, 0);
     if (m.code == YJ_TOODEEP)
@@ -1104,9 +1250,17 @@ StrYamlResult yaml_from_json_at(const char *json, size_t *err_at) {
     /* Pass 2: the same walk, into a buffer of exactly that size. */
     TkStrBuf ob = TK_STRBUF_INIT;
     if (strbuf_reserve(&ob, m.n) < 0) { strbuf_free(&ob); return res; }
-    YSink w = { &ob, 0, m.limit, YJ_OK, 0 };
+    YKeys keys = { NULL, 0, 0 };
+    YSink w = { &ob, 0, 0, m.limit, YJ_OK, 0, &keys, NULL };
     p = json;
     json_to_yaml_r(&p, &w, 0);
+    free(keys.v);
+    if (w.code) {
+        strbuf_free(&ob);
+        if (w.code != YJ_REPEATED) return res;   /* YJ_NOMEM */
+        if (err_at) *err_at = (size_t)(w.at - json);
+        return yaml_json_err(YAML_ERR_PARSE, YAML_JSON_REPEATED);
+    }
     /* Trim the leading newline a top-level mapping starts with. */
     size_t skip = (!ob.oom && ob.len && ob.buf[0] == '\n') ? 1 : 0;
     res.ok = seal_buf(&ob, skip, "");
@@ -1125,106 +1279,486 @@ const char *yaml_from_json(const char *json) {
     return r.is_err ? NULL : r.ok;
 }
 
-/* Append the scalar s..e as JSON (127.640: a quoted scalar is a string, its
- * escapes decoded and written as JSON's; a plain one is a number, true, false
- * or null when it is written as JSON writes them, else a string).  Until then
- * "42" in quotes became the number 42, and a plain 1.2.3, or a string holding
- * a quote or a backslash, made text that is not JSON. */
-static void tojson_scalar(TkStrBuf *ob, const char *s, const char *e, int key) {
-    const char q = strip_quotes(&s, &e);
+/* ------------------------------------------------------------------ */
+/* YAML -> JSON (127.704)                                               */
+/*                                                                      */
+/* Until 127.704 yaml_to_json read lines, not YAML: indentation was     */
+/* skipped, so `a:\n  b: 1` became {"a":"","b":1}; {} and [] became     */
+/* strings, and a comment became part of the value.  It had no error to */
+/* return, so every document it did not understand was a silent wrong   */
+/* answer.  It now parses the subset below as YAML 1.2.2 defines it,    */
+/* and refuses anything else with YAML_ERR_PARSE and the byte offset.   */
+/*                                                                      */
+/* Read: block mappings and sequences to any shape, `- a: 1` and        */
+/* `- - 1` included; `? key` / `: value`; flow collections, plain and   */
+/* quoted scalars that end on the line they start on; comments; one     */
+/* leading `---` line, a trailing `...`, a byte order mark.  Plain      */
+/* scalars follow the 1.2 core schema (tj_plain).                       */
+/* Refused: anchors, aliases, tags, merge keys, directives, block       */
+/* scalars (| >), scalars and flow collections over several lines, a    */
+/* second document, keys that are collections, tabs as indentation, and */
+/* .inf and .nan, which JSON has no form for, and a mapping with two    */
+/* keys of the same name.                                               */
+/* ------------------------------------------------------------------ */
+
+typedef struct {
+    TkStrBuf   *ob;
+    const char *line;    /* the current line, */
+    const char *txt;     /* its first character that is no space */
+    const char *eol;     /* and its end */
+    ptrdiff_t   ind;     /* txt - line; -1 past the last line */
+    int         started; /* a `---` or some content has been read */
+    const char *at;      /* the byte that was refused */
+    const char *why;     /* NULL: nothing refused so far */
+    int         deep;    /* 1: refused by the depth limit */
+    YKeys       keys;    /* of the mappings being read */
+} TjRead;
+
+#define TJ_BAD(w) "yaml.tojson: cannot read this YAML: " w
+
+static const char YAML_TOJSON_TOODEEP[] =
+    "yaml.tojson: the YAML nests more than 256 levels deep";
+static const char YAML_TOJSON_NOMEM[] = "yaml.tojson: out of memory";
+
+static int tj_fail(TjRead *t, const char *at, const char *why) {
+    if (!t->why) { t->at = at; t->why = why; }
+    return 0;
+}
+
+static int tj_enter(TjRead *t, const char *at, int depth) {
+    if (depth <= YAML_JSON_MAX_DEPTH) return 1;
+    t->deep = 1;
+    return tj_fail(t, at, YAML_TOJSON_TOODEEP);
+}
+
+/* 1 when p starts the block indicator c (`- `, `? `, `: `). */
+static int tj_ind(const char *p, char c) {
+    return *p == c && ws_or_end(p[1]);
+}
+
+/* Move to the first line at or after p (a line start) that has content. */
+static int tj_next(TjRead *t, const char *p) {
+    for (;; p = skip_newline(t->eol)) {
+        t->line = t->txt = t->eol = p;
+        t->ind = -1;
+        if (!*p) return 1;
+        while (*t->txt == ' ') t->txt++;
+        const char *c = skip_inline_ws(t->txt);
+        t->eol = find_eol(c);
+        if (c == t->eol || *c == '#') continue;
+        if (c != t->txt)
+            return tj_fail(t, t->txt, TJ_BAD("a tab in the indentation"));
+        const int dashes = strncmp(p, "---", 3) == 0 && ws_or_end(p[3]);
+        const int dots = strncmp(p, "...", 3) == 0 && ws_or_end(p[3]);
+        if (!dashes && !dots) {
+            t->started = 1;
+            t->ind = t->txt - p;
+            return 1;
+        }
+        if (!rest_blank(p + 3, t->eol))
+            return tj_fail(t, p, TJ_BAD("text on the line of a document marker"));
+        if (dashes) {
+            if (t->started)
+                return tj_fail(t, p, TJ_BAD("more than one document"));
+            t->started = 1;
+            continue;
+        }
+        /* `...`: only blank lines and comments may follow */
+        while (*(p = skip_newline(t->eol))) {
+            c = skip_inline_ws(p);
+            t->eol = find_eol(c);
+            if (c != t->eol && *c != '#')
+                return tj_fail(t, c, TJ_BAD("text after the end of the document"));
+        }
+        return 1;
+    }
+}
+
+/* Append the code point cp to a JSON string.  U+0000 and a lone surrogate,
+ * which a str cannot hold, are escapes in JSON too, so neither is lost. */
+static void tj_putcp(TkStrBuf *ob, uint32_t cp) {
+    if (cp == 0 || (cp >= 0xD800 && cp <= 0xDFFF)) {
+        strbuf_appendf(ob, "\\u%04x", (unsigned)cp);
+    } else if (cp < 0x80) {
+        const char one[2] = { (char)cp, '\0' };
+        strbuf_append_json(ob, one);
+    } else {
+        strbuf_append_utf8(ob, cp);
+    }
+}
+
+/* Append s..e, the text of a scalar whose quote is q (0: plain), as a JSON
+ * string. */
+static int tj_string(TjRead *t, const char *s, const char *e, char q) {
+    strbuf_putc(t->ob, '"');
+    while (s < e) {
+        if (q == '"' && *s == '\\') {
+            const int64_t cp = yaml_escape(&s, e);
+            if (cp < 0) return tj_fail(t, s, TJ_BAD("invalid escape"));
+            tj_putcp(t->ob, (uint32_t)cp);
+            continue;
+        }
+        if (q == '\'' && *s == '\'') s++;                    /* '' is ' */
+        if ((unsigned char)*s < 0x80) tj_putcp(t->ob, (uint32_t)*s);
+        else strbuf_putc(t->ob, *s);
+        s++;
+    }
+    strbuf_putc(t->ob, '"');
+    return 1;
+}
+
+static int tj_word(const char *s, size_t n, const char *lower) {
+    /* lower, Lower or LOWER: the three spellings the core schema takes */
+    if (tk_strlen(lower) != n) return 0;
+    int up = 0, low = 0;
+    for (size_t i = 0; i < n; i++) {
+        if (tolower((unsigned char)s[i]) != lower[i]) return 0;
+        if (i == 0) continue;
+        if (s[i] == lower[i]) low = 1; else up = 1;
+    }
+    return up ? !low && s[0] != lower[0] : 1;
+}
+
+/* Append the plain scalar s..e by the YAML 1.2.2 core schema (10.3.2): null,
+ * ~, true, false, integers (0o and 0x included), floats; else a string. */
+static int tj_plain(TjRead *t, const char *s, const char *e) {
     const size_t n = (size_t)(e - s);
-    if (!q && !key && n > 0) {
-        YCheck c;
-        const char *p = s;
-        if ((n == 4 && strncmp(s, "true", 4) == 0)
-            || (n == 5 && strncmp(s, "false", 5) == 0)
-            || (n == 4 && strncmp(s, "null", 4) == 0)
-            || (yc_number(&c, &p) && p == e)) {
-            strbuf_appendn(ob, s, n);
-            return;
+    if ((n == 1 && *s == '~') || tj_word(s, n, "null")) {
+        strbuf_append(t->ob, "null"); return 1;
+    }
+    if (tj_word(s, n, "true"))  { strbuf_append(t->ob, "true");  return 1; }
+    if (tj_word(s, n, "false")) { strbuf_append(t->ob, "false"); return 1; }
+
+    if (n > 2 && s[0] == '0' && (s[1] == 'x' || s[1] == 'o')) {
+        const unsigned shift = s[1] == 'x' ? 4 : 3;
+        uint64_t v = 0;
+        int big = 0;
+        const char *p = s + 2;
+        for (; p < e; p++) {
+            const int64_t d = hex_n(p, e, 1);
+            if (d < 0 || d >= (1 << shift)) break;
+            if (v >> (64 - shift)) big = 1;
+            v = v << shift | (uint64_t)d;
+        }
+        if (p == e) {
+            if (big) return tj_fail(t, s, TJ_BAD("an integer of more than 64 bits"));
+            strbuf_appendf(t->ob, "%llu", (unsigned long long)v);
+            return 1;
         }
     }
-    TkStrBuf b = TK_STRBUF_INIT;
-    append_unquoted(&b, s, e, q);
-    if (b.oom) ob->oom = 1;
-    strbuf_putc(ob, '"');
-    strbuf_append_json(ob, strbuf_cstr(&b));
-    strbuf_putc(ob, '"');
-    strbuf_free(&b);
+
+    const char *p = s;
+    const int neg = *p == '-';
+    if (*p == '-' || *p == '+') p++;
+    if (e - p == 4 && *p == '.'
+        && (tj_word(p + 1, 3, "inf")
+            || (p == s && (tj_word(p + 1, 3, "nan") || strncmp(p, ".NaN", 4) == 0)
+                && strncmp(p, ".Nan", 4) != 0)))
+        return tj_fail(t, s, TJ_BAD("JSON has no infinity or NaN"));
+
+    /* JSON's spelling: no '+', no leading zeros, digits on both sides of '.' */
+    const char *i0 = p;
+    yc_digits(&p);
+    const char *i1 = p, *f0 = NULL, *f1 = NULL;
+    if (*p == '.') { f0 = ++p; yc_digits(&p); f1 = p; }
+    int number = i1 > i0 || f1 > f0;
+    const char *x = p;
+    if (number && (*p == 'e' || *p == 'E')) {
+        p++;
+        if (*p == '+' || *p == '-') p++;
+        number = yc_digits(&p);
+    }
+    if (!number || p != e) return tj_string(t, s, e, 0);
+    if (neg) strbuf_putc(t->ob, '-');
+    while (i0 + 1 < i1 && *i0 == '0') i0++;
+    if (i0 == i1) strbuf_putc(t->ob, '0');
+    strbuf_appendn(t->ob, i0, (size_t)(i1 - i0));
+    if (f0) {
+        strbuf_putc(t->ob, '.');
+        if (f0 == f1) strbuf_putc(t->ob, '0');
+        strbuf_appendn(t->ob, f0, (size_t)(f1 - f0));
+    }
+    strbuf_appendn(t->ob, x, (size_t)(e - x));
+    return 1;
+}
+
+/* 1 when a plain scalar may start at p; else the reason is recorded. */
+static int tj_plain_start(TjRead *t, const char *p, int flow) {
+    switch (*p) {
+    case '&': return tj_fail(t, p, TJ_BAD("anchors are not supported"));
+    case '*': return tj_fail(t, p, TJ_BAD("aliases are not supported"));
+    case '!': return tj_fail(t, p, TJ_BAD("tags are not supported"));
+    case '|': case '>':
+        return tj_fail(t, p, TJ_BAD("block scalars are not supported"));
+    case '%': return tj_fail(t, p, TJ_BAD("directives are not supported"));
+    case '@': case '`': case ',': case '[': case ']': case '{': case '}': case '#':
+        return tj_fail(t, p, TJ_BAD("a value cannot start with this character"));
+    case '-': case '?': case ':':
+        if (ws_or_end(p[1]) || (flow && strchr(",[]{}", p[1])))
+            return tj_fail(t, p, TJ_BAD("a value cannot start with this character"));
+        break;
+    default:
+        if (ws_or_end(*p)) return tj_fail(t, p, TJ_BAD("expected a value"));
+    }
+    return 1;
+}
+
+/* Where the plain scalar at p stops: at `: `, a comment, the line's end and,
+ * in a flow collection, one of , [ ] { }.  Trailing blanks are not trimmed. */
+static const char *tj_plain_stop(const TjRead *t, const char *p, int flow) {
+    for (const char *q = p; q < t->eol; q++) {
+        if (*q == ':' && (ws_or_end(q[1]) || (flow && strchr(",[]{}", q[1]))))
+            return q;
+        if (*q == '#' && q > p && ws_or_end(q[-1])) return q;
+        if (flow && strchr(",[]{}", *q)) return q;
+    }
+    return t->eol;
+}
+
+static const char *tj_trim(const char *s, const char *e) {
+    while (e > s && (e[-1] == ' ' || e[-1] == '\t')) e--;
+    return e;
+}
+
+/* Append the scalar key at *pp as a JSON string; *pp moves past it (and past
+ * the blanks after a plain one).  A JSON key is a string, so a plain key is its
+ * text as written: `1: x` is {"1":"x"}. */
+static int tj_key(TjRead *t, const char **pp, int flow) {
+    const char *p = *pp;
+    if (*p == '"' || *p == '\'') {
+        const char *qe = quoted_end(p, t->eol);
+        if (!qe) return tj_fail(t, p, TJ_BAD("a quoted scalar that does not end on its line"));
+        *pp = qe;
+        return tj_string(t, p + 1, qe - 1, *p);
+    }
+    if (!tj_plain_start(t, p, flow)) return 0;
+    *pp = tj_plain_stop(t, p, flow);
+    const char *e = tj_trim(p, *pp);
+    if (e - p == 2 && p[0] == '<' && p[1] == '<')
+        return tj_fail(t, p, TJ_BAD("merge keys are not supported"));
+    return tj_string(t, p, e, 0);
+}
+
+/* The same for the key of a mapping, which is kept for tj_map_end. */
+static int tj_map_key(TjRead *t, const char **pp, int flow) {
+    const char *at = *pp;
+    const size_t off = t->ob->len;
+    if (!tj_key(t, pp, flow)) return 0;
+    return keys_add(&t->keys, off, t->ob->len - off, at)
+        || tj_fail(t, at, YAML_TOJSON_NOMEM);
+}
+
+/* The end of the mapping whose keys start at `first` in t->keys. */
+static int tj_map_end(TjRead *t, size_t first) {
+    const char *at = keys_repeated(&t->keys, first, t->ob);
+    return at ? tj_fail(t, at, TJ_BAD("a mapping with two keys of the same name")) : 1;
+}
+
+/* 1 when only a comment is left on the line after the scalar or collection
+ * that ends at p.  A plain scalar stops at its comment's '#', past the blank
+ * that makes it one. */
+static int tj_done(const TjRead *t, const char *p) {
+    return *p == '#' ? ws_or_end(p[-1]) : rest_blank(p, t->eol);
+}
+
+static int tj_flow(TjRead *t, const char **pp, int depth);
+
+/* The scalar or flow collection at *pp; *pp moves past it. */
+static int tj_atom(TjRead *t, const char **pp, int flow, int depth) {
+    const char *p = *pp;
+    if (*p == '[' || *p == '{') return tj_flow(t, pp, depth + 1);
+    if (*p == '"' || *p == '\'') return tj_key(t, pp, flow);
+    if (!tj_plain_start(t, p, flow)) return 0;
+    *pp = tj_plain_stop(t, p, flow);
+    return tj_plain(t, p, tj_trim(p, *pp));
+}
+
+static int tj_flow(TjRead *t, const char **pp, int depth) {
+    const char *p = *pp;
+    const char open = *p, close = open == '[' ? ']' : '}';
+    if (!tj_enter(t, p, depth)) return 0;
+    const size_t keys = t->keys.n;
+    strbuf_putc(t->ob, open);
+    p = skip_inline_ws(p + 1);
+    for (int first = 1; *p != close; first = 0) {
+        if (p >= t->eol)
+            return tj_fail(t, *pp, TJ_BAD("a flow collection that does not end on its line"));
+        if (!first) strbuf_putc(t->ob, ',');
+        int empty = 0;
+        if (open == '{') {
+            if (!tj_map_key(t, &p, 1)) return 0;
+            p = skip_inline_ws(p);
+            if (*p != ':')
+                return tj_fail(t, p, TJ_BAD("expected ': ' after a key in {...}"));
+            strbuf_putc(t->ob, ':');
+            p = skip_inline_ws(p + 1);
+            empty = *p == ',' || *p == '}';
+        }
+        if (empty) strbuf_append(t->ob, "null");
+        else if (!tj_atom(t, &p, 1, depth)) return 0;
+        p = skip_inline_ws(p);
+        if (*p == ',') p = skip_inline_ws(p + 1);
+        else if (*p != close)
+            return tj_fail(t, p, open == '['
+                ? TJ_BAD("expected ',' or ']' on the line of a flow sequence")
+                : TJ_BAD("expected ',' or '}' on the line of a flow mapping"));
+    }
+    strbuf_putc(t->ob, close);
+    *pp = p + 1;
+    return tj_map_end(t, keys);
+}
+
+/* The ':' of the `key: ` that starts at p on the current line, or NULL. */
+static const char *tj_colon(const TjRead *t, const char *p) {
+    const char *c;
+    if (*p == '"' || *p == '\'') {
+        c = quoted_end(p, t->eol);
+        if (!c) return NULL;
+        c = skip_inline_ws(c);
+    } else if (*p == '[' || *p == '{') {
+        return NULL;
+    } else {
+        c = tj_plain_stop(t, p, 0);
+    }
+    return tj_ind(c, ':') ? c : NULL;
+}
+
+static int tj_node(TjRead *t, const char *p, int depth);
+static int tj_seq(TjRead *t, const char *p, int depth);
+
+/* The value after an indicator: `after` is the byte past the '-' or ':' of
+ * the collection at column col.  It is on this line, or it is the block on the
+ * following lines that is indented further, or it is null.  A mapping's value
+ * may also be a sequence at the mapping's own column. */
+static int tj_value(TjRead *t, const char *after, ptrdiff_t col, int in_map, int depth) {
+    if (rest_blank(after, t->eol)) {
+        if (!tj_next(t, skip_newline(t->eol))) return 0;
+        if (t->ind > col) return tj_node(t, t->txt, depth);
+        if (in_map && t->ind == col && tj_ind(t->txt, '-'))
+            return tj_seq(t, t->txt, depth + 1);
+        strbuf_append(t->ob, "null");
+        return 1;
+    }
+    const char *v = skip_inline_ws(after);
+    if (tj_ind(v, '-') || tj_ind(v, '?') || tj_colon(t, v)) {
+        if (in_map)
+            return tj_fail(t, v, TJ_BAD("a block collection on the line of its key"));
+        for (const char *g = after; g < v; g++)
+            if (*g == '\t') return tj_fail(t, g, TJ_BAD("a tab in the indentation"));
+    }
+    return tj_node(t, v, depth);
+}
+
+/* The block sequence whose first '-' is at p. */
+static int tj_seq(TjRead *t, const char *p, int depth) {
+    const ptrdiff_t col = p - t->line;
+    if (!tj_enter(t, p, depth)) return 0;
+    strbuf_putc(t->ob, '[');
+    for (;;) {
+        if (!tj_value(t, p + 1, col, 0, depth)) return 0;
+        /* At this column, a line that is no item belongs to the mapping this
+         * sequence is a value of, or to nothing: the caller decides. */
+        if (t->ind != col || !tj_ind(t->txt, '-')) break;
+        strbuf_putc(t->ob, ',');
+        p = t->txt;
+    }
+    if (t->ind > col) return tj_fail(t, t->txt, TJ_BAD("unexpected indentation"));
+    strbuf_putc(t->ob, ']');
+    return 1;
+}
+
+/* The block mapping whose first key is at p. */
+static int tj_map(TjRead *t, const char *p, int depth) {
+    const ptrdiff_t col = p - t->line;
+    if (!tj_enter(t, p, depth)) return 0;
+    const size_t keys = t->keys.n;
+    strbuf_putc(t->ob, '{');
+    for (;;) {
+        const char *colon;
+        if (tj_ind(p, '?')) {                     /* 127.706: an explicit key */
+            const char *k = skip_inline_ws(p + 1);
+            if (tj_ind(k, '-') || tj_ind(k, '?') || tj_colon(t, k)
+                || *k == '[' || *k == '{' || rest_blank(p + 1, t->eol))
+                return tj_fail(t, k, TJ_BAD("a key must be a scalar on the line of its '?'"));
+            if (!tj_map_key(t, &k, 0)) return 0;
+            if (!tj_done(t, k))
+                return tj_fail(t, k, TJ_BAD("text after a key"));
+            if (!tj_next(t, skip_newline(t->eol))) return 0;
+            colon = t->txt;
+            if (t->ind != col || !tj_ind(colon, ':'))
+                return tj_fail(t, colon, TJ_BAD("expected ': ' on the line after a '? ' key"));
+        } else {
+            colon = tj_ind(p, '-') ? NULL : tj_colon(t, p);
+            if (!colon) return tj_fail(t, p, TJ_BAD("expected 'key: value'"));
+            if (!tj_map_key(t, &p, 0)) return 0;
+        }
+        strbuf_putc(t->ob, ':');
+        if (!tj_value(t, colon + 1, col, 1, depth)) return 0;
+        if (t->ind != col) break;
+        strbuf_putc(t->ob, ',');
+        p = t->txt;
+    }
+    if (t->ind > col) return tj_fail(t, t->txt, TJ_BAD("unexpected indentation"));
+    strbuf_putc(t->ob, '}');
+    return tj_map_end(t, keys);
+}
+
+/* The node at p on the current line; afterwards the current line is the first
+ * one that is not part of it. */
+static int tj_node(TjRead *t, const char *p, int depth) {
+    if (tj_ind(p, '-')) return tj_seq(t, p, depth + 1);
+    if (tj_ind(p, '?') || tj_colon(t, p)) return tj_map(t, p, depth + 1);
+    if (!tj_atom(t, &p, 0, depth)) return 0;
+    if (!tj_done(t, p))
+        return tj_fail(t, p, TJ_BAD("text after a value"));
+    return tj_next(t, skip_newline(t->eol));
 }
 
 /*
- * yaml_to_json — convert simple YAML back to JSON.
- * Handles flat mappings and simple sequences.
+ * yaml_to_json_at — convert YAML to JSON.
+ *
+ * .ok is a sealed string that is always JSON.  .is_err, with no document, when
+ * the text is not in the subset described above (YAML_ERR_PARSE; *err_at, when
+ * err_at is not NULL, is the byte offset of what was refused) or nests more
+ * than 256 collections (YAML_ERR_TOOLARGE).  Text with no document in it is
+ * refused, as yaml_dec refuses the empty string, and so is a mapping with two
+ * keys that are one JSON name (`a` twice, or `1` and `"1"`).  The output is linear in the input (at
+ * most 6 bytes for one), so it needs no bound of its own.
  */
-const char *yaml_to_json(const char *yaml_str) {
-    if (!yaml_str) return "{}";
-    const char *p = yaml_str;
+StrYamlResult yaml_to_json_at(const char *yaml, size_t *err_at) {
+    if (err_at) *err_at = 0;
+    if (!yaml) return yaml_json_err(YAML_ERR_PARSE, TJ_BAD("null input"));
 
     TkStrBuf ob = TK_STRBUF_INIT;
-
-    /* Detect if top-level is a sequence or mapping */
-    const char *first_line = skip_inline_ws(p);
-    if (first_line[0] == '[' && first_line[1] == ']'
-        && *json_skip_ws(first_line + 2) == '\0') {
-        /* The whole document is [], as yaml_from_json writes an empty array;
-         * it came back as {} until 127.640. */
-        strbuf_appendn(&ob, "[]", 2);
-    } else if (*first_line == '-') {
-        /* Sequence */
-        strbuf_appendf(&ob, "[");
-        int first = 1;
-        while (*p) {
-            const char *line = skip_inline_ws(p);
-            const char *eol = find_eol(line);
-            if (line >= eol) { p = skip_newline(eol); continue; }
-
-            if (*line == '-') {
-                if (!first) strbuf_appendf(&ob, ",");
-                first = 0;
-                const char *item = skip_inline_ws(line + 1);
-                const char *ie = eol;
-                while (ie > item && (*(ie - 1) == ' ' || *(ie - 1) == '\t')) ie--;
-                tojson_scalar(&ob, item, ie, 0);
-            }
-            p = skip_newline(eol);
-        }
-        strbuf_appendf(&ob, "]");
-    } else {
-        /* Mapping */
-        strbuf_appendf(&ob, "{");
-        int first = 1;
-        while (*p) {
-            const char *line = skip_inline_ws(p);
-            const char *eol = find_eol(line);
-            if (line >= eol) { p = skip_newline(eol); continue; }
-
-            /* Find the colon after the key; one inside a quoted key is text */
-            const char *colon = NULL;
-            if (*line == '"' || *line == '\'') colon = quoted_end(line, eol);
-            if (!colon) colon = line;
-            while (colon < eol && *colon != ':') colon++;
-            if (colon >= eol) { p = skip_newline(eol); continue; }
-
-            if (!first) strbuf_appendf(&ob, ",");
-            first = 0;
-
-            /* Key */
-            const char *ke = colon;
-            while (ke > line && (*(ke - 1) == ' ' || *(ke - 1) == '\t')) ke--;
-            tojson_scalar(&ob, line, ke, 1);
-            strbuf_putc(&ob, ':');
-
-            /* Value */
-            const char *vs = skip_inline_ws(colon + 1);
-            const char *ve = eol;
-            while (ve > vs && (*(ve - 1) == ' ' || *(ve - 1) == '\t')) ve--;
-            tojson_scalar(&ob, vs, ve, 0);
-
-            p = skip_newline(eol);
-        }
-        strbuf_appendf(&ob, "}");
+    TjRead t = { &ob, NULL, NULL, NULL, -1, 0, NULL, NULL, 0, { NULL, 0, 0 } };
+    const char *p = yaml;
+    while (*p && !t.why) {
+        const char *at = p;
+        const uint32_t cp = js_next(&p, SRC_STR);
+        if (cp >= JS_RAW) (void)tj_fail(&t, at, TJ_BAD("not UTF-8"));
+        else if ((cp < 0x20 && cp != '\t' && cp != '\n' && cp != '\r')
+                 || (cp >= 0x7F && cp <= 0x9F && cp != 0x85)
+                 || cp == 0xFFFE || cp == 0xFFFF)
+            (void)tj_fail(&t, at, TJ_BAD("a control character"));
     }
+    p = strncmp(yaml, "\xEF\xBB\xBF", 3) == 0 ? yaml + 3 : yaml;
+    if (!t.why && tj_next(&t, p)) {
+        if (t.ind < 0) (void)tj_fail(&t, t.txt, TJ_BAD("no document"));
+        else if (tj_node(&t, t.txt, 0) && t.ind >= 0)
+            (void)tj_fail(&t, t.txt, TJ_BAD("text after the document's value"));
+    }
+    free(t.keys.v);
+    if (t.why) {
+        strbuf_free(&ob);
+        if (err_at) *err_at = (size_t)(t.at - yaml);
+        return yaml_json_err(t.deep ? YAML_ERR_TOOLARGE : YAML_ERR_PARSE, t.why);
+    }
+    StrYamlResult r; r.is_err = 0; r.err = make_err(YAML_ERR_PARSE, NULL);
+    r.ok = seal_buf(&ob, 0, NULL);
+    return r.ok ? r : yaml_json_err(YAML_ERR_PARSE, YAML_TOJSON_NOMEM);
+}
 
-    return seal_buf(&ob, 0, "{}");
+/* yaml_to_json — yaml_to_json_at's document, or NULL when it is refused. */
+const char *yaml_to_json(const char *yaml) {
+    return yaml_to_json_at(yaml, NULL).ok;
 }
