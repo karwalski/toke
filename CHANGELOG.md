@@ -1042,6 +1042,13 @@ Tests: `C1860`–`C1866`, `D605`–`D608` (`6055e9ca`, `c79119a7`, `e5678505`, `
 
 ### Fixed — code generation
 
+- **One name bound to a str array in one block and another array in a second block reads
+  each correctly** (127.747). `if(a){let v=ss();..};if(b){let v=ns();..}` with
+  `ss():@($str)` and `ns():@(i64)` checked clean and crashed (exit 139), in 3.2.0 too: the
+  proof that an array holds strs was kept by name for the whole function. It now belongs to
+  the binding. So does a binding's layout: an array that shadowed a map was read as the map
+  (a trap, or `false` for `true`), and a record shadowed by a number lost its fields after
+  the block (E4034 on a correct program). Test: C2787.
 - **`!` in a function whose result is a narrow integer builds** (127.722). In
   `f=g(x:i64):u8!$e{let q=r(x)!$e;<q}` (and `i8` to `i32`) the failure path returned a
   null pointer, so the build stopped with E9003. It returns 0 at the result's width, beside
