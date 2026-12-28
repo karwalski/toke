@@ -20,7 +20,7 @@ f=doc():str{
 };
 
 f=main():i64{
-  let t=mt toon.dec(doc()) {$ok:v v;$err:e toon.dec("e[0]{x}:\n")};
+  let t=mt toon.dec(doc()) {$ok:v v;$err:e <1};
 
   let name=mt toon.str(t;"name") {$ok:s s;$err:e "ERR"};
   io.println("str.name=\(str.concat(name;""))");

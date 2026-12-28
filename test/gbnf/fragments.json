@@ -1,7 +1,7 @@
 {
  "story": "131.52",
  "generator": "scripts/gbnf_gate.py --write-fragments",
- "count": 2797,
+ "count": 2809,
  "fragments": [
   {
    "id": "19d7a1a4de0e",
@@ -3394,24 +3394,84 @@
    "text": "m=a;\nf=g(m:@($str:u8);n:@($str:i64)):i64{let p=m.set(\"k\";7); let q=n.set(\"k\";n.len); <0};\nf=main():i64{<0};"
   },
   {
-   "id": "48bff3478260",
+   "id": "9b1b28d37c07",
    "src": "types/T053#0",
-   "text": "m=a;\ni=toml:std.toml;\nt=$r{msg:$str};\nf=g(s:$str):i64!$r{let v=toml.load(s)!$r; <1};\nf=h(m:@($str:i64)):i64!$r{let v=m.get(\"k\")!$r; <v};\nf=main():i64{<0};\n"
+   "text": "m=a;\ni=toml:std.toml;\nt=$r{msg:$str};\nf=g(s:$str):i64!$r{let v=toml.load(s)!$r; <1};\nf=h(m:@($str:i64)):i64!$none{let v=m.get(\"k\")!$none; <v};\nf=main():i64{<0};\n"
   },
   {
-   "id": "833d1fd74d4b",
+   "id": "54ad3dcc4dee",
    "src": "types/T053#0~del",
-   "text": "m=a;\ni=toml:std.toml;\nt=$r{msg:$str};\nf=g(s:$str):i64!$r{let v=toml.load(s)!$r; <1};\nf=h(m:@($str:i64)):i64!$r{lt v=m.get(\"k\")!$r; <v};\nf=main():i64{<0};\n"
+   "text": "m=a;\ni=toml:std.toml;\nt=$r{msg:$str};\nf=g(s:$str):i64!$r{let v=toml.load(s)!$r; <1};\nf=h(m:@($str:i64)):i64!$none{let v=m.gt(\"k\")!$none; <v};\nf=main():i64{<0};\n"
   },
   {
-   "id": "5d494559020b",
+   "id": "1df32b442bfd",
    "src": "types/T053#0~ins",
-   "text": "m=a;\ni=toml:std.toml;\nt=$r{msg:$str};\nf=g(s:$str):i64!$r{let v=toml.load(s)!$r; <;1};\nf=h(m:@($str:i64)):i64!$r{let v=m.get(\"k\")!$r; <v};\nf=main():i64{<0};\n"
+   "text": "m=a;\ni=toml:std.toml;\nt=$r{msg:$str};\nf=g(s:$str):i64!$r{let1 v=toml.load(s)!$r; <1};\nf=h(m:@($str:i64)):i64!$none{let v=m.get(\"k\")!$none; <v};\nf=main():i64{<0};\n"
   },
   {
-   "id": "4106edcdb91c",
+   "id": "729412341a70",
    "src": "types/T053#0~ws",
-   "text": "m=a;\ni=toml:std.toml;\nt=$r{msg:$str};\nf=g(s:$str):i64!$r{letv=toml.load(s)!$r; <1};\nf=h(m:@($str:i64)):i64!$r{let v=m.get(\"k\")!$r; <v};\nf=main():i64{<0};\n"
+   "text": "m=a;\ni=toml:std.toml;\nt=$r{msg:$str};\nf=g(s:$str):i64!$r{let v=toml.load(s)!$r; <1};\nf=h(m:@($str:i64)):i64!$none{let v=m.get(\"k\")!$none;<v};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "7c2d5d8dafd5",
+   "src": "types/T080#0",
+   "text": "m=a;\ni=io:std.io;\nt=$e{x:i64};\nt=$s{$a:i64;$b:$str};\nf=bad(n:i64):i64!$e{if(n>0){<$e{x:n}};<0};\nf=sum(n:i64):i64!$s{if(n>0){<$s{$a:n}};<0};\nf=a(n:i64):i64!$e{<bad(n)};\nf=b(n:i64):i64!$e{let r=bad(n);<r};\nf=c(n:i64):i64!$e{<if(n>3){bad(n)}el{bad(0)}};\nf=d(n:i64):i64!$e{<mt sum(n){$ok:v bad(v);$err:e bad(1)}};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "d09d82e38fa8",
+   "src": "types/T080#0~del",
+   "text": "m=a;\ni=io:std.io;\nt=$e{x:i64};\nt=$s{$a:i64;$b:$str};\nf=bad(n:i64):i64!$e{if(n>0){<$e{x:n}};<0};\nf=sum(n:i64):i64!$s{if(n>0){<$s{$a:n}};<0};\nf=a(n:i64):i64!$e{<bad(n)};\nf=b(n:i64):i64!$e{let r=bad(n);<r};\nf=c(ni64):i64!$e{<if(n>3){bad(n)}el{bad(0)}};\nf=d(n:i64):i64!$e{<mt sum(n){$ok:v bad(v);$err:e bad(1)}};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "4027cb752860",
+   "src": "types/T080#0~ins",
+   "text": "m=a;\ni=io:std.io;\nt=$e{x:i64};\nt=$s{$a:i64;$b:$str};\nf=bad(n:i64):i64!$e{if(n>0){<$e{x:n}};<0};\nf=sum(n:i64):i64!$s{if(n>0){<$s{$a:n}};<0};\nf=a(n:i64):i64!$e{<bad(n)};\nf=b(n:<i64):i64!$e{let r=bad(n);<r};\nf=c(n:i64):i64!$e{<if(n>3){bad(n)}el{bad(0)}};\nf=d(n:i64):i64!$e{<mt sum(n){$ok:v bad(v);$err:e bad(1)}};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "4bf352ab8cf2",
+   "src": "types/T080#0~ws",
+   "text": "m=a;\ni=io:std.io;\nt=$e{x:i64};\nt=$s{$a:i64;$b:$str};\nf=bad(n:i64):i64!$e{if(n>0){<$e{x:n}};<0};\nf=sum(n:i64):i64!$s{if(n>0){<$s{$a:n}};<0};\nf=a(n:i64):i64!$e{<bad(n)};\nf=b(n:i64):i64!$e{let r=bad(n);<r};\nf=c(n:i64):i64!$e{<if(n>3){bad(n)}el{bad(0)}};\nf=d(n:i64):i64!$e{<mt sum(n){$ok:v bad(v);$err:e bad(1)}};f=main():i64{<0};\n"
+  },
+  {
+   "id": "053cc53372ed",
+   "src": "types/T081#0",
+   "text": "m=a;\ni=io:std.io;\nt=$e{x:i64};\nt=$s{$a:i64;$b:$str};\nf=bad(n:i64):i64!$e{if(n>0){<$e{x:n}};<0};\nf=sum(n:i64):i64!$s{if(n>0){<$s{$a:n}};<0};\nf=h(m:@($str:i64)):i64!$e{let v=m.get(\"k\")!$e; <v};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "c3e3f35f73a1",
+   "src": "types/T081#0~del",
+   "text": "m=a;\ni=io:std.io;\nt=$e{x:i64};\nt=$s$a:i64;$b:$str};\nf=bad(n:i64):i64!$e{if(n>0){<$e{x:n}};<0};\nf=sum(n:i64):i64!$s{if(n>0){<$s{$a:n}};<0};\nf=h(m:@($str:i64)):i64!$e{let v=m.get(\"k\")!$e; <v};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "652ee52a7a24",
+   "src": "types/T081#0~ins",
+   "text": "m=a;\ni=io:std.io;\nt=$e{x:i64};\nt=$s{$a:i64;$b:$str};\nf=bad(n:i64):i64!$e{if(n>0){<$e{x:n}};<0};\nf=sum(n:i64):i64!$s{if(n>0){<$s{$a:n}};<0};\nf=h(m:@($str:i64))):i64!$e{let v=m.get(\"k\")!$e; <v};\nf=main():i64{<0};\n"
+  },
+  {
+   "id": "60e051de4ae6",
+   "src": "types/T081#0~ws",
+   "text": "m=a;\ni=io:std.io;\nt=$e{x:i64};\nt=$s{$a:i64;$b:$str};\nf=bad(n:i64):i64!$e{if(n>0){<$e{x:n}};<0};\nf=sum(n:i64):i64!$s{if(n>0){<$s{$a:n}};<0};\nf=h(m:@($str:i64)):i64!$e{let v=m.get(\"k\")!$e; <v};f=main():i64{<0};\n"
+  },
+  {
+   "id": "68320b312f84",
+   "src": "types/T082#0",
+   "text": "m=a;\ni=io:std.io;\nt=$e{x:i64};\nt=$s{$a:i64;$b:$str};\nf=bad(n:i64):i64!$e{if(n>0){<$e{x:n}};<0};\nf=sum(n:i64):i64!$s{if(n>0){<$s{$a:n}};<0};\nf=main():i64{<mt sum(5){$a:a 1;$b:b 2}};\n"
+  },
+  {
+   "id": "881381afb654",
+   "src": "types/T082#0~del",
+   "text": "m=a;\ni=io:std.io;\nt=$e{x:i64};\nt=$s{$a:i64;$b:$str};\nf=bad(ni64):i64!$e{if(n>0){<$e{x:n}};<0};\nf=sum(n:i64):i64!$s{if(n>0){<$s{$a:n}};<0};\nf=main():i64{<mt sum(5){$a:a 1;$b:b 2}};\n"
+  },
+  {
+   "id": "69521142717c",
+   "src": "types/T082#0~ins",
+   "text": "m=a;\ni=io:std.io;\nt=$e{x:i64};\nt=x$s{$a:i64;$b:$str};\nf=bad(n:i64):i64!$e{if(n>0){<$e{x:n}};<0};\nf=sum(n:i64):i64!$s{if(n>0){<$s{$a:n}};<0};\nf=main():i64{<mt sum(5){$a:a 1;$b:b 2}};\n"
+  },
+  {
+   "id": "c1794e1e2898",
+   "src": "types/T082#0~ws",
+   "text": "m=a;\ni=io:std.io;\nt=$e{x:i64};t=$s{$a:i64;$b:$str};\nf=bad(n:i64):i64!$e{if(n>0){<$e{x:n}};<0};\nf=sum(n:i64):i64!$s{if(n>0){<$s{$a:n}};<0};\nf=main():i64{<mt sum(5){$a:a 1;$b:b 2}};\n"
   },
   {
    "id": "2794e8b0c11f",
@@ -9959,24 +10019,24 @@
    "text": "m=test.math.full;\ni=math:std.math;\ni=str:std.str;\ni=io:std.io;\n\nf=main():i64{\n  let fails=mut.0;\n  let mx=math.max(@(3.0;7.0));\n  if(mx==7.0){\n    io.println(\"PASS math.max(@(3.0;7.0)) == 7\")\n  }el{\n    io.println(\"FAIL math.max(@(3.0;7.0))\");\n    fails=fails+1\n  };\n  let mn=math.min(@(3.0;7.0));\n  if(mn==3.0){\n    io.println(\"PASS math.min(@(3.0;7.0)) == 3\")\n  }el{\n    io.println(\"FAIL math.min(@(3.0;7.0))\");\n    fails=fails+1\n  };\n  let mxeq=math.max(@(10.0;10.0));\n  if(mxeq==10.0){io.println(\"PASS math.max(@(10.0;10.0)) == 10\")\n  }el{\n    io.println(\"FAIL math.max(@(10.0;10.0))\");\n    fails=fails+1\n  };\n  let mneq=math.min(@(5.0;5.0));\n  if(mneq==5.0){\n    io.println(\"PASS math.min(@(5.0;5.0)) == 5\")\n  }el{\n    io.println(\"FAIL math.min(@(5.0;5.0))\");\n    fails=fails+1\n  };\n  io.println(str.concat(\"math_full: \";str.concat(str.fromi64(fails);\" failed\")));\n  <fails\n};\n"
   },
   {
-   "id": "f65a148cbe6a",
+   "id": "6e8614adb476",
    "src": "standalone/test_nested_arr_compare.tk",
-   "text": "m=cr;i=io:std.io;i=s:std.str;f=main():i64{\n  let n=mt s.toint(io.readln()){$ok:v v;$err:e 0};\n  let dist=mut.@();\n  let row=mut.0;\n  lp(row<n){\n    let line=io.readln();\n    let parts=s.split(line;\" \");\n    let rd=mut.@();\n    let col=mut.0;\n    lp(col<n){ rd=rd+@(s.toint(parts.get(col))); col=col+1 };\n    dist=dist+@(rd); row=row+1\n  };\n  let v=mt dist.get(0).get(1){$ok:v v;$err:e 0};\n  if(v>=999999){io.println(\"BIG\")}el{io.println(\"ok\")};\n  <0\n}\n"
+   "text": "m=cr;i=io:std.io;i=s:std.str;f=main():i64{\n  let n=mt s.toint(io.readln()){$ok:v v;$err:e 0};\n  let dist=mut.@();\n  let row=mut.0;\n  lp(row<n){\n    let line=io.readln();\n    let parts=s.split(line;\" \");\n    let rd=mut.@();\n    let col=mut.0;\n    lp(col<n){ rd=rd+@(mt s.toint(parts.get(col)){$ok:v v;$err:e 0}); col=col+1 };\n    dist=dist+@(rd); row=row+1\n  };\n  let v=mt dist.get(0).get(1){$ok:v v;$err:e 0};\n  if(v>=999999){io.println(\"BIG\")}el{io.println(\"ok\")};\n  <0\n}\n"
   },
   {
-   "id": "15d6abd29567",
+   "id": "2289abfbfd4f",
    "src": "standalone/test_nested_arr_compare.tk~del",
-   "text": "m=cr;i=io:std.io;i=s:std.str;f=main():i64{\n  let n=mt s.toint(io.readln()){$ok:v v;$err:e 0};\n  let dist=mut.@();\n  let row=mut.0;\n  lp(row<n){\n    let line=io.readln();\n    let parts=s.split(line;\" \");\n    let rd=mu.@();\n    let col=mut.0;\n    lp(col<n){ rd=rd+@(s.toint(parts.get(col))); col=col+1 };\n    dist=dist+@(rd); row=row+1\n  };\n  let v=mt dist.get(0).get(1){$ok:v v;$err:e 0};\n  if(v>=999999){io.println(\"BIG\")}el{io.println(\"ok\")};\n  <0\n}\n"
+   "text": "m=cr;i=io:std.io;i=s:std.str;f=main():i64{\n  let n=mt s.toint(io.readln()){$ok:v v;$err:e 0};\n  let dist=mut.@();\n  let row=mut.0;\n  lp(row<n){\n    let line=io.readln();\n    let parts=s.split(line;\" \");\n    let rd=mut.@();\n    let col=mut.0;\n    lp(col<n){ rd=rd+@(mt s.toint(parts.get(col)){$ok:v v;$err:e 0}); col=col+1 };\n    dist=dist+@(rd); row=row+1\n  };\n  le v=mt dist.get(0).get(1){$ok:v v;$err:e 0};\n  if(v>=999999){io.println(\"BIG\")}el{io.println(\"ok\")};\n  <0\n}\n"
   },
   {
-   "id": "aac312e77857",
+   "id": "c868896d7afd",
    "src": "standalone/test_nested_arr_compare.tk~ins",
-   "text": "m=cr;i=io:std.io;i=s:std.str;f=main():i64{\n  let n=mt s.toint(io.readln()){$ok:v v;$err:e 0};\n  let dist=mut.@();\n  let row=mut.0;\n  lp(row<n){\n    let line=io.readln();\n    let parts=s.split(line;\" \");\n    let rd=mut.@();\n    let col=mut.0;\n    lp(col<n){ rd=rd+@(s.toint(parts.get(col)\n)); col=col+1 };\n    dist=dist+@(rd); row=row+1\n  };\n  let v=mt dist.get(0).get(1){$ok:v v;$err:e 0};\n  if(v>=999999){io.println(\"BIG\")}el{io.println(\"ok\")};\n  <0\n}\n"
+   "text": "m=cr;i=io:std.io;i=s:std.str;f=main():i64{\n  let n=mt s.toint(io.readln()){$ok:v v;$err:e 0};\n  let dist=.mut.@();\n  let row=mut.0;\n  lp(row<n){\n    let line=io.readln();\n    let parts=s.split(line;\" \");\n    let rd=mut.@();\n    let col=mut.0;\n    lp(col<n){ rd=rd+@(mt s.toint(parts.get(col)){$ok:v v;$err:e 0}); col=col+1 };\n    dist=dist+@(rd); row=row+1\n  };\n  let v=mt dist.get(0).get(1){$ok:v v;$err:e 0};\n  if(v>=999999){io.println(\"BIG\")}el{io.println(\"ok\")};\n  <0\n}\n"
   },
   {
-   "id": "54f1d92d503a",
+   "id": "fb970eb564a4",
    "src": "standalone/test_nested_arr_compare.tk~ws",
-   "text": "m=cr;i=io:std.io;i=s:std.str;f=main():i64{\n  let n=mt s.toint(io.readln()){$ok:v v;$err:e 0};let dist=mut.@();\n  let row=mut.0;\n  lp(row<n){\n    let line=io.readln();\n    let parts=s.split(line;\" \");\n    let rd=mut.@();\n    let col=mut.0;\n    lp(col<n){ rd=rd+@(s.toint(parts.get(col))); col=col+1 };\n    dist=dist+@(rd); row=row+1\n  };\n  let v=mt dist.get(0).get(1){$ok:v v;$err:e 0};\n  if(v>=999999){io.println(\"BIG\")}el{io.println(\"ok\")};\n  <0\n}\n"
+   "text": "m=cr;i=io:std.io;i=s:std.str;f=main():i64{\n  let n=mt s.toint(io.readln()){$ok:v v;$err:e 0};\n  let dist=mut.@();\n  let row=mut.0;\n  lp(row<n){let line=io.readln();\n    let parts=s.split(line;\" \");\n    let rd=mut.@();\n    let col=mut.0;\n    lp(col<n){ rd=rd+@(mt s.toint(parts.get(col)){$ok:v v;$err:e 0}); col=col+1 };\n    dist=dist+@(rd); row=row+1\n  };\n  let v=mt dist.get(0).get(1){$ok:v v;$err:e 0};\n  if(v>=999999){io.println(\"BIG\")}el{io.println(\"ok\")};\n  <0\n}\n"
   },
   {
    "id": "a49ec9cd0ac5",

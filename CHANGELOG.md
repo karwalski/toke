@@ -64,6 +64,11 @@ build on 3.3.0; stay on toke 3.2.0 until the matching ooke is out if you use ook
 | 38 | **An `$err:e` binding has the matched call's error type, and `T!E` with another `E` is another type** (127.702). `let q=mt f(){$ok:v v;$err:e e};<q` returned the error's address as an ok value. It is E4011, for a call by name or through a function value, an `if` of calls and a `mut` binding; an `$err` arm that calls something yielding a record, str, array or map is compared too. Returning or assigning a union of another error type is E4031. | 127.702 (batch Z352) | `$err:e <e` raises the error; `f()!$e` re-raises it; or yield an ok value from the arm. |
 | 39 | **Calling a value that is not a function is E4031** (127.713). `let x=3;x(2)` answered 2. | 127.713 (batch Z352) | Call the function meant. |
 | 40 | **`std.task` and the `spawn` form are withdrawn: E2038** (127.572, ADR-0017 stage S5). `sc` is the one concurrency construct. The import, each `task.*` call through any alias of it and each `spawn X` in an `sc` block are reported in one run, each message naming its replacement. `stdlib/task.tki`, the `tk_task_*` entry points and their wrappers are gone; E4081 (row 14) is retired, its number never reused. No program in ooke, toke-website's sources or toke-test-programs used either surface. | 127.572 | No import. `task.scope()` becomes a block `sc{..}`; `task.spawn(s;&f)` and `spawn &f` become `sc f()` (or `sc f(x)`: arguments are allowed); drop `task.awaitall`; `task.result(h)` becomes `h()` inside the block and has `f`'s own type, so `math.frombits` goes; `task.cancel` has no replacement. `spawn X` carries the exact `fix` when `X` is a name, a closure, a call or an element (`spawn mk(4)` -> `sc mk(4)()`) of a function taking no parameters that cannot fail and `sc X()` is legal in that place; otherwise it carries none. |
+| 41 | **A fallible value cannot be put where only its value would be kept, and a lookup's miss is a `$none`** (127.725). `@(f())`, `@("k":f())`, `$ok(f())`, a closure that captures `let r=f()` or that returns `f()` with no declared return type, a module-level binding (`let g=f();`, `g=f()`) and `.map(&f)` kept the zero filler and lost the error: **E4031**. A `mut` begun with a plain value (`let r=mut.0;r=f()`) has the error type of what it is assigned: a second one of another error type, and `<r` from a function with another, are E4031; `if` branches or `mt` arms with two error types are E4011. The `e` of a map lookup's `$err:e` had no type, so `let q=mt m.get(k){$ok:v v;$err:e e}` gave ok 0 on a miss; it is `$none` now, and that is E4011 or E4031. A lookup returned from a function declaring `T!$rec` is E4031. (Returning a `T!E` value itself is legal and now keeps its error: see Fixed.) | 127.725 (batch Z355) | Unwrap first (`!`, or `mt` with `$ok`/`$err`), declare the closure's return type, and give a miss a value or an error of the function's type: `mt m.get(k){$ok:v v;$err:e <$rec{..}}`. |
+| 42 | **An `$err` arm that is a call is compared with the other arms: E4011** (127.724). `let s=mt g(){$ok:v v;$err:e failed(e)}` with `failed` answering a scalar and `v` a str used the scalar as a pointer (exit 139). So did `m.getor(k;1)`, `xs.contains(1)`, `s.toint(x)!$e` and a name bound to one, in an arm or an `if` branch. A match standing as a statement is still free to mix. | 127.724 (batch Z355) | `$err:e <failed(e)` to leave with that value, or an arm of the ok type. ooke's `test_template.tk` had 33. |
+| 43 | **A match on a fallible result needs an `$ok` arm: E4010** (127.721), also when every error variant has one. `mt t(5){$a:a "a";$b:b "err"}` over an `i64!$sum` passed `--check` and stopped the build with E9003. | 127.721 (batch Z355) | Add `$ok:v ..`. No use in toke, ooke or the website. |
+| 44 | **A name an `mt` arm binds is called only if it is a function value of a known type** (127.726): `$ok:g g(n)` with `g` an `i64` answered `n`; it is E4031, and a wrong argument is E4031 or E4026 as for any function value. | 127.726 (batch Z355) | Call the function meant. |
+| 45 | **`!` re-raises an error only into a type that can hold it: E4076** (127.696, the gaps 127.631 left). A std sum into a record (`file.read(p)!$myerr`) and a map lookup's miss into a record arrived as a nil, and the caller's `$err:e e.msg` trapped RT005; so did a user function's `str`, scalar or `$none` error. Into a `str` they arrived as an empty message. `!$none` still accepts any error. | 127.696 (batch Z355) | `mt file.read(p){$ok:v v;$err:e <$myerr{msg:"cannot read \(p)"}}`, or declare the function with the callee's error type. ooke `src/` had 15 sites (migrated on `fix/127.696-reraise-payload`), toke's samples 4, the website none. |
 
 Measured before the flip with this checker against main `685aa852` (rows 127.319, 127.323
 and 127.462, batch Z211): 92 of 695 toke-tree sources and 15 of 509 documentation programs;
@@ -1065,6 +1070,22 @@ Tests: `C1860`–`C1866`, `D605`–`D608` (`6055e9ca`, `c79119a7`, `e5678505`, `
 
 ### Fixed — code generation
 
+- **A returned `T!E` value keeps its error** (127.725). `f=a(n:i64):i64!$e{<g(n)}`
+  answered ok 0 when `g` failed. So did `let r=g(n);<r`, a call of another
+  module, of the stdlib or through a function value, a task's result, and any
+  `if`, `mt` arm or copy that yielded a union; `mt (if(c){f()}el{g()}){..}` and
+  `!` on such a value judged the value 0 instead of the error. `<u` is now the
+  propagation `u!$e` in each of these. A fallible function whose tail call is
+  itself failed to build (E9002), as did `<if(c){f()}el{g()}` of two `void!$e`
+  calls (E9003), a match yielding one, and any call of a closure returning
+  `void`. A `byte` error passed into a `u8` one, which is the same type, arrived
+  as 0. Tests: C2730, C2736, C2737, C2738.
+- **A function value bound by an `mt` arm is called** (127.726).
+  `mt m.get("k"){$ok:g g(n);$err:z 0}` answered `n`, and with a str result
+  read it as a pointer. Test: C2732.
+- **A flat match's error variant has its own width** (127.721):
+  `mt f(){$ok:v ..;$p:b "\(b+100)"}` with a `$p:u8` of 200 printed 300, not 44.
+  Test: C2733.
 - **A fallible function called through a value returns its own type**
   (127.730). `let gs=@(&f);let g=gs.get(0);mt g(0){$ok:v v;$err:e 0.0}` with
   `f` answering `f64!$e` called it as a function returning an integer: an ok

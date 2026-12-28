@@ -137,8 +137,8 @@ cat > "${WORK}/r.tk" <<'EOF2'
 m=cr;i=io:std.io;i=s:std.str;f=main():i64{
   let dist=mut.@();
   let rd=mut.@();
-  rd=rd+@(s.toint("1"));
-  rd=rd+@(s.toint("1000000"));
+  rd=rd+@(mt s.toint("1"){$ok:v v;$err:e 0});
+  rd=rd+@(mt s.toint("1000000"){$ok:v v;$err:e 0});
   dist=dist+@(rd);
   let v=mt dist.get(0).get(1){$ok:v v;$err:e 0};
   if(v>=999999){io.println("BIG")}el{io.println("ok")};

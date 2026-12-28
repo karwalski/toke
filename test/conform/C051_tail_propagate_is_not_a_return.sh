@@ -5,7 +5,7 @@
 #
 # THE DEFECT. ooke's store.tk ends two lookups in
 #
-#     (file.listall("")!$storeerr)
+#     (file.listall("")!$fileerr)
 #
 # as a way to "return an error". On the success path the function falls off
 # its end and the caller receives the null filler as a value. At 39b6cfd:
@@ -42,19 +42,18 @@ expect() {
 codes() { "${TKC}" --check "$1" 2>&1 | awk '/"severity":"error"/ && match($0,/"error_code":"[A-Z][0-9]+"/){printf "%s ",substr($0,RSTART+14,RLENGTH-15)}'; }
 WORK="$(mktemp -d)"; trap 'rm -rf "${WORK}"' EXIT
 
-# $storeerr is a record, as in ooke's store.tk: 127.587 makes `!` from a std
-# call into a user SUM E4076 (C2481), which would mask the E4071 judged here.
+# The function has the std call's own error type: `!` into another one is
+# E4076 (127.587, 127.696), which would mask the E4071 judged here.
 HDR='m=t;
 i=io:std.io;
-i=file:std.file;
-t=$storeerr{msg:str};'
+i=file:std.file;'
 
 # ── 1. unresolved tail propagation ───────────────────────────────────────
-printf '%s\nf=find(p:str):@(str)!$storeerr{\n  (file.listall(p)!$storeerr)\n};\n' "$HDR" > "${WORK}/u1.tk"
+printf '%s\nf=find(p:str):@(str)!$fileerr{\n  (file.listall(p)!$fileerr)\n};\n' "$HDR" > "${WORK}/u1.tk"
 expect "1-paren-stdlib-propagate-is-E4071" "$(codes "${WORK}/u1.tk")" "E4071 "
 expect "1-fix-field-empty" \
     "$("${TKC}" --check "${WORK}/u1.tk" 2>&1 | grep '"error_code"' | grep -vc '"fix":' || true)" "1"
-printf '%s\nf=find(p:str):@(str)!$storeerr{\n  file.listall(p)!$storeerr\n};\n' "$HDR" > "${WORK}/u2.tk"
+printf '%s\nf=find(p:str):@(str)!$fileerr{\n  file.listall(p)!$fileerr\n};\n' "$HDR" > "${WORK}/u2.tk"
 expect "1-bare-stdlib-propagate-is-E4071" "$(codes "${WORK}/u2.tk")" "E4071 "
 
 # ── 2. resolved tail propagation (C021's shape) ──────────────────────────
@@ -69,9 +68,9 @@ EOF2
 expect "2-user-fn-propagate-is-E4071" "$(codes "${WORK}/r1.tk")" "E4071 "
 
 # ── 3. correct programs stay clean ───────────────────────────────────────
-printf '%s\nf=find(p:str):@(str)!$storeerr{\n  <file.listall(p)!$storeerr\n};\n' "$HDR" > "${WORK}/g1.tk"
+printf '%s\nf=find(p:str):@(str)!$fileerr{\n  <file.listall(p)!$fileerr\n};\n' "$HDR" > "${WORK}/g1.tk"
 expect "3-returned-propagate-clean" "$(codes "${WORK}/g1.tk")" ""
-printf '%s\nf=count(p:str):i64!$storeerr{\n  let v=(file.listall(p)!$storeerr);\n  <v.len as i64\n};\n' "$HDR" > "${WORK}/g2.tk"
+printf '%s\nf=count(p:str):i64!$fileerr{\n  let v=(file.listall(p)!$fileerr);\n  <v.len as i64\n};\n' "$HDR" > "${WORK}/g2.tk"
 expect "3-propagate-then-return-clean" "$(codes "${WORK}/g2.tk")" ""
 cat > "${WORK}/g3.tk" <<'EOF2'
 m=t;
@@ -93,7 +92,7 @@ EOF2
 expect "3b-void-callee-tail-in-i64-fn-is-E4071" "$(codes "${WORK}/g3b.tk")" "E4071 "
 
 # ── 4. the corrected program runs ────────────────────────────────────────
-printf '%s\nf=find(p:str):@(str)!$storeerr{\n  <file.listall(p)!$storeerr\n};\nf=main():i64{\n  mt find(".") {$ok:v io.println("OK");$err:e io.println("ERR")};\n  <0\n};\n' "$HDR" > "${WORK}/run.tk"
+printf '%s\nf=find(p:str):@(str)!$fileerr{\n  <file.listall(p)!$fileerr\n};\nf=main():i64{\n  mt find(".") {$ok:v io.println("OK");$err:e io.println("ERR")};\n  <0\n};\n' "$HDR" > "${WORK}/run.tk"
 "${TKC}" "${WORK}/run.tk" -o "${WORK}/run" >/dev/null 2>&1
 expect "4-fixed-program-runs" "$(cd "${WORK}" && ./run --allow-read 2>&1)" "OK"
 

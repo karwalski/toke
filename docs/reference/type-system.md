@@ -183,7 +183,7 @@ f=demo():void{
 
 ## 5. Error unions — `T!$errtype`
 
-An error union represents either a success value of type `T` or an error of type `$errtype`. The common error type from the standard library is `$err`.
+An error union represents either a success value of type `T` or an error of type `$errtype`. Each standard library module declares its own (`$fileerr`, `$parseerr`).
 
 **Function signature:**
 
@@ -209,7 +209,7 @@ f=loadconfig(path:$str):$str!$err{
 };
 ```
 
-The `!$errtype` postfix on a call unwraps the success value or propagates the error to the caller. The enclosing function must also return an error union type.
+The `!$errtype` postfix on a call unwraps the success value or propagates the error to the caller. The enclosing function must also return an error union type, with the same error type (or a record of the same layout).
 
 **Error matching:**
 
@@ -238,7 +238,7 @@ i=str:std.str;
 t=$err{msg:$str};
 
 f=firstline(path:$str):$str!$err{
-  let content = file.read(path)!$err;
+  let content = mt file.read(path){$ok:v v;$err:e <$err{msg:"cannot read \(path)"}};
   let lines = str.split(content; "\n");
   if(lines.len==0 as u64){
     < $err{msg:"empty file"}

@@ -47,7 +47,7 @@ After importing, access the module's exports through the alias:
 
 ```text
 f=handle(req:http.$req):http.$res!$apierr{
-  let body = json.dec(req.body)!$apierr;
+  let body = mt json.dec(req.body) {$ok:v v;$err:e <$apierr{$badrequest:"not json"}};
   let user = auth.verify(req.token)!$apierr;
   let data = db.get(user.id)!$apierr;
   <http.$res.ok(json.enc(data));

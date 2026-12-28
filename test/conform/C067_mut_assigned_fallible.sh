@@ -95,9 +95,9 @@ f=main():i64{
 EOF
 if "${TKC}" u.tk -o u >/dev/null 2>&1; then
     out="$(./u 2>/dev/null | tr '\n' ' ')"
-    # 7: the loop-top reads are the sentinel, as before (an ok 0 there still
-    #    reads `top err` on the third iteration — the documented residual).
-    expect "5-7-user-fallible" "${out}" "top ok|3 top err top err ok|0 bad|-1 ok|5 "
+    # 7: an ok 0 at the top of the loop is ok too (127.725; the binding was
+    #    judged by its value there, and read `top err` on the third iteration).
+    expect "5-7-user-fallible" "${out}" "top ok|3 top err top ok|0 ok|0 bad|-1 ok|5 "
 else
     echo "FAIL 5-7-build"; FAIL=$((FAIL + 1))
 fi

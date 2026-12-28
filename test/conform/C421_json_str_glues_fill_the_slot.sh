@@ -59,7 +59,7 @@ i=str:std.str;
 i=json:std.json;
 f=main():i64{
   let poison=str.toint("zz");
-  let o=mt json.dec("{\"s\":\"\",\"t\":\"x\",\"n\":0,\"a\":[]}"){\$ok:v v;\$err:e json.dec("{}")};
+  let o=mt json.dec("{\"s\":\"\",\"t\":\"x\",\"n\":0,\"a\":[]}"){\$ok:v v;\$err:e json.newobj()};
 ${body}
   <0
 };

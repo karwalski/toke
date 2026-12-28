@@ -143,5 +143,8 @@ int sc_uses_pool(const Node *ast);
  */
 int tk_name_bound_at(const Node *root, const char *src, const Node *use,
                      const char *name, int nlen, const Node *anchor);
+/* The parameter, `let`/`mut`, `lp` init or `mt` arm that binds it, or NULL. */
+const Node *tk_binder_of(const Node *root, const char *src, const Node *use,
+                         const char *name, int nlen, const Node *anchor);
 
 #endif /* TK_TYPES_H */
