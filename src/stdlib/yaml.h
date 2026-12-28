@@ -5,13 +5,13 @@
 /*
  * yaml.h — C interface for the std.yaml standard library module.
  *
- * Minimal YAML parser/emitter for toke.  The accessors read flat mappings and
- * simple sequences; yaml_to_json reads nested ones.  No anchors, aliases, tags,
- * block scalars or multi-document streams.
+ * Minimal YAML parser/emitter for toke.  yaml_dec, the accessors and
+ * yaml_to_json read nested block and one-line flow YAML.  No anchors, aliases,
+ * tags, block scalars or multi-document streams.
  *
  * Type mappings:
  *   Yaml           = struct { const char *raw; }
- *   YamlErr        = struct { YamlErrKind kind; const char *msg; }
+ *   YamlErr        = struct { YamlErrKind kind; const char *msg; int64_t at; }
  *   Yaml!YamlErr   = YamlResult
  *
  * Story: 6.3.3
@@ -30,7 +30,8 @@ typedef enum {
     YAML_ERR_TOOLARGE = 3   /* 127.577: yaml_from_json_r's output bound / depth cap */
 } YamlErrKind;
 
-typedef struct { YamlErrKind kind; const char *msg; } YamlErr;
+/* at: the byte the text was refused at, or -1 */
+typedef struct { YamlErrKind kind; const char *msg; int64_t at; } YamlErr;
 
 typedef struct { Yaml       ok; int is_err; YamlErr err; } YamlResult;
 typedef struct { const char *ok; int is_err; YamlErr err; } StrYamlResult;
@@ -39,7 +40,9 @@ typedef struct { double     ok; int is_err; YamlErr err; } F64YamlResult;
 typedef struct { int        ok; int is_err; YamlErr err; } BoolYamlResult;
 typedef struct { YamlArray  ok; int is_err; YamlErr err; } YamlArrayResult;
 
-/* Core API */
+/* Core API.  127.737: an accessor reads a key of the document's own mapping.
+ * yaml_str and yaml_arr give a scalar as its text and a collection as YAML
+ * that yaml_dec reads. */
 const char      *yaml_enc(const char *v);
 YamlResult       yaml_dec(const char *s);
 StrYamlResult    yaml_str(Yaml y, const char *key);

@@ -7,7 +7,7 @@ order: 41
 
 **Status: Implemented** -- C runtime backing.
 
-The `std.yaml` module provides functions for parsing and emitting YAML, one of toke's secondary serialization formats. The accessors (`yaml.str`, `yaml.i64`, ...) read flat key-value mappings, simple sequences, and scalar types; `yaml.fromjson` and `yaml.tojson` convert nested documents. YAML is particularly suited for nested configuration data where its indentation-based structure provides natural readability.
+The `std.yaml` module provides functions for parsing and emitting YAML, one of toke's secondary serialization formats. The accessors (`yaml.str`, `yaml.i64`, ...) read one key of a document's mapping, and a nested value can be read in turn; `yaml.fromjson` and `yaml.tojson` convert whole documents. YAML is particularly suited for nested configuration data where its indentation-based structure provides natural readability.
 
 YAML is a **secondary format** in toke's serialization hierarchy: TOON (default) > YAML (secondary) > JSON (secondary). See [Data Formats](/docs/reference/data-formats) for the full strategy.
 
@@ -27,10 +27,10 @@ A sum type representing YAML operation failures.
 
 | Variant | Field Type | Meaning |
 |---------|------------|---------|
-| $parse | $str | The input string is not valid YAML (for `yaml.fromjson`, not valid JSON; for `yaml.tojson`, not YAML it reads: see below) |
+| $parse | $str | The input string is not valid YAML (for `yaml.fromjson`, not valid JSON; for `yaml.dec`, the accessors and `yaml.tojson`, not YAML they read: see [`yaml.tojson`](#yamltojsony-str-stryamlerr)) |
 | $type | $str | The value exists but is not the expected type |
 | $missing | $str | The requested key does not exist in the mapping |
-| $toolarge | $str | `yaml.fromjson`: the YAML would exceed the output bound, or the JSON nests more than 256 arrays or objects deep; `yaml.tojson`: the YAML does (see below) |
+| $toolarge | $str | `yaml.fromjson`: the YAML would exceed the output bound, or the JSON nests more than 256 arrays or objects deep; `yaml.dec`, the accessors and `yaml.tojson`: the YAML does |
 
 Every `!$yamlerr` function binds its variant in the `$err` arm, and the
 variant's message names the call and, for an accessor, the key:
@@ -104,7 +104,22 @@ f=demo():i64{
 
 ### yaml.dec(s: $str): $yamlval!$yamlerr
 
-Parses a YAML string into a `$yamlval` value. Returns `$yamlerr.$parse` if the input is empty or invalid.
+Checks a YAML string and returns it as a `$yamlval`. It reads what `yaml.tojson`
+reads (see **Read** and **Refused** there; `.inf`, `.nan` and long hexadecimal
+integers, which only JSON cannot hold, are allowed). Anything else is
+`$yamlerr.$parse` with the byte offset, and the empty string is `$parse` too:
+
+```text
+yaml.dec: cannot read this YAML: block scalars are not supported at byte 3
+```
+
+Until 127.737 only the empty string was refused.
+
+**Keys and nesting.** An accessor finds a key of the document's own mapping, not
+one nested in it. To go deeper, read the nested value with `yaml.str`, pass it to
+`yaml.dec`, and read from that; an item of `yaml.arr` is a `$yamlval` already.
+Until 127.737 the accessors read lines: the first line starting with the key
+won, whatever mapping it was in.
 
 ```toke
 m=app;
@@ -117,7 +132,9 @@ f=demo():i64{
 
 ### yaml.str(y: $yamlval; key: $str): $str!$yamlerr
 
-Extracts a string value by key. Surrounding quotes are stripped, and the
+Extracts the text of a key's value: a plain scalar as written (`1`, `null`), an
+empty value as `""`, and a mapping or sequence as YAML that `yaml.dec` reads.
+The quotes of a quoted scalar are stripped, and the
 escapes of a quoted value are decoded: `msg: "a\nb"` is `a`, a newline, `b`
 (127.640; the escapes came back as text before). Every accessor finds a quoted
 key by the text it stands for: `yaml.str(y;"a: b")` reads `"a: b": x`. A comment
@@ -135,7 +152,9 @@ f=demo(y:$yamlval):i64{
 
 ### yaml.i64(y: $yamlval; key: $str): i64!$yamlerr
 
-Extracts a signed 64-bit integer by key.
+Extracts a signed 64-bit integer by key: a plain decimal, `0x` or `0o` integer in
+range. Anything else is `$type`: `12abc`, `1.9` and the string `"42"`, which gave
+12, 1 and 42 until 127.737.
 
 ```toke
 m=app;
@@ -148,7 +167,8 @@ f=demo(y:$yamlval):i64{
 
 ### yaml.f64(y: $yamlval; key: $str): f64!$yamlerr
 
-Extracts a 64-bit float by key.
+Extracts a 64-bit float by key: a plain integer or float, `.inf` or `.nan`. A
+number too large for an f64, a quoted one and text after a number are `$type`.
 
 ```toke
 m=app;
@@ -161,7 +181,8 @@ f=demo(y:$yamlval):f64{
 
 ### yaml.bool(y: $yamlval; key: $str): bool!$yamlerr
 
-Extracts a boolean by key. Accepts `true`/`false` and YAML-style `yes`/`no`.
+Extracts a boolean by key. Accepts `true`/`false` and YAML-style `yes`/`no`, plain, in lower case, upper
+case or with a capital. `"true"` is a string, so `$type`.
 
 ```toke
 m=app;
@@ -174,8 +195,11 @@ f=demo(y:$yamlval):bool{
 
 ### yaml.arr(y: $yamlval; key: $str): @($yamlval)!$yamlerr
 
-Extracts a YAML sequence as an array of `$yamlval` values. A quoted item is
-stripped and decoded as `yaml.str` does.
+Extracts a YAML sequence, block or `[...]`, as an array of `$yamlval` values. An
+item's `.raw` is its text as `yaml.str` gives a value's, so an item that is a
+mapping can be passed to the accessors. A value that is no sequence, an empty one
+included, is `$type`; `[]` has no items. Until 127.737 nested sequences were
+flattened, and `[1, 2]` and a sequence at its key's own column had no items.
 
 ```toke
 m=app;

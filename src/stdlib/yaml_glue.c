@@ -66,6 +66,13 @@ static int64_t yaml_raise(YamlErrKind kind, const char *msg) {
  * names the call and the key, and is copied through tk_err_msg's per-thread
  * ring (tk_runtime.c) because the key is the caller's string. */
 static int64_t yaml_raise_at(const char *op, YamlErr e, int64_t key) {
+    /* 127.737: the document, not the key, is at fault */
+    if (e.at >= 0)
+        return yaml_raise(e.kind, tk_err_msg("%s: %s at byte %lld", op, e.msg,
+                                             (long long)e.at));
+    if (e.kind == YAML_ERR_TOOLARGE || !key)
+        return yaml_raise(e.kind, tk_err_msg("%s: %s", op,
+                              e.msg && *e.msg ? e.msg : "parse error"));
     const char *why = e.kind == YAML_ERR_MISSING ? "missing key"
                     : (e.msg && *e.msg ? e.msg : "parse error");
     return yaml_raise(e.kind, tk_err_msg("%s: %s: %s", op, why,
@@ -86,9 +93,7 @@ int64_t tk_yaml_enc_w(int64_t v) {
 int64_t tk_yaml_dec_w(int64_t s) {
     if (!s) return yaml_raise(YAML_ERR_PARSE, "yaml.dec: null input");
     YamlResult r = yaml_dec((const char *)(intptr_t)s);
-    if (r.is_err)
-        return yaml_raise(r.err.kind, tk_err_msg("yaml.dec: %s",
-                              r.err.msg && *r.err.msg ? r.err.msg : "parse error"));
+    if (r.is_err) return yaml_raise_at("yaml.dec", r.err, 0);
     int64_t h = yaml_heap(r.ok);
     if (!h) return yaml_raise(YAML_ERR_PARSE, "yaml.dec: out of memory");
     tk_current_error = 0;   /* 127.123: an ok return MUST clear the slot. */

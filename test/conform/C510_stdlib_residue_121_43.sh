@@ -17,6 +17,7 @@
 #       refused (or, by luck, a wrong one accepted).
 #   (5) yaml_arr counted "- " lines but extracted every line starting '-',
 #       so "-5" (a scalar) displaced a real item and the last item was lost.
+#       Since 127.737 a block that mixes the two is refused: it is not YAML.
 #   (7) auth_jwtexpired said `exp < now`; auth_jwtverify rejects `now >= exp`.
 #       At exactly exp one called the token live and the other expired.
 #   (8) metrics.c still carried request-ID and W3C/B3 trace code with no
@@ -179,13 +180,16 @@ int main(void) {
           "(4) a failing 72-byte malloc changes nothing: right code %d (want 1), wrong code %d (want 0)",
           ok_oom, bad_oom);
 
-    /* (5) yaml_arr: "-5" is a scalar, not an item; count == extracted */
-    YamlResult y = yaml_dec("items:\n  -5\n  - a\n  - b\n  --x\n  -\tc\n");
+    /* (5) yaml_arr: "-5" is a scalar, not an item; count == extracted.
+     * 127.737: beside items it is no YAML, and is refused. */
+    YamlResult ny = yaml_dec("items:\n  -5\n  - a\n  - b\n");
+    CHECK(ny.is_err && ny.err.kind == YAML_ERR_PARSE, "(5) \"-5\" beside items is refused");
+    YamlResult y = yaml_dec("items:\n  - a\n  - b\n  -\tc\n");
     YamlArrayResult ya = yaml_arr(y.ok, "items");
     int ok5 = !ya.is_err && ya.ok.len == 3 &&
               !strcmp(ya.ok.data[0].raw, "a") && !strcmp(ya.ok.data[1].raw, "b") &&
               !strcmp(ya.ok.data[2].raw, "c");
-    CHECK(ok5, "(5) yaml_arr(\"-5, - a, - b, --x, -<tab>c\") is [a, b, c] (got len %llu: %s, %s, %s)",
+    CHECK(ok5, "(5) yaml_arr(\"- a, - b, -<tab>c\") is [a, b, c] (got len %llu: %s, %s, %s)",
           (unsigned long long)(ya.is_err ? 0 : ya.ok.len),
           (!ya.is_err && ya.ok.len > 0) ? ya.ok.data[0].raw : "-",
           (!ya.is_err && ya.ok.len > 1) ? ya.ok.data[1].raw : "-",

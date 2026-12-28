@@ -191,6 +191,9 @@ f=tojson(s:$str):$str!$yamlerr
 ```
 
 `$yamlerr` is `$parse`, `$type`, `$missing` or `$toolarge` (each `$str`).
+`dec` refuses with `$parse` what `tojson` cannot read; `str`, `i64`, `f64`, `bool`
+and `arr` read a key of the document's own mapping, never a nested one, and a
+value of another kind is `$type` (127.737).
 `fromjson` indents every element two columns per level of nesting; it returns
 `$toolarge`, never a truncated document, when the YAML would exceed 1 MiB + 64
 bytes per input byte or 256 MiB, whichever is smaller, or a value is nested

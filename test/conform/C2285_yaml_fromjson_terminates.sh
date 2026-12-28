@@ -134,15 +134,16 @@ run() {
     fi
 }
 
+# 127.737: k=-2 is yaml.dec refusing the text, as yaml.tojson (tj=-1) does.
 # ── 1. inputs that never returned ───────────────────────────────────────────
-run "fuzz artifact crash-yaml-oom-bcd1502b (35 bytes)" "${ART}" "in=35 fj=-1 tj=-1 k=-1"
-run "sequence nested 400 deep (past the depth cap)" "${DEEP}" "in=801 fj=-1 tj=-1 k=-1"
+run "fuzz artifact crash-yaml-oom-bcd1502b (35 bytes)" "${ART}" "in=35 fj=-1 tj=-1 k=-2"
+run "sequence nested 400 deep (past the depth cap)" "${DEEP}" "in=801 fj=-1 tj=-1 k=-2"
 printf '{"b":[1,2@]}' > obj.json
 run "{\"b\":[1,2@]}" obj.json "in=12 fj=-1 tj=14 k=-1"
 printf '[1@]' > seq.json
 run "[1@]" seq.json "in=4 fj=-1 tj=6 k=-1"
 python3 -c "import sys; sys.stdout.write('[' + '1,' * 30000 + '@]')" > big.json
-run "60 KiB sequence ending in '@'" big.json "in=60003 fj=-1 tj=-1 k=-1"
+run "60 KiB sequence ending in '@'" big.json "in=60003 fj=-1 tj=-1 k=-2"
 
 # ── 2. controls: well-formed JSON converts exactly as before ────────────────
 cat > c.tk <<'TOKE'
