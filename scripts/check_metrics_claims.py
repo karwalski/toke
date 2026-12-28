@@ -541,6 +541,14 @@ COUNT_RULES = [
      "character set", "charset"),
 ]
 
+# 127.766: a line without a digit and one of these nouns matches no COUNT_RULES
+# pattern, and most lines have neither: the rules were 5/6 of a whole-tree run.
+# A new rule's noun goes here too; the self-test fails when it is missing.
+COUNT_DIGIT = re.compile(r"\d")
+COUNT_NOUN = re.compile(
+    r"keyword|production|module|conformance|code|epics|stories|record|program|"
+    r"catalogue|char", re.I)
+
 # A count attributed to another language ("Python has 35 keywords") is a
 # comparison, not a claim about toke.
 OTHER_LANG = re.compile(
@@ -771,6 +779,8 @@ def dating_unit(line, start, end, block=None, idx=0):
 
 def count_findings(line, near, block=None, idx=0):
     out = []
+    if not (COUNT_DIGIT.search(line) and COUNT_NOUN.search(line)):
+        return out
     accepted = _accepted(_facts())
     if not accepted:
         return out
@@ -1791,9 +1801,32 @@ def selftest_decision_records(skip_fn, label="metrics"):
     return bad
 
 
+def selftest_count_prefilter():
+    """127.766: every COUNT_RULES pattern has a sample here, and the prefilter
+    lets each sample through. A rule added without one fails."""
+    samples = (
+        "14 keywords", "keywords (13)", "128 productions", "57 stdlib modules",
+        "the standard library (57 modules)", "228 conformance cases",
+        "conformance suite (228 cases)", "90 error codes", "140 epics",
+        "3,660 stories", "7,001 audited records", "7,002 validated programs",
+        "a 46-pattern catalogue", "catalogue.json holds 46 entries",
+        "a 55-char syntax", "55 characters in the ASCII profile")
+    bad = 0
+    for t in samples:
+        if not (COUNT_DIGIT.search(t) and COUNT_NOUN.search(t)):
+            bad += 1
+            print("SELFTEST FAIL [prefilter] %r is dropped before the rules" % t)
+    for pat, label, _key in COUNT_RULES:
+        if not any(pat.search(t) for t in samples):
+            bad += 1
+            print("SELFTEST FAIL [prefilter] no sample for the %r rule %s"
+                  % (label, pat.pattern[:60]))
+    return bad
+
+
 def selftest():
     import tempfile
-    bad = selftest_structure() + selftest_absent_corpus() + selftest_never_read() + \
+    bad = selftest_count_prefilter() + selftest_structure() + selftest_absent_corpus() + selftest_never_read() + \
         selftest_decision_records(skipped) + selftest_sibling_records(skipped)
     for case in SELFTEST:
         accept, name, text = case[:3]
