@@ -1302,6 +1302,11 @@ In the `.rs` body:
   the pointer it has. The caller always uses the **returned pointer**, never
   the slot, so a callee that ignores its slot is correct.
 
+A self tail call discards the calling frame, so no argument of it may point
+into that frame: a record or sum built for one, in place
+(`<go(mk(..);n-1)` in `go`) or through a `let`, keeps the heap box (127.748).
+A box the frame received from its own caller may be passed on.
+
 **Which callers pass a slot.** A call site gets a slot only when the box
 cannot outlive the caller's frame and cannot be reached through a second name.
 The slot is an `alloca [N x i64]` of the caller, one per call site (137.6

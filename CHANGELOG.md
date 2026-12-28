@@ -1520,7 +1520,9 @@ Tests: `C1860`–`C1866`, `D605`–`D608` (`6055e9ca`, `c79119a7`, `e5678505`, `
   only reads it, used as an `mt` scrutinee (sums), or returned on (`<g(..)`
   forwards the caller's slot). Anything else, such as a return, a copy into
   another name, a store into a literal or array, a capture, or a task or stdlib
-  argument, keeps the heap box. Nothing a program can see changes:
+  argument, keeps the heap box. So does an argument of a self tail call
+  (`<go(mk(..);n-1)` in `go`), whose frame is gone before the callee runs
+  (127.748, C2786). Nothing a program can see changes:
   `make diff-codegen` reports no behaviour change. On `bench/programs/struct_ops.tk`
   (`-O2`), mallocs went from 3,000,004 to 3, peak RSS from 98.0 MB to 1.6 MB, and
   instructions retired from 1.36 G to 0.08 G, with the same exit status.

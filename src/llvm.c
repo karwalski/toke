@@ -12567,6 +12567,8 @@ static int la_collect_linear(Ctx *c, const Node *fn, char (*out)[NAME_BUF], int 
  *     module, a method receiver, compared, printed -- keeps the heap box.
  *   - a call that is itself such an argument, the base of a field read, or a
  *     sum `mt` scrutinee: a temporary nothing else names.
+ *     Neither form gets one when the box is an argument of a self tail call
+ *     (`<f(..)` in f): that call discards this frame (127.748, rs_self_tail).
  *   - `<g(..)` in a slot body where g returns the same type: g writes the
  *     caller's slot directly (forwarding).
  * The analysis is by name over the whole function, so a shadowing binding
@@ -12709,6 +12711,32 @@ static int rs_member(Ctx *c, const Node *call)
     return -1;
 }
 
+/* 127.748: is `call` one that `<call` in fn lowers as a self tail call?  That
+ * call is `musttail`, which discards this frame before the callee runs, so no
+ * argument of it may point into the frame. */
+static int rs_self_tail(Ctx *c, const Node *call, const Node *par, const Node *fn)
+{
+    if (!par || par->kind != NODE_RETURN_STMT || !call || call->kind != NODE_CALL_EXPR ||
+        call->child_count < 1 || !call->children[0] || call->children[0]->kind != NODE_IDENT)
+        return 0;
+    char g[NAME_BUF]; tok_cp(c->src, call->children[0], g, sizeof g);
+    return la_find_user_fn(c, g) == fn;
+}
+
+/* 127.748: is the name x an argument of a self tail call of fn within n?  Only
+ * a box this frame owns is concerned: a parameter's box belongs to a caller
+ * that is still live, so rs_param_nr does not ask. */
+static int rs_tail_arg(Ctx *c, const Node *n, const Node *par, const char *x, const Node *fn)
+{
+    if (!n) return 0;
+    if (rs_self_tail(c, n, par, fn))
+        for (int i = 1; i < n->child_count; i++)
+            if (la_ident_is(c, n->children[i], x)) return 1;
+    for (int i = 0; i < n->child_count; i++)
+        if (rs_tail_arg(c, n->children[i], n, x, fn)) return 1;
+    return 0;
+}
+
 static void rs_scan(Ctx *c, const Node *n, const Node *par, const Node *fn, const Node *body)
 {
     if (!n) return;
@@ -12724,7 +12752,8 @@ static void rs_scan(Ctx *c, const Node *n, const Node *par, const Node *fn, cons
         char x[NAME_BUF]; tok_cp(c->src, n->children[0], x, sizeof x);
         if (!la_binds_name(c, fn, x) || lookup_global(c, x)) break;
         const StructInfo *si = rs_struct(c, p->ret_type_name);
-        if (!rs_bad(c, body, NULL, NULL, x, si && si->is_sum, fn, 0)) rs_add(c, init, 0);
+        if (!rs_bad(c, body, NULL, NULL, x, si && si->is_sum, fn, 0) &&
+            !rs_tail_arg(c, body, NULL, x, fn)) rs_add(c, init, 0);
         break;
     }
     case NODE_CALL_EXPR: {
@@ -12733,7 +12762,7 @@ static void rs_scan(Ctx *c, const Node *n, const Node *par, const Node *fn, cons
         char g[NAME_BUF]; tok_cp(c->src, cal, g, sizeof g);
         if (la_binds_name(c, fn, g)) break;
         const Node *gf = la_find_user_fn(c, g);
-        if (!gf) break;
+        if (!gf || rs_self_tail(c, n, par, fn)) break;        /* 127.748 */
         for (int i = 1; i < n->child_count; i++)
             if (rs_producer(c, n->children[i], fn) && rs_param_nr(c, gf, i - 1, 0))
                 rs_add(c, n->children[i], 0);
