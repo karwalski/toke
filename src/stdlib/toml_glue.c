@@ -277,8 +277,11 @@ int64_t tk_toml_len_w(int64_t tab) {
 }
 
 int64_t tk_toml_free_w(int64_t tab) {
-    void *doc = (void *)(intptr_t)toml_tab(tab);   /* 138.45 */
-    if (!doc || !toml_free_root(doc)) return 0;
-    tk_handle_drop(doc);   /* and every section view into it */
-    return 1;
+    const void *p = (const void *)(intptr_t)toml_tab(tab);   /* 138.45 */
+    if (!p || tk_handle_owner(p)) return 0;                  /* a section */
+    /* 127.772: the handle goes first, with every section view into it.  Freed
+     * first, the address could be another task's new document by the time its
+     * handle was dropped. */
+    void *doc = tk_handle_take(TK_HK_TOMLVAL, tab);
+    return doc && toml_free_root(doc);
 }
