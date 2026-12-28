@@ -20,6 +20,7 @@
  * Story: 1.2.9  Branch: feature/compiler-cli
  */
 
+#include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -977,6 +978,22 @@ static int resolve_stdlib_dir(void)
 static int typecheck_after_name_errors(Node *ast, const char *sbuf, int slen,
                                        NameEnv *ne, Arena *arena);   /* 123.12c, below */
 
+/* 127.749: remove a build's own temp dir and the files in it (.ll, .tki). */
+static void remove_build_dir(const char *dir)
+{
+    DIR *d = opendir(dir);
+    if (d) {
+        const struct dirent *e;
+        while ((e = readdir(d)) != NULL) {
+            char p[PATH_BUF];
+            if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+            if (snprintf(p, sizeof p, "%s/%s", dir, e->d_name) < (int)sizeof p) unlink(p);
+        }
+        closedir(d);
+    }
+    rmdir(dir);
+}
+
 /* 114.40: compile several module source files into ONE linked binary.
  * Files must be listed in dependency order (imported modules before their
  * importers). Each is compiled to a temp .ll, with .tki interfaces emitted
@@ -998,7 +1015,6 @@ static int link_multi_module(const char **files, int nfiles, const char *out_bin
 
     char ll_paths[256][PATH_BUF];
     const char *ll_argv[256]; int nll = 0;   /* 127.76: one clang argument each */
-    for (int fi = 0; fi < 256; fi++) ll_paths[fi][0] = '\0';   /* cleanup unlinks only these */
     SymbolTable merged; merged.entries = (ImportEntry *)malloc(sizeof(ImportEntry) * 256);
     merged.count = 0; merged.search_path = tdir;
     int has_main = 0, rc = 0;
@@ -1078,8 +1094,7 @@ cleanup:
     llvm_xmod_end();
     for (int e = 0; e < merged.count; e++) free(merged.entries[e].module_path);
     free(merged.entries);
-    for (int fi = 0; fi < nfiles && fi < 256; fi++) if (ll_paths[fi][0]) unlink(ll_paths[fi]);
-    /* best-effort: leave .tki/tempdir (harmless); /tmp is cleared by the OS */
+    remove_build_dir(tdir);
     return rc;
 }
 
