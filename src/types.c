@@ -5399,7 +5399,8 @@ static int stores_integer(Ctx *cx, const HeldAsg *x) {
 static int holds_integers(Ctx *cx, const Node *b) {
     struct HeldCache *h = held_cache(cx);
     if (!h) return 0;
-    if (!h->ints && h->n) {
+    if (h->n == 0) return 1;                             /* nothing is assigned */
+    if (!h->ints) {
         h->ints = (HeldInt *)arena_alloc(cx->env->arena, h->n * (int)sizeof *h->ints);
         if (!h->ints) return 0;
         for (int i = 0; i < h->n; i++) {
