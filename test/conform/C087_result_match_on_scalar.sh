@@ -108,5 +108,40 @@ EOF
 expect "4-bool-and-str-not-judged-check" "$(errs "${WORK}/p4.tk")" ""
 expect "4-bool-and-str-not-judged-run"   "$(runs "${WORK}/p4.tk" --allow-read)" "0 n "
 
+# 127.768: a `mut` whose every value is a plain integer is one too; one that is
+# ever assigned a union or a map lookup is not judged.
+cat > "${WORK}/p5.tk" <<'EOF'
+m=t;
+i=io:std.io;
+t=$er{$bad:i64};
+f=cnt(x:i64):i64!$er{ if(x<0){<$er{$bad:x}}; <x };
+f=main():i64{
+  let r=mut.0;let q=mt r{$ok:v v;$err:e 0-77};
+  let s=mut.0;s=5;s=s+1;let w=mt s{$ok:v v;$err:e 0-77};
+  let u=mut.0;u=mt cnt(1){$ok:v v;$err:e 0};let x=mt u{$ok:v v;$err:e 0-77};
+  <0
+};
+EOF
+n="$("${TKC}" --check "${WORK}/p5.tk" 2>&1 | grep -c '"error_code":"E4031"')"
+expect "5-mut-that-only-holds-integers" "${n}" "3"
+cat > "${WORK}/p6.tk" <<'EOF'
+m=t;
+i=io:std.io;
+i=str:std.str;
+t=$er{$bad:i64};
+f=cnt(x:i64):i64!$er{ if(x<0){<$er{$bad:x}}; <x };
+f=main():i64{
+  let d=@("k":7;"z":0);
+  let a=mut.0;a=d.get("z");let b=mut.0;b=a;
+  let g=mut.0;g=str.toint("0");
+  let k=mut.0;k=5;k=cnt(0-1);
+  let h=mut.0;h=if(d.len>1){cnt(3)}el{cnt(4)};
+  io.println("\(mt a{$ok:v v;$err:e 9}) \(mt b{$ok:v v;$err:e 9}) \(mt g{$ok:v v;$err:e 9}) \(mt k{$ok:v v;$err:e 9}) \(mt h{$ok:v v;$err:e 9})");
+  <0
+};
+EOF
+expect "6-mut-that-may-hold-a-union-checks" "$(errs "${WORK}/p6.tk")" ""
+expect "6-mut-that-may-hold-a-union-runs"   "$(runs "${WORK}/p6.tk")" "0 0 0 9 3 "
+
 echo "C087: ${PASS} passed, ${FAIL} failed"
 [ "${FAIL}" -eq 0 ]

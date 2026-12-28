@@ -5301,6 +5301,7 @@ static int user_module_call(Ctx *cx, const Node *call) {
  */
 static const char *import_module_path(Ctx *cx, const char *alias,
                                       char *buf, size_t bufsz);
+static int holds_integers(Ctx *cx, const Node *b);
 static int kind_is_scalar(TypeKind k) {
     switch (k) {
     case TY_I64: case TY_U64: case TY_F64: case TY_I8:
@@ -5566,7 +5567,11 @@ static const char *mt_nonunion_scalar(Ctx *cx, const Node *scr, int depth) {
         /* Not a `mut` binding: one later assigned a fallible call carries
          * that call's error channel (C067 — `let r=mut.0; r=s.toint("0");
          * mt r {..}` takes $ok with 0), so its initialiser does not say
-         * what the match meets. */
+         * what the match meets -- unless every value it is ever assigned is
+         * known to be a plain integer (127.768). */
+        if (bn && bn->kind == NODE_MUT_BIND_STMT && bn->child_count == 2 && bn->children[1]
+            && bn->children[1]->kind == NODE_INT_LIT)
+            return holds_integers(cx, bn) ? "i64" : NULL;
         if (!bn || bn->kind != NODE_BIND_STMT)
             return NULL;
         if (bn->child_count > 2 && bn->children[1]) {
