@@ -1092,6 +1092,10 @@ Tests: `C1860`–`C1866`, `D605`–`D608` (`6055e9ca`, `c79119a7`, `e5678505`, `
   the binding. So does a binding's layout: an array that shadowed a map was read as the map
   (a trap, or `false` for `true`), and a record shadowed by a number lost its fields after
   the block (E4034 on a correct program). Test: C2787.
+- **A closure held by a local is an element of an array literal** (127.734).
+  `let h=fn(k:i64):i64{<k+1};let q=@(h);q.get(0)(6)` checked clean and exited 139: the
+  emitter still had a spread form for `@(arr;x)`, which toke does not have, and took any
+  untagged pointer local for its array. That lowering is removed. Test C2791.
 - **A binding that shadows a parameter has its own type** (127.751). `v.len` in
   `f=g(v:i64)..{if(c){let v="x";v.len}}` was E4036, `v+1` over a str parameter E4031, and a
   bool over a str parameter E9003, because every use of the name was typed as the parameter.

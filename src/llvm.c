@@ -572,11 +572,6 @@ static void scope_end(Ctx *c, const ScopeMark *m, const Node *list, const Node *
     }
 }
 
-/*
- * is_ptr_local — Return 1 if `name` was previously registered via
- * mark_ptr_with_type, indicating it should be loaded/stored as "i8*"
- * rather than "i64".
- */
 /* 138.38, 127.747: the registries below are keyed by the LLVM name a binding
  * was given (make_unique_name), but many readers ask with the toke spelling.
  * The spelling means the binding in force, so when that one is aliased the
@@ -602,13 +597,11 @@ static int is_std_vechandle(const char *st) {
     return !strcmp(st, id);
 }
 
+/* 1 if a pointer slot is registered under exactly this LLVM name. */
 static int is_ptr_local_raw(Ctx *c, const char *name) {
     for (int i = 0; i < c->ptr_count; i++)
         if (!strcmp(c->ptrs[i].name, name)) return 1;
     return 0;
-}
-static int is_ptr_local(Ctx *c, const char *name) {
-    return is_ptr_local_raw(c, reg_key(c, name));
 }
 /*
  * is_map_var — Return 1 if `name` was registered as a map-type local
@@ -2825,14 +2818,17 @@ static int expr_abi_bool(Ctx *c, const Node *e, const char *ety) {
     return 0;
 }
 
-/* array_lit_spread_idx — the index of the element of array literal `n` that
- * lowers as a SPREAD (`@(base;x;…)` copies base's elements), or -1; the
- * number of value elements (type annotations excluded) goes to *elem_count.
- * Factored out of the NODE_ARRAY_LIT lowering (127.229 (2)) so the in-place
- * self-concat can decline exactly the literals that would spread. */
+/* The number of value elements of array literal `n`: its children less a type
+ * annotation (the $route of an empty `@($route)`).
+ *
+ * 127.734: this was array_lit_spread_idx.  A pre-1.0 fix (c8eaa5fc) made
+ * `@(arr;x)` copy arr's elements, going by the emitter's record of which
+ * locals are pointers.  toke has no spread: `@(arr;x)` is E4031 and `@(arr)`
+ * is an array holding arr, so what reached that path was only what it got
+ * wrong -- an opaque std value (138.60), then a closure, `let h=fn..;@(h)`,
+ * copied from the word before its code pointer. */
 static const char *get_local_type(Ctx *c, const char *name);
-static int array_lit_spread_idx(Ctx *c, const Node *n, int *elem_count) {
-    int spread_idx = -1; /* index of first spread (array-typed) element */
+static int array_lit_elem_count(const Node *n) {
     int count = 0;
     for (int i = 0; i < n->child_count; i++) {
         NodeKind ck = n->children[i]->kind;
@@ -2840,37 +2836,9 @@ static int array_lit_spread_idx(Ctx *c, const Node *n, int *elem_count) {
             ck == NODE_ARRAY_TYPE || ck == NODE_MAP_TYPE ||
             ck == NODE_FUNC_TYPE  || ck == NODE_PTR_TYPE || ck == NODE_SC_TYPE)
             continue;
-        /* Detect if this element is an array variable to be spread:
-         * NODE_IDENT that is ptr_local, not a map, and not a struct. */
-        if (spread_idx < 0 && n->children[i]->kind == NODE_IDENT) {
-            char eid[128]; tok_cp(c->src, n->children[i], eid, sizeof eid);
-            /* 126.x: `is_ptr_local` is keyed on the raw source name and is
-             * never removed, so a shadowing re-bind to a scalar (e.g. an
-             * earlier `let l=io.readln()` — a $str ptr_local — followed by
-             * `let l=arr.get(i)` — an i64) leaves the stale ptr_local entry.
-             * Spreading such an `l` reads `l_value[-1]` off the integer as
-             * if it were an array pointer → SIGSEGV. Confirm the identifier's
-             * CURRENT binding is actually pointer-typed (via the uniquified
-             * name's local type) before treating `@(x)` as a spread. */
-            const char *cur_ty = get_local_type(c, get_llvm_name(c, eid));
-            /* 138.60: and the checker does not type it as a record.  A
-             * binding of an `"opaque": true` std type ($svgelem, $tomlval,
-             * $csvreader, ...) made with `as` is an i8* pointer local with no
-             * registered layout (the .tki record has no "fields" key, so
-             * register_tki_struct_types skips it), and `@(fe)` read word -1
-             * of the element as a length: len 0 for a real one, SIGSEGV for
-             * a forged one.  A record is never an array. */
-            const Type *ert = n->children[i]->rtype;
-            if (is_ptr_local(c, eid) && !is_map_var(c, eid) &&
-                !ptr_local_struct_type(c, eid) &&
-                !strcmp(cur_ty, "i8*") &&
-                !(ert && ert->kind == TY_STRUCT))
-                spread_idx = i;
-        }
         count++;
     }
-    if (elem_count) *elem_count = count;
-    return spread_idx;
+    return count;
 }
 
 static int emit_bool_to_str(Ctx *c, int v) {
@@ -8869,98 +8837,8 @@ static int emit_expr_node(Ctx *c, const Node *n)
         return t; /* return original i8* for storage */
     }
     case NODE_ARRAY_LIT: {
-        /* Count actual value elements — skip type-annotation children like
-         * NODE_TYPE_IDENT (e.g. the $route in @($route) typed empty arrays). */
-        int elem_count = 0;
-        int spread_idx = array_lit_spread_idx(c, n, &elem_count);
+        int elem_count = array_lit_elem_count(n);
 
-        /* ── Spread path: @(base_arr; item1; item2; ...) ─────────────── */
-        if (spread_idx >= 0) {
-            /* Emit the spread source array */
-            int src_arr = emit_expr(c, n->children[spread_idx]);
-            const char *sty = expr_llvm_type(c, n->children[spread_idx]);
-            if (!strcmp(sty, "i64")) {
-                int conv = next_tmp(c);
-                fprintf(c->out, "  %%t%d = inttoptr i64 %%t%d to i8*\n", conv, src_arr);
-                src_arr = conv;
-            }
-            /* Bug 102.22: bitcast i8* → i64* for GEP */
-            { int bc = next_tmp(c);
-              fprintf(c->out, "  %%t%d = bitcast i8* %%t%d to i64*\n", bc, src_arr);
-              src_arr = bc;
-            }
-            /* Read base.len from ptr[-1] */
-            int base_len_ptr = next_tmp(c);
-            int base_len = next_tmp(c);
-            fprintf(c->out, "  %%t%d = getelementptr inbounds i64, i64* %%t%d, i64 -1\n", base_len_ptr, src_arr);
-            fprintf(c->out, "  %%t%d = load i64, i64* %%t%d ; base.len\n", base_len, base_len_ptr);
-            /* total_len = base_len + N_scalar_items */
-            int n_scalars = elem_count - 1; /* everything except the spread source */
-            int total_len = next_tmp(c);
-            fprintf(c->out, "  %%t%d = add i64 %%t%d, %d ; total_len = base.len + %d\n",
-                    total_len, base_len, n_scalars, n_scalars);
-            /* 114.18/ADR-0006 header: alloc_bytes = (total_len + 3) * 8 */
-            int alloc_elems = next_tmp(c);
-            int alloc_bytes = next_tmp(c);
-            fprintf(c->out, "  %%t%d = add i64 %%t%d, 3\n", alloc_elems, total_len);
-            fprintf(c->out, "  %%t%d = mul i64 %%t%d, 8\n", alloc_bytes, alloc_elems);
-            /* malloc */
-            int block_raw = next_tmp(c);
-            fprintf(c->out, "  %%t%d = call i8* @malloc(i64 %%t%d) ; spread array\n", block_raw, alloc_bytes);
-            int block = next_tmp(c);
-            fprintf(c->out, "  %%t%d = bitcast i8* %%t%d to i64*\n", block, block_raw);
-            /* Header: block[0]=rc=1, block[1]=cap=total_len, block[2]=total_len */
-            { int hp = next_tmp(c);
-              fprintf(c->out, "  %%t%d = getelementptr inbounds i64, i64* %%t%d, i64 0\n", hp, block);
-              fprintf(c->out, "  store i64 1, i64* %%t%d ; rc\n", hp);
-              hp = next_tmp(c);
-              fprintf(c->out, "  %%t%d = getelementptr inbounds i64, i64* %%t%d, i64 1\n", hp, block);
-              fprintf(c->out, "  store i64 %%t%d, i64* %%t%d ; cap\n", total_len, hp);
-            }
-            int len_slot = next_tmp(c);
-            fprintf(c->out, "  %%t%d = getelementptr inbounds i64, i64* %%t%d, i64 2\n", len_slot, block);
-            fprintf(c->out, "  store i64 %%t%d, i64* %%t%d ; .len\n", total_len, len_slot);
-            /* data_ptr = block + 3 */
-            t = next_tmp(c);
-            fprintf(c->out, "  %%t%d = getelementptr inbounds i64, i64* %%t%d, i64 3 ; data start\n", t, block);
-            /* Copy base_len * 8 bytes from source array to new data */
-            int copy_bytes = next_tmp(c);
-            fprintf(c->out, "  %%t%d = mul i64 %%t%d, 8\n", copy_bytes, base_len);
-            int dst_i8 = next_tmp(c);
-            int src_i8 = next_tmp(c);
-            fprintf(c->out, "  %%t%d = bitcast i64* %%t%d to i8*\n", dst_i8, t);
-            fprintf(c->out, "  %%t%d = bitcast i64* %%t%d to i8*\n", src_i8, src_arr);
-            fprintf(c->out, "  call void @llvm.memcpy.p0i8.p0i8.i64(i8* %%t%d, i8* %%t%d, i64 %%t%d, i1 false)\n",
-                    dst_i8, src_i8, copy_bytes);
-            /* Store scalar items after the copied data */
-            int write_idx = 0;
-            for (int i = 0; i < n->child_count; i++) {
-                if (i == spread_idx) continue;
-                NodeKind ck = n->children[i]->kind;
-                if (ck == NODE_TYPE_IDENT || ck == NODE_TYPE_EXPR ||
-                    ck == NODE_ARRAY_TYPE || ck == NODE_MAP_TYPE ||
-                    ck == NODE_FUNC_TYPE  || ck == NODE_PTR_TYPE || ck == NODE_SC_TYPE)
-                    continue;
-                int ev = emit_expr(c, n->children[i]);
-                const char *aety = expr_llvm_type(c, n->children[i]);
-                ev = coerce_value(c, ev, aety, "i64");
-                /* Slot = data_ptr + base_len + write_idx */
-                int slot_off = next_tmp(c);
-                int slot = next_tmp(c);
-                fprintf(c->out, "  %%t%d = add i64 %%t%d, %d\n", slot_off, base_len, write_idx);
-                fprintf(c->out, "  %%t%d = getelementptr inbounds i64, i64* %%t%d, i64 %%t%d\n", slot, t, slot_off);
-                fprintf(c->out, "  store i64 %%t%d, i64* %%t%d\n", ev, slot);
-                write_idx++;
-            }
-            /* Bug 102.22: GEP returns i64* but expr_llvm_type promises i8* —
-             * bitcast so that store instructions use consistent types. */
-            { int bc = next_tmp(c);
-              fprintf(c->out, "  %%t%d = bitcast i64* %%t%d to i8*\n", bc, t);
-              return bc;
-            }
-        }
-
-        /* ── Static path: @(item1; item2; ...) — all scalars ─────────── */
         /* 114.18/ADR-0006 header: [ rc | cap | len | data[0] | ... ].
          * Allocate elem_count+3 slots; return &data[0] so ptr[-1]==len. */
         int block_raw = next_tmp(c);
@@ -10464,10 +10342,10 @@ static const char *expr_struct_type_legacy(Ctx *c, const Node *n) {
     if (!n) return NULL;
     /* Bug 111.10: string literals must be marked "$str" so that locals
      * bound to one (`let s="hello"`) aren't misidentified by the
-     * array-literal spread detector as an array base. */
+     * `+` codegen as an array base. */
     if (n->kind == NODE_STR_LIT) return "$str";
-    /* Array literal: detect element type so the `+` codegen and the
-     * spread-detector can dispatch correctly. "@f64" for float arrays
+    /* Array literal: detect element type so the `+` codegen can
+     * dispatch correctly. "@f64" for float arrays
      * (so .get() bitcasts i64→double), "@i64" for integer/bool/other
      * arrays (so `arr+arr` reaches tk_array_concat instead of falling
      * back to tk_str_concat which would garbage-read a string header). */
@@ -10569,9 +10447,7 @@ static const char *expr_struct_type_legacy(Ctx *c, const Node *n) {
      * str-array element load, e.g. from str.split / str.chars) yields a
      * single string. `parts.get(i)` parses as NODE_INDEX_EXPR, so mark the
      * result "$str" — otherwise `let x = parts.get(i)` records x with no
-     * struct type and the NODE_ARRAY_LIT spread detector mistakes the scalar
-     * string for an array base (`arr + @(x)` reads x[-1] as a length and
-     * drops the append, leaving len 0 / SIGBUS). Mirrors the @str→i8* case
+     * struct type. Mirrors the @str→i8* case
      * in expr_llvm_type (NODE_INDEX_EXPR, 113.B.11). */
     /* 127.39: `m.get(k)` parses as NODE_INDEX_EXPR (like `a.get(i)`), so the
      * str-valued-map case is tagged here: the i64 ABI erases the value's
@@ -10671,7 +10547,7 @@ static const char *expr_struct_type_legacy(Ctx *c, const Node *n) {
                  * `json.getobj(...).raw` — the stale getobj's Json return isn't
                  * tracked). Fall back to the unique field owner, so `.raw`
                  * (Json.raw:str) tags $str — else its result is an untagged
-                 * i8* and `@(x)` mis-spreads it (AIA-100).  136.28 narrowed
+                 * i8* (AIA-100).  136.28 narrowed
                  * this from "any struct declaring the name" to the unambiguous
                  * one, so it agrees with the slot the GEP site picks. */
                 const StructInfo *osi = field_owner_unambiguous(c, fld, NULL);
@@ -11299,7 +11175,7 @@ static void locals_cap_flush(Ctx *c, const Node *at, const char *what) {
  * get_local_type — Look up the LLVM type for a local variable.
  *
  * Returns the type recorded by set_local_type.  Falls back to "i8*" if
- * the name is a known pointer local (from is_ptr_local), or "i64" as the
+ * the name is a registered pointer local (is_ptr_local_raw), or "i64" as the
  * ultimate default.
  */
 static const char *get_local_type(Ctx *c, const char *name) {
@@ -12093,9 +11969,7 @@ static int la_local_linear_in(Ctx *c, const Node *fn, const char *y, int depth);
  * the idiom the eval rewrites use (`r=r+@(i)`), which ADR-0006 D2 did not
  * cover: every iteration copied the whole accumulator and never freed the
  * old block (100k appends: 8-10 s, 6-8 GB).  Only the literal form: a
- * general `x + y` reads y, which may alias x.  Whether a given literal
- * element is a spread is decided at lowering time (array_lit_spread_idx);
- * a spreading literal takes the copying path there, which is still fresh. */
+ * general `x + y` reads y, which may alias x. */
 static int la_self_concat(Ctx *c, const Node *rhs, const char *x) {
     if (!rhs || rhs->kind != NODE_BINARY_EXPR || rhs->op != TK_PLUS ||
         rhs->child_count != 2) return 0;
@@ -13564,19 +13438,18 @@ static void emit_stmt_ir(Ctx *c, const Node *n)
              * store them (coerce_value to the i64 slot), all of them BEFORE
              * the first append, so an element that reads x (`x+@(x.len)`)
              * sees x as it was — the literal's semantics.  A literal that
-             * would spread (`@(arr)`) or carries a type annotation keeps the
-             * copying concat, whose result is fresh all the same. */
+             * carries a type annotation keeps the copying concat, whose
+             * result is fresh all the same. */
             if (!mapv && la_self_concat(c, rhs, tb)) {
                 const Node *lit = rhs->children[1];
-                int ecount = 0, typed = 0;
-                int sidx = array_lit_spread_idx(c, lit, &ecount);
+                int ecount = array_lit_elem_count(lit), typed = 0;
                 for (int i = 0; i < lit->child_count; i++) {
                     NodeKind ck = lit->children[i]->kind;
                     if (ck == NODE_TYPE_IDENT || ck == NODE_TYPE_EXPR ||
                         ck == NODE_ARRAY_TYPE || ck == NODE_MAP_TYPE ||
                         ck == NODE_FUNC_TYPE  || ck == NODE_PTR_TYPE || ck == NODE_SC_TYPE) typed = 1;
                 }
-                if (sidx < 0 && !typed && ecount <= TKC_MAX_PARAMS) {
+                if (!typed && ecount <= TKC_MAX_PARAMS) {
                     const char *ln = get_llvm_name(c, tb);
                     const char *lty = get_local_type(c, ln);
                     int evs[TKC_MAX_PARAMS]; int ne = 0;
@@ -15119,11 +14992,8 @@ static void mark_param_ptr_tag(Ctx *c, const char *pn, const Node *param) {
         const char *stype = lookup_struct(c, pty_name) ? pty_name : NULL;
         /* Bug 111.10: any scalar pointer param that isn't a struct
          * or map must still be marked with SOMETHING (typically
-         * "$str") so the NODE_ARRAY_LIT spread detector excludes
-         * it. Without a marker, the spread logic reads `ptr[-1]`
-         * expecting an array length header — on a NUL-terminated
-         * string this returns adjacent-memory garbage and either
-         * segfaults or mallocs an absurd amount. tok_cp strips
+         * "$str"), so no reader takes it for an array and reads a
+         * length at `ptr[-1]`. tok_cp strips
          * the `$` sigil so we synthesize "$<name>" to keep the
          * marker shape distinct from array markers (which start
          * with `@`). */
