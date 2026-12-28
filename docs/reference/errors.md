@@ -615,6 +615,10 @@ the import alias 'json' (i=json:std.json)") or says the name is a
 sub-namespace; there is no `fix`, because renaming either side can be the
 intended repair (127.285).
 
+A type may not take the name of a built-in type (`str`, `bool`, `byte`, `void`,
+`i64`, `u8`, `f64`, ...): `t=$u8{..}` is E3012 (story 127.760). `$u8` spells the
+built-in type, so the record could never be used as declared.
+
 `let` and `let mut` are **excluded**: story 75.1.7 chose "allow same-scope
 and cross-scope shadowing", and §11.8.1 of the spec publishes
 `let x = 1; let x = x + 1;` as a valid program that yields 2. A re-binding
@@ -785,6 +789,8 @@ A field access expression (`expr.field`) references a field name that does not e
 The workhorse type error. Emitted for mismatched operands in binary expressions, mismatched function arguments, mismatched binding annotations, mismatched assignment sides, and mismatched return values.
 
 A call of a value that is not a function value is E4031 with no `fix` (story 127.713): `let x=3;x(2)` and `n(1)(2)`, where `n` returns an i64. `expected` is `a function value`. A call's result that is one may be called where it stands: `mk(2)(5)`. Until 127.713 these answered the argument.
+
+An un-annotated `mut` begun with a number or bool literal takes a later value of its own kind, or a record, array or map, for which `mut.0` is a placeholder (story 127.759). A `str` assigned to it, an `f64` assigned to one begun with `0`, or an integer to one begun with `0.0` or `false`, is E4031: begin with `mut.""`, `mut.0.0` or `mut.0`. Until 127.759 `let r=mut.0;r=xs.get(1);` over strings compiled and `"\(r)"` printed an address.
 
 A `json.parse` result -- the call, or a name an un-annotated `let` bound to one -- passed as the document argument of a `std.json` member that reads a `$jsonval` (`json.str`, `json.getstr`, `json.keys`, `json.has`, ...) is E4031 with no `fix`: `json.parse` returns a str, number, bool or array, never a document; decode object text with `json.decode` or `json.dec` (story 138.9, loke T-17).
 
@@ -1659,6 +1665,33 @@ m=test;
 f=w():i64{<1};
 f=main():i64{sc{let h=sc &w;};<0};
 ```
+
+### E4086
+
+**A function with a declared result can reach its end without returning**
+
+| Field    | Value |
+|----------|-------|
+| Severity | error |
+| Stage    | type_check |
+
+A function that declares a result returns one with `<` on every path (story
+127.762). A path ends with a `<`, an `if` with an `el` whose branches both end,
+an `mt` whose arms all do, `os.exit(..)` or `process.exit(..)`, or a loop on
+`true` (or `1==1`) that no `br` leaves. `main` is no exception. A `void` or
+`void!$e` function may reach its end. `expected` is the declared result and
+`got` is `nothing`. There is no `fix`: what to return is not decidable. A body
+that ends in a value with its `<` left out is [E4071](#e4071).
+
+Until 127.762 the function returned 0, and a null for a `str`.
+
+<!-- skip-check -->
+```text
+m=test;
+f=sign(n:i64):str{if(n>0){<"pos"};if(n<0){<"neg"}};
+```
+
+**Fix:** End the last path with a return: `<"zero"`.
 
 ## Arena Errors (E5xxx)
 

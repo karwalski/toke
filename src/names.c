@@ -1396,6 +1396,17 @@ static char *read_import_tki(const ImportEntry *ie,
     return read_tki(tf, 64 * 1024);
 }
 
+/* The spellings `$name` and `name` give a built-in type (types.c resolve_type). */
+static int names_a_builtin_type(const char *nm, int len) {
+    static const char *const k_bt[] = {
+        "str", "i64", "i32", "i16", "i8", "u64", "u32", "u16", "u8", "f64", "f32",
+        "bool", "byte", "void", NULL
+    };
+    for (int i = 0; k_bt[i]; i++)
+        if ((int)strlen(k_bt[i]) == len && memcmp(k_bt[i], nm, (size_t)len) == 0) return 1;
+    return 0;
+}
+
 /*
  * settle_type_identity (127.714) -- before any interface is recorded, tell
  * the type table (typeid.h) every type name in reach and its module: the
@@ -3043,6 +3054,16 @@ int resolve_names(const Node *ast, const char *src,
         }
 
         if (!name_node) continue;
+        /* 127.760: `$u8` always spells the scalar, so a record called u8 is
+         * one no value has: `e.x` on it was read as a field of a number. */
+        if (dk == DECL_TYPE && names_a_builtin_type(src + name_node->tok_start, name_node->tok_len)
+            && ++s_name_error_count <= MAX_NAME_ERRORS) {
+            char msg[160];
+            snprintf(msg, sizeof msg, "type '%.*s' has the name of a built-in type; give it another name",
+                     name_node->tok_len, src + name_node->tok_start);
+            diag_emit(DIAG_ERROR, E3012, name_node->start, name_node->line, name_node->col, msg,
+                      "fix", (const char *)NULL);
+        }
         scope_insert(mscope, arena, src,
                      name_node->start, name_node->tok_len,
                      name_node->tok_start, name_node->tok_len,

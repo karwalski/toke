@@ -2740,6 +2740,45 @@ static void check_variant_ctor_return(Ctx *cx, const Node *ret) {
     }
 }
 
+static int falls_through(Ctx *cx, const Node *n);
+/* E4086 (127.762): a function that declares a result returns one on every path.
+ * The end of the body returned 0 -- a null for a str -- with nothing said.
+ * No `fix`: what to return is the author's to say. */
+static void check_body_returns(Ctx *cx, const Node *fn, const Type *ret) {
+    if (!ret || ret->kind==TY_VOID || ret->kind==TY_UNKNOWN) return;
+    if (ret->kind==TY_ERROR_TYPE && ret->elem && ret->elem->kind==TY_VOID) return;
+    const Node *name=fn->child_count>0?fn->children[0]:NULL;
+    if (!name) return;
+    for (int i=0;i<fn->child_count;i++)
+        if (fn->children[i]&&fn->children[i]->kind==NODE_STMT_LIST&&!falls_through(cx,fn->children[i])) return;
+    char nb[128]; TOKSTR(nb,cx->src,name);
+    if (!tc_can_emit(cx)) return;
+    char msg[320];
+    snprintf(msg,sizeof msg,"function '%s' declares a result of type '%s' and can reach its end without returning one; "
+             "end every path with '<'",nb,type_name(ret));
+    diag_emit(DIAG_ERROR,E4086,name->start,name->line,name->col,msg,
+              "expected",type_name(ret),"got","nothing","fix",(const char*)NULL);
+}
+
+/* 127.759: `let r=mut.0` leaves r's type open, since a 0 stands for a record,
+ * array or map to come.  A str is not one of those (its empty value is ""), nor
+ * is an f64: r stays a number for what reads it later, and
+ * `"\(r)"` printed a str's address and an f64's bits.  The type of the literal
+ * r began with when `jr` cannot follow it, else `dflt`. */
+static const Type *begun_scalar(Ctx *cx, const Node *id, const Type *jr, const Type *dflt) {
+    const Node *b = id && id->kind==NODE_IDENT ? fnval_binding(cx,id) : NULL;
+    const Node *v = b && b->kind==NODE_MUT_BIND_STMT && b->child_count==2 ? b->children[1] : NULL;
+    if (!v || !jr) return dflt;
+    TypeKind k = v->kind==NODE_INT_LIT ? TY_I64 : v->kind==NODE_FLOAT_LIT ? TY_F64
+               : v->kind==NODE_BOOL_LIT ? TY_BOOL : TY_UNKNOWN;
+    int num = jr->kind==TY_F64 || jr->kind==TY_F32;
+    if (k==TY_UNKNOWN) return dflt;
+    if (jr->kind==TY_STR || (num && k!=TY_F64)
+        || (k!=TY_I64 && is_integer(jr)))
+        return mk_type(cx->env->arena,k);
+    return dflt;
+}
+
 static void check_tail_expr(Ctx *cx, const Node *tail, Type *tail_ty) {
     if (!cx->fn_ret || cx->fn_ret->kind==TY_VOID || cx->fn_ret->kind==TY_UNKNOWN)
         return;
@@ -4515,6 +4554,67 @@ static int always_returns(const Node *n) {
         return n->child_count > 1;
     }
     return 0;
+}
+/* A `br` that leaves the loop whose body `n` is part of. */
+static int breaks_out(const Node *n) {
+    if (!n || n->kind == NODE_LOOP_STMT || n->kind == NODE_CLOSURE) return 0;
+    if (n->kind == NODE_BREAK_STMT) return 1;
+    for (int i = 0; i < n->child_count; i++) if (breaks_out(n->children[i])) return 1;
+    return 0;
+}
+/* `true`, or a literal equal to itself (`1==1`): the ways a loop without an end
+ * is written. */
+static int holds_always(Ctx *cx, const Node *c) {
+    char a[32], b[32];
+    if (c->kind == NODE_BOOL_LIT) { TOKSTR(a, cx->src, c); return strcmp(a, "true") == 0; }
+    if (c->kind != NODE_BINARY_EXPR || c->op != TK_EQ || c->child_count != 2) return 0;
+    const Node *l = c->children[0], *r = c->children[1];
+    if (!l || !r || l->kind != NODE_INT_LIT || r->kind != NODE_INT_LIT
+        || l->tok_len > 30 || r->tok_len > 30) return 0;
+    TOKSTR(a, cx->src, l); TOKSTR(b, cx->src, r);
+    return strcmp(a, b) == 0;
+}
+/* 127.762: can control pass the end of `n`?  always_returns, plus the other
+ * ways not to get there: a loop on `true` that nothing leaves, and a call of
+ * os.exit or process.exit. */
+static int falls_through(Ctx *cx, const Node *n) {
+    if (!n) return 1;
+    char b[128], path[128];
+    switch (n->kind) {
+    case NODE_RETURN_STMT: case NODE_BREAK_STMT:
+        return 0;
+    case NODE_EXPR_STMT:
+        return n->child_count < 1 || falls_through(cx, n->children[0]);
+    case NODE_STMT_LIST: case NODE_ARENA_STMT: case NODE_SCOPE_STMT:
+        for (int i = 0; i < n->child_count; i++) if (!falls_through(cx, n->children[i])) return 0;
+        return 1;
+    case NODE_IF_STMT:
+        return n->child_count < 3 || falls_through(cx, n->children[1]) || falls_through(cx, n->children[2]);
+    case NODE_MATCH_STMT:
+        for (int i = 1; i < n->child_count; i++) {
+            const Node *a = n->children[i];
+            if (!a || a->child_count < 3 || falls_through(cx, a->children[2])) return 1;
+        }
+        return n->child_count < 2;
+    case NODE_LOOP_STMT: {
+        if (n->child_count < 2) return 1;
+        const Node *c = n->children[n->child_count >= 4 ? 1 : 0];
+        if (!c || !holds_always(cx, c)) return 1;
+        return breaks_out(n->children[n->child_count - 1]);
+    }
+    case NODE_CALL_EXPR: {
+        const Node *f = n->child_count > 0 ? n->children[0] : NULL;
+        if (!f || f->kind != NODE_FIELD_EXPR || f->child_count < 2 || !f->children[0] || !f->children[1]
+            || f->children[0]->kind != NODE_IDENT) return 1;
+        TOKSTR(b, cx->src, f->children[1]);
+        if (strcmp(b, "exit") != 0) return 1;
+        TOKSTR(b, cx->src, f->children[0]);
+        const char *mod = import_module_path(cx, b, path, sizeof path);
+        return !mod || (strcmp(mod, "std.os") != 0 && strcmp(mod, "std.process") != 0);
+    }
+    default:
+        return 1;
+    }
 }
 /* `in` is the block `n` is a statement of, `ret` the innermost block around it
  * that always returns (no `br` in it, which could leave it another way). */
@@ -12016,6 +12116,8 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
             }
             const Type *ur=ul?union_other_than(cx,node->children[1],ul):NULL;
             if (ur) { jl=ul; jr=ur; }
+            /* 127.759: an un-annotated `mut` begun with a number or bool. */
+            if (jl->kind==TY_UNKNOWN) jl=begun_scalar(cx,node->children[0],jr,jl);
         }
         if (jl->kind!=TY_UNKNOWN&&jr->kind!=TY_UNKNOWN&&!types_compat(jr,jl)
             &&!lit_narrows(cx->src,node->children[1],jl)) {        /* 127.230 (4) */
@@ -12675,6 +12777,8 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
         /* Reset per-function error counter (story 84.1.9) */
         int saved_fec=cx->fn_error_count; cx->fn_error_count=0;
         for (int i=0;i<node->child_count;i++) infer(cx,node->children[i]);
+        /* 127.762: not when the body already has an error (E4071 on the tail) */
+        if (has_body && !cx->fn_error_count) check_body_returns(cx,node,ret);
         cx->fn_error_count=saved_fec;
         cx->bind_count=saved_bc; cx->scope_depth=saved_depth;
         cx->fn_node=saved_fn; cx->fn_ret=saved;

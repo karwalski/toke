@@ -81,6 +81,7 @@ typedef enum {
 #define E4083 4083  /* a task handle escapes the sc block that started its task */
 #define E4084 4084  /* a fallible task's result is not read on every path through its block */
 #define E4085 4085  /* the operand of an `sc` task is not a call */
+#define E4086 4086  /* a function with a declared result can reach its end without returning */
 #define E5003 5003  /* a task in an {arena} block belongs to an sc block outside it */
 #define E9036 9036  /* construct the language specifies is not yet implemented by this compiler (127.569) */
 

@@ -114,6 +114,7 @@ source and `docs/reference/errors.md` by `python3 scripts/check_error_codes.py
 | E4083 | error | type_check | A task handle escapes the `sc` block that started its task | D791, D792 |
 | E4084 | error | type_check | The result of a fallible task is not read on every path through its block | D793, D794 |
 | E4085 | error | type_check | The operand of an `sc` task is not a call | D795 |
+| E4086 | error | type_check | A function with a declared result can reach its end without returning | C2797 |
 | E5001 | error | arena_check | Value escapes arena scope | D770, D771, C2250 |
 | W5001 | warning | arena_check | Value may escape arena scope | n/s |
 | E5002 | error | arena_check | Unreachable code after return | -- |

@@ -368,6 +368,11 @@ For `< expr` (return):
 - The expression type must equal the enclosing function's declared return type.
   Violation: `[errors.md E4031]`.
 - If the function has no return type annotation, the expected return type is `void`.
+- A function whose return type is neither `void` nor `void!$e` returns on every
+  path: control that can reach the end of its body is `[errors.md E4086]`
+  (127.762). A path does not reach the end past a `<`, an `if` / `el` or `mt`
+  all of whose branches return, a call of `os.exit` or `process.exit`, or a
+  loop on `true` or `1==1` that no `br` leaves.
 
 ---
 
@@ -1263,6 +1268,7 @@ The following error codes are referenced by this specification:
 | E4083 | 1.3, 7.1.6 | Task handle escapes the `sc` block that started it (127.570) |
 | E4084 | 7.1.7      | Fallible task's result not read on every path through its block (127.570) |
 | E4085 | 7.1.3      | Operand of an `sc` task is not a call (127.570) |
+| E4086 | 2.10       | A function with a declared result can reach its end without returning (127.762) |
 | E5001 | 7.3        | Value escapes arena scope                   |
 | E5003 | 7.1.9      | Task inside an `{arena}` block belongs to an `sc` block outside it (127.570) |
 | E9036 | 7.1        | Construct specified but not yet implemented by this compiler: a task whose call has a result type the checker cannot determine (127.571) |
