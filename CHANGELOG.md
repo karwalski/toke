@@ -1093,6 +1093,10 @@ Tests: `C1860`–`C1866`, `D605`–`D608` (`6055e9ca`, `c79119a7`, `e5678505`, `
   the binding. So does a binding's layout: an array that shadowed a map was read as the map
   (a trap, or `false` for `true`), and a record shadowed by a number lost its fields after
   the block (E4034 on a correct program). Test: C2787.
+- **A call on a match arm's binding is judged as on a `let`'s** (127.733): `r.h(n)` with
+  no receiver method `h` is E4036 at `--check`, not E9003 at build. **A fallible result
+  copied to another binding is accepted when the copy is matched, propagated or returned**
+  (127.736): `r=bad(n);let z=r;<z`. Test C2796.
 - **Two tasks that release one std handle at the same moment release it once** (127.746).
   `str.done`, `csv.close`, `zip.close`, `pdf.close` and `xlsx.close` looked the handle up
   and dropped it in two steps, so both could free it. `tk_handle_take` does it in one.

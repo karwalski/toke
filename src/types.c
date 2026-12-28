@@ -6298,7 +6298,7 @@ static void tki_arity_error(const Node *call, const char *what,
  */
 /* Defined below, next to the receiver-call checks that share it. 127.135 asks
  * it the same question they do: is this identifier a VALUE at all? */
-static int recv_ident_is_bound(Ctx *cx, const char *name);
+static int recv_ident_is_bound(Ctx *cx, const Node *id, const char *name);
 
 static const char *tki_closest_member(const NameEnv *env, const char *alias,
                                       const char *member) {
@@ -6412,7 +6412,7 @@ static void check_tki_call(Ctx *cx, const Node *call) {
          * str receiver. Firing on that would reject correct code to diagnose
          * incorrect code, which is the 136.36 mistake (AGENTS.md §2). Ask the
          * same question the receiver-call checks ask before saying anything. */
-        if (recv_ident_is_bound(cx, alias)) return;
+        if (recv_ident_is_bound(cx, callee->children[0], alias)) return;
         for (int i = 0; prim[i]; i++) {
             if (strcmp(alias, prim[i]) != 0) continue;
             if (!tc_first_report(cx, call) || !tc_can_emit(cx)) return;
@@ -7639,7 +7639,7 @@ static int tki_subnamespace_member(const NameEnv *env, const char *prefix,
  * Mirrors the three lookups infer_impl's NODE_IDENT case makes, and is asked
  * only to decide whether an identifier is a VALUE at all.
  */
-static int recv_ident_is_bound(Ctx *cx, const char *name) {
+static int recv_ident_is_bound(Ctx *cx, const Node *id, const char *name) {
     int nlen = (int)strlen(name);
     if (!cx->env || !cx->env->names) return 1;   /* cannot tell: say nothing */
     Decl *d = tc_lookup(cx->env->names->module_scope, name, nlen);
@@ -7651,7 +7651,9 @@ static int recv_ident_is_bound(Ctx *cx, const char *name) {
         char pn[128]; TOKSTR(pn, cx->src, pc->children[0]);
         if (strcmp(pn, name) == 0) return 1;
     }
-    return find_binding_node(cx->fn_node, cx->src, name, nlen) != NULL;
+    /* 127.733: or an arm's, a loop's or a closure parameter's binding */
+    return find_binding_node(cx->fn_node, cx->src, name, nlen) != NULL
+        || (id && fnval_binding(cx, id) != NULL);
 }
 
 static void recv_arity_error(const Node *call, const char *member,
@@ -7853,7 +7855,7 @@ static void check_recv_method_call(Ctx *cx, const Node *call) {
          * diagnostic already exists and names the import (E9004, llvm.c
          * story 84.1.5). C021's `semicolons.tk` fixture is exactly that, and
          * without this guard it drew an E4026 about `.concat`'s arity. */
-        if (!recv_ident_is_bound(cx, alias)) return;
+        if (!recv_ident_is_bound(cx, recv, alias)) return;
     } else if (recv->kind == NODE_FIELD_EXPR && recv->child_count >= 2 &&
                recv->children[0] && recv->children[1] &&
                recv->children[0]->kind == NODE_IDENT) {
@@ -8691,8 +8693,9 @@ static int fn_node_returns_union(const Node *fn) {
  * a branch or arm of it (127.756).  135.16a
  * (C067) made `let r=mut.0; r=s.toint(x); mt r{..}` match on the assigned
  * call's channel, so a union assigned into such a binding is consumed
- * soundly and the assignment is not judged.  Nothing else counts: `let
- * z=r`, a bare `r;`, an arm value, an argument or an operand read the
+ * soundly and the assignment is not judged.  A copy (`let z=r`, `z=r`, in
+ * place or as a branch) counts when z is so consumed: z carries r's error
+ * (127.725, 127.736).  Nothing else counts: a bare `r;`, an arm value, an argument or an operand read the
  * value (the filler on a failure).  Flow-insensitive.  The other reads of
  * an exempted binding are NOT judged: a read before the assignment (C067's
  * `if(q>100){q=s.toint(..)}` guard) is a plain value, so a flow-insensitive
@@ -8720,9 +8723,28 @@ static int yields_binding(Ctx *cx, const Node *n, const Node *lb, const char *nm
         }
     return 0;
 }
+/* The bindings already asked about: `a=b;b=a` ends, and each is read once. */
+typedef struct { const Node *b[32]; int n; } CopySeen;
+static int union_bind_consumed(Ctx *cx, const Node *lb, const char *nm, int nl, CopySeen *seen);
+/* 127.736: `n` binds or assigns another local to what `lb` holds; that local. */
+static const Node *copied_to(Ctx *cx, const Node *n, const Node *lb, const char *nm, int nl) {
+    const int binds = n->kind == NODE_BIND_STMT || n->kind == NODE_MUT_BIND_STMT;
+    if ((!binds && !node_assigns(n)) || n->child_count != 2 || !n->children[0]
+        || n->children[0]->kind != NODE_IDENT
+        || !yields_binding(cx, n->children[1], lb, nm, nl)) return NULL;
+    if (binds) return n;
+    char an[256]; TOKSTR(an, cx->src, n->children[0]);
+    const Node *b = tk_binder_at(cx->fn_node, cx->src, n->children[0], an, (int)strlen(an), NULL);
+    return b && (b->kind == NODE_BIND_STMT || b->kind == NODE_MUT_BIND_STMT) ? b : NULL;
+}
 static int union_bind_consumed_rec(Ctx *cx, const Node *n, const Node *lb,
-                                   const char *nm, int nl, int ret_union) {
+                                   const char *nm, int nl, int ret_union, CopySeen *seen) {
     if (!n) return 0;
+    const Node *copy = copied_to(cx, n, lb, nm, nl);
+    if (copy && copy != lb) {
+        char cn[256]; TOKSTR(cn, cx->src, copy->children[0]);
+        if (union_bind_consumed(cx, copy, cn, (int)strlen(cn), seen)) return 1;
+    }
     if (n->kind == NODE_CLOSURE) {
         /* 127.725: a closure captures the value, so it consumes no union but
          * one bound inside it */
@@ -8746,9 +8768,16 @@ static int union_bind_consumed_rec(Ctx *cx, const Node *n, const Node *lb,
             && (((n->kind == NODE_MATCH_STMT || n->kind == NODE_PROPAGATE_EXPR) && i == 0)
                 || (n->kind == NODE_RETURN_STMT && ret_union))
             && yields_binding(cx, c, lb, nm, nl)) return 1;
-        if (union_bind_consumed_rec(cx, c, lb, nm, nl, ret_union)) return 1;
+        if (union_bind_consumed_rec(cx, c, lb, nm, nl, ret_union, seen)) return 1;
     }
     return 0;
+}
+static int union_bind_consumed(Ctx *cx, const Node *lb, const char *nm, int nl, CopySeen *seen) {
+    for (int i = 0; i < seen->n; i++) if (seen->b[i] == lb) return 0;
+    if (seen->n == (int)(sizeof seen->b / sizeof seen->b[0])) return 0;
+    seen->b[seen->n++] = lb;
+    return union_bind_consumed_rec(cx, cx->fn_node, lb, nm, nl,
+                                   fn_node_returns_union(cx->fn_node), seen);
 }
 
 /*
@@ -8930,7 +8959,7 @@ static const Type *recv_method_recv(Ctx *cx, const Node *call, char member[128])
         Decl *d = tc_lookup(cx->env->names->module_scope, alias, (int)strlen(alias));
         if (!shadowed && d && d->kind == DECL_IMPORT_ALIAS) return NULL;
         if (tki_subnamespace_member(cx->env->names, alias, member)) return NULL;
-        if (!recv_ident_is_bound(cx, alias)) return NULL;
+        if (!recv_ident_is_bound(cx, recv, alias)) return NULL;
     }
     const Type *rt = recv_value_type(cx, recv);
     /* 127.714: `.map` / `.reduce` answer the function's declared result, so an
@@ -10960,7 +10989,7 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
                     Decl *ad=tc_lookup(cx->env->names->module_scope,ab,(int)strlen(ab));
                     if ((sh||(!import_module_path(cx,ab,mb,sizeof mb)
                               &&!(ad&&ad->kind==DECL_IMPORT_ALIAS)))
-                        &&recv_ident_is_bound(cx,ab))
+                        &&recv_ident_is_bound(cx,rv,ab))
                         rvt=infer_impl(cx,rv);
                 }
                 if (rvt&&rvt->kind==TY_ERROR_TYPE&&rvt->name!=MAP_LOOKUP_ERR
@@ -11957,9 +11986,9 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
             char an[256]; TOKSTR(an,cx->src,node->children[0]);
             int al=(int)strlen(an);
             const Node *alb=tk_binder_at(cx->fn_node,cx->src,node->children[0],an,al,NULL);
+            CopySeen seen; seen.n=0;
             if (alb&&(alb->kind==NODE_MUT_BIND_STMT||alb->kind==NODE_LOOP_INIT)
-                &&!union_bind_consumed_rec(cx,cx->fn_node,alb,an,al,
-                                            fn_node_returns_union(cx->fn_node))) {
+                &&!union_bind_consumed(cx,alb,an,al,&seen)) {
                 char wh[320];
                 snprintf(wh,sizeof wh,"the assignment to '%s' (a 'mut' binding that is never "
                          "matched, propagated with '!' or returned as a union)",an);
