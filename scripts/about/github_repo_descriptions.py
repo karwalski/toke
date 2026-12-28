@@ -103,7 +103,8 @@ REPOS = [
 # Licence column and `make check-facts` holds it there. The split follows
 # LICENSING.md's dual model: MIT for the specification, the standard library
 # and the libraries and sites written in toke; Apache-2.0 for the compiler,
-# corpus, tokenizer, training and benchmark code. `toke` itself is Apache-2.0
+# corpus, tokenizer, training and benchmark code, and for loke, which is an
+# application written in toke, not a library. `toke` itself is Apache-2.0
 # with an MIT boundary (spec/, stdlib/, src/stdlib/), which repos.md states in
 # full. Archived repositories are not listed: neither is developed, and the map
 # makes no licence claim for them.
@@ -117,7 +118,7 @@ LICENCES = {
     "toke-tokenizer": "Apache-2.0",
     "toke-test-programs": "Apache-2.0",
     "ooke": "MIT",
-    "loke": "MIT",
+    "loke": "Apache-2.0",
     "toke-web": "MIT",
     "homebrew-toke": "MIT",
     "toke-ocr": "MIT",

@@ -20,7 +20,7 @@ directory differs it is given in brackets. The project's repository map is
 | `toke-eval` | Apache 2.0 | Benchmark tasks and evaluation harness |
 | `toke-mcp` | MIT | MCP server, language server, VS Code extension |
 | `ooke` (local `toke-ooke`) | MIT | Web framework and static site generator, written in toke |
-| `loke` | MIT | Local intelligence layer, written in toke |
+| `loke` | Apache 2.0 | Local intelligence layer, written in toke |
 | `toke-web` (local `toke-website`) | MIT | Website source |
 | `toke-ocr` | MIT | Optical character recognition, written in toke |
 | `toke-test-programs` | Apache 2.0 | Test program corpus |
@@ -51,8 +51,10 @@ specification, standard library, and the toke-written libraries use MIT to
 minimise friction for adoption. Anyone building a toke compiler, editor
 plugin, or teaching material can do so with the simplest possible terms,
 and a program compiled by `tkc` carries no obligation beyond MIT's notice.
+This covers libraries, not everything written in toke: `loke` is an
+application, and has been Apache 2.0 since its first commit (2026-04-04).
 
-**Apache 2.0 (compiler, corpus, training pipeline, models, benchmarks)** --
+**Apache 2.0 (compiler, corpus, training pipeline, models, benchmarks, loke)** --
 The compiler, corpus pipeline, tokenizer, model training code, and
 benchmarks use Apache 2.0 for one key reason: **patent protection**.
 Apache 2.0 includes an explicit patent grant (Section 3) that protects

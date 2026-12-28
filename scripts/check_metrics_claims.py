@@ -130,10 +130,6 @@ SCAN_EXT = (".md", ".txt", ".tkt", ".html", ".json", ".py", ".js", ".php",
 # 132.7 (v2, 2026-11-23): the repositioning brief left this list; it is enforced
 # by rules 1 and 2 like any other published page.
 PENDING = {
-    # 138.71: loke's own repo (karwalski/loke, swept by CI's sibling checkout)
-    # states "token savings of 60-80%" without TEMSpec §6.3 fields. loke owns the
-    # fix; it travels with the 138.43 reply. Delete when loke qualifies it.
-    "loke/docs/research/research-proposal.md": "138.71 — loke research proposal token claim (loke-owned)",
 }
 
 # Same idea, by prefix — used for the sibling repos swept by story 132.15.
@@ -233,11 +229,34 @@ RECORD_PREFIXES = (
 )
 
 
+# 138.71: files of loke that are records or test notes, not claims about toke.
+# CI checks loke's default branch out as a sibling, and agents never write into
+# loke, so a sentence there turned toke's CI red with nothing to fix in toke.
+# (<repo>/<directory>/, file name ending), matched on repo_key() like PENDING:
+#   docs/archive/  "Files kept for provenance, not for use" (its README), and
+#                  story-evidence/, dated text of Done stories
+#   tests/         `.tkc.md` companions, which describe one test file each ("the
+#                  keyword classifier as eight i64 constants" is not a count of
+#                  toke's keywords)
+# loke's README, docs/ outside archive/, packages/ and the rest stay scanned.
+# Name a directory of records here, never a whole repository (132.42).
+SIBLING_RECORDS = (
+    ("loke/docs/archive/", ".md"),
+    ("loke/tests/", ".tkc.md"),
+)
+
+
+def sibling_record(path):
+    """True when `path` is a sibling repository's record or test note (138.71)."""
+    key = repo_key(path)
+    return any(key.startswith(d) and key.endswith(e) for d, e in SIBLING_RECORDS)
+
+
 def skipped(rel, path):
     """True when the file at `path` (repo-relative `rel`, the SOURCE path for a
-    deployed page) is not a claim surface: a SKIP_PREFIXES entry, or an archived
-    decision record (127.477)."""
-    if rel.startswith(SKIP_PREFIXES):
+    deployed page) is not a claim surface: a SKIP_PREFIXES entry, a sibling's
+    record (138.71), or an archived decision record (127.477)."""
+    if rel.startswith(SKIP_PREFIXES) or sibling_record(path):
         return True
     if rel.startswith(RECORD_PREFIXES):
         try:
@@ -1657,6 +1676,35 @@ def _selftest_structure_trees(tempfile):
     return bad
 
 
+def selftest_sibling_records(skip_fn, label="metrics"):
+    """138.71: loke's archive and test companions are skipped, and nothing else
+    of loke, nor the same paths in another repository, is. `skip_fn` is the
+    calling guard's skipped(), as in selftest_decision_records."""
+    import tempfile
+    bad = 0
+    with tempfile.TemporaryDirectory() as tmp:
+        for f, want in (
+                ("loke/docs/archive/story-evidence/F10.md", True),
+                ("loke/tests/unit/router/test_intent.tkc.md", True),
+                ("loke/README.md", False),
+                ("loke/docs/claims.md", False),
+                ("loke/docs/archived.md", False),
+                ("loke/docs/archive/notes.html", False),
+                ("loke/tests/README.md", False),
+                ("loke/packages/core/a.tkc.md", False),
+                ("toke-mcp/docs/archive/a.md", False),
+                ("toke-mcp/tests/a.tkc.md", False)):
+            path = os.path.join(tmp, *f.split("/"))
+            os.makedirs(os.path.join(tmp, f.split("/")[0], ".git"), exist_ok=True)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            open(path, "w").close()
+            if bool(skip_fn(os.path.relpath(path, ROOT), path)) != want:
+                bad += 1
+                print("SELFTEST FAIL [%s sibling records] %s was %s"
+                      % (label, f, "scanned" if want else "skipped"))
+    return bad
+
+
 def selftest_absent_corpus():
     """127.687 -- with no toke-corpus beside the tree, rule 4 polices the corpus
     counts with the baseline's values: the right count passes, a wrong one is
@@ -1746,7 +1794,7 @@ def selftest_decision_records(skip_fn, label="metrics"):
 def selftest():
     import tempfile
     bad = selftest_structure() + selftest_absent_corpus() + selftest_never_read() + \
-        selftest_decision_records(skipped)
+        selftest_decision_records(skipped) + selftest_sibling_records(skipped)
     for case in SELFTEST:
         accept, name, text = case[:3]
         suffix = case[3] if len(case) > 3 else ".md"
