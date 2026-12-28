@@ -1042,6 +1042,10 @@ Tests: `C1860`–`C1866`, `D605`–`D608` (`6055e9ca`, `c79119a7`, `e5678505`, `
 
 ### Fixed — code generation
 
+- **A multi-file build removes its temporary folder** (127.749). `tkc --out x lib.tk main.tk`
+  left `/tmp/tkc_proj_*` and the interfaces in it behind on every run. It is now removed
+  whether the build passes or fails. Folders left by earlier versions are not touched.
+  Test: C2789.
 - **`!` in a function whose result is a narrow integer builds** (127.722). In
   `f=g(x:i64):u8!$e{let q=r(x)!$e;<q}` (and `i8` to `i32`) the failure path returned a
   null pointer, so the build stopped with E9003. It returns 0 at the result's width, beside
