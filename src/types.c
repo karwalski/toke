@@ -3453,9 +3453,11 @@ static int arm_of_sum(Ctx *cx, const Node *arm) {
         && decl_spell(cx, scr, sp, sizeof sp, cn, sizeof cn, 0) && !strchr(sp, '!');
 }
 /* `let r=mut.0;if(c){r=xs.get(1)}`: r may still hold the plain value it began
- * with, so what is stored later is not said to be its type. */
+ * with, so what is stored later is not said to be its type.  An array or map
+ * is: `mut.0` only stands in for one, and nothing reads the 0 as a number. */
 static int begun_plain(Ctx *cx, const Type *it, const Type *st) {
-    return cx->settling && it && !shape_unknown(it, 0) && st && !names_a_type(st, 0);
+    return cx->settling && it && !shape_unknown(it, 0) && st && !names_a_type(st, 0)
+        && st->kind != TY_ARRAY && st->kind != TY_MAP;
 }
 static Type *std_array_ret(Ctx *cx, const Node *n, int depth);
 static const Type *nominal_of(Ctx *cx, const Node *e, const Type *t, int depth) {
@@ -14378,9 +14380,11 @@ static void settle_types(Ctx *cx, Node *n) {
     if (!shape_unknown(n->rtype, 0)) return;
     const Type *t = nominal_of(cx, n, n->rtype, 0);
     /* What a value is, not how a number is held: a `u64` from `y.len` made
-     * `mt f(){$ok:y y.len;$err:e 0-1}` print -1 as 18446744073709551615. */
+     * `mt f(){$ok:y y.len;$err:e 0-1}` print -1 as 18446744073709551615.
+     * An f64 is another matter: unnamed, its bits were read as an integer
+     * (127.767). */
     if (t && (t->kind == TY_STR || t->kind == TY_ARRAY || t->kind == TY_MAP
-              || t->kind == TY_STRUCT) && (!shape_unknown(t, 0) || names_a_type(t, 0)))
+              || t->kind == TY_STRUCT || t->kind == TY_F64) && (!shape_unknown(t, 0) || names_a_type(t, 0)))
         n->rtype = (Type *)t;
 }
 
