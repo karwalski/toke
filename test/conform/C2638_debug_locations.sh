@@ -132,8 +132,10 @@ EOP
 expect "7 a one-line program with columns past 65535 builds" "$(build w.tk)" "build=0 dbg=ok out= rc=9"
 
 DD=""
-for d in dwarfdump llvm-dwarfdump llvm-dwarfdump-{21,20,19,18,17,16,15,14}; do
-    if [ -z "${DD}" ] && command -v "$d" >/dev/null 2>&1; then DD="$d"; fi
+# 127.742: libdwarf installs another program named dwarfdump
+for d in "$(xcrun -f dwarfdump 2>/dev/null)" dwarfdump llvm-dwarfdump llvm-dwarfdump-{21,20,19,18,17,16,15,14}; do
+    if [ -z "${DD}" ] && [ -n "$d" ] && command -v "$d" >/dev/null 2>&1 \
+        && "$d" --version 2>/dev/null | grep -qi llvm; then DD="$d"; fi
 done
 if [ -n "${DD}" ]; then
     build a.tk -O0 >/dev/null
@@ -142,7 +144,7 @@ if [ -n "${DD}" ]; then
     expect "8 the binary's DWARF names the user functions" \
         "$(grep -cE 'DW_AT_name.*"(a_sq|tk_main)"' dw.txt)" "2"
 else
-    echo "NOTE case 8 not run: no dwarfdump on this host"
+    echo "NOTE case 8 not run: no LLVM dwarfdump on this host"
 fi
 
 printf 'm=e;\nf=main():i64{<4};\n' > e.tk
