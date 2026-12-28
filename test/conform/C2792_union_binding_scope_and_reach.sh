@@ -17,6 +17,7 @@
 #   - `r=bad(n);..;r=n;<r` was refused for the union r no longer holds, as was
 #     one assigned in a block that had returned (127.756).
 #   - `let r=mut.0;r=xs.get(1)` beside a str arm was refused as an i64 (127.757).
+#     Since 127.759 the assignment itself is the E4031: `"\(r)"` printed an address.
 #
 # WHAT IS ASSERTED.  Exact output at -O0 and -O2; --check of a 100-step chain
 #   within 10 s of processor time; what must stay refused is.
@@ -122,7 +123,7 @@ f=c(n:i64):i64!$str{let r=mut.0;if(n>3){r=bad(n);<mt r{$ok:v v;$err:e e.x}};<r};
 f=main():i64{
   io.println("\(mt a(8){$ok:v v;$err:e 0-1}) \(mt a(2){$ok:v v;$err:e 0-1})");
   io.println("\(mt b(8){$ok:v v;$err:e 0-1}) \(mt c(8){$ok:v v;$err:e 0-1}) \(mt c(1){$ok:v v;$err:e 0-1})");
-  let xs=@("p";"q");let r=mut.0;r=xs.get(1);
+  let xs=@("p";"q");let r=mut."";r=xs.get(1);
   io.println(mt bt(1){$ok:v v;$err:e r});
   <0
 };
@@ -142,6 +143,9 @@ done; done
 python3 - > chain.tk <<'E'
 print('m=chain;i=io:std.io;f=main():i64{let a0=1;' + ''.join(f'let a{i}=if(a0>0){{a{i-1}}}el{{a{i-1}}};' for i in range(1, 101)) + 'let x=mut.a100;x=3;io.println("\\(x)");<0};')
 E
+printf '%s' 'm=sv;i=io:std.io;f=main():i64{let xs=@("p";"q");let r=mut.0;r=xs.get(1);<0};' > sv.tk
+if "${TKC}" --check sv.tk 2>&1 | grep '"error_code":"E4031"' | grep -q "expected 'i64', got 'str'"; then ok "a str into mut.0 is refused (127.759)"
+else bad "a str into mut.0 is refused (127.759)"; fi
 if (ulimit -t 10; "${TKC}" --check chain.tk > b.log 2>&1); then ok "a chain of 100 two-branch copies checks in linear time"
 else bad "the chain did not check within 10 s of processor time"; fi
 # still refused: the union does reach the use
