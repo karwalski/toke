@@ -1335,6 +1335,13 @@ static const Node *in_tree_use(const Ctx *cx, const Node *use) {
     return use;
 }
 
+/* is_param where `use` stands: 0 when a local binding shadows it (127.751). */
+static int is_param_at(const Ctx *cx, const char *name, int nlen, const Node *use) {
+    if (!is_param(cx, name, nlen)) return 0;
+    const Node *b = tk_binder_at(cx->fn_node, cx->src, in_tree_use(cx, use), name, nlen, NULL);
+    return !b || b->kind == NODE_PARAM;
+}
+
 static const Node *local_in_force(const Ctx *cx, const char *name, int nlen,
                                   const Node *use) {
     if (!cx->fn_node || !use) return NULL;
@@ -1393,7 +1400,7 @@ static int cast_src_nonneg(Ctx *cx, const Node *e) {
     if (e->kind != NODE_IDENT || !cx->fn_node) return 0;
     const char *nm = cx->src + e->tok_start;
     int nl = e->tok_len;
-    if (is_param(cx, nm, nl)) return 0;
+    if (is_param_at(cx, nm, nl, e)) return 0;
     if (cx->armb_count > 0 && arm_bind_lookup(cx, nm, nl, e)) return 0;
     const Node *bn = find_binding_before(cx->fn_node, cx->src, nm, nl, e);
     /* 127.230 item 2: an immutable `let left=0` is now typed i64, so
@@ -6958,7 +6965,7 @@ static int stdlib_str_bound(Ctx *cx, const Node *recv) {
         || !cx->env->names) return 0;
     char nb[128]; TOKSTR(nb, cx->src, recv);
     int nlen = (int)strlen(nb);
-    if (!nlen || is_param(cx, nb, nlen)) return 0;
+    if (!nlen || is_param_at(cx, nb, nlen, recv)) return 0;
     if (arm_bind_lookup(cx, nb, nlen, recv)) return 0;   /* 127.195 */
     const Node *bn = find_binding_before(cx->fn_node, cx->src, nb, nlen, recv);
     if (!bn || bn->kind != NODE_BIND_STMT || bn->child_count != 2) return 0;
@@ -7040,7 +7047,7 @@ static Type *std_array_ret(Ctx *cx, const Node *n, int depth) {
         if (!cx->fn_node) return NULL;
         char nb[128]; TOKSTR(nb, cx->src, n);
         int nlen = (int)strlen(nb);
-        if (!nlen || is_param(cx, nb, nlen)) return NULL;
+        if (!nlen || is_param_at(cx, nb, nlen, n)) return NULL;
         if (arm_bind_lookup(cx, nb, nlen, n)) return NULL;
         const Node *bn = find_binding_before(cx->fn_node, cx->src, nb, nlen, n);
         if (!bn || bn->child_count != 2) return NULL;
@@ -8652,15 +8659,25 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
          * everywhere in the function — rejecting correct programs to fix
          * incorrect ones (AGENTS.md §2; 136.36 is the case study). A local
          * `let` that shadows a module-level function is a separate defect and
-         * is reported as one. */
+         * is reported as one.
+         *
+         * 127.751: the function's parameter answers only where it is the
+         * binding in force.  A `let`, loop variable or closure parameter of
+         * its name shadows it, and was typed as the parameter: a false E4031
+         * or E4036, or an i1 printed as a str (E9003). */
+        const Node *inner=NULL;
         if (cx->fn_node) {
             for (int pi=0;pi<cx->fn_node->child_count;pi++) {
                 const Node *pc=cx->fn_node->children[pi];
                 if (!pc) continue;
                 if (pc->kind==NODE_PARAM&&pc->child_count>0) {
                     char pn[128]; TOKSTR(pn,cx->src,pc->children[0]);
-                    if (strcmp(pn,nb)==0&&pc->child_count>1)
-                        return resolve_type(cx,pc->children[1]);
+                    if (strcmp(pn,nb)!=0||pc->child_count<2) continue;
+                    const Node *lb=tk_binder_at(cx->fn_node,cx->src,in_tree_use(cx,node),nb,nlen,NULL);
+                    if (lb&&lb->kind==NODE_PARAM) pc=lb;
+                    else if (lb&&lb->kind!=NODE_MATCH_ARM) { inner=lb; break; }
+                    return pc->child_count>1&&pc->children[1]
+                         ? resolve_type(cx,pc->children[1]) : mk_type(A,TY_UNKNOWN);
                 }
             }
         }
@@ -8671,7 +8688,7 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
          * module `f=base(..)` typed `base` as the function: a false E4031
          * "expected str, got func" on stdlib/path.tk (a file removed later,
          * 135.14). */
-        const Node *shadow=(d&&d->def_node)?local_in_force(cx,nb,nlen,node):NULL;
+        const Node *shadow=inner?inner:(d&&d->def_node)?local_in_force(cx,nb,nlen,node):NULL;
         /* 127.469: the lexical binder in force, searched from the enclosing
          * function or, outside one, from the module root.  A closure's own
          * parameter shadows the module declaration (`let ad=fn..;` then

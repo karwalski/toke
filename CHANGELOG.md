@@ -1042,6 +1042,13 @@ Tests: `C1860`–`C1866`, `D605`–`D608` (`6055e9ca`, `c79119a7`, `e5678505`, `
 
 ### Fixed — code generation
 
+- **A binding that shadows a parameter has its own type** (127.751). `v.len` in
+  `f=g(v:i64)..{if(c){let v="x";v.len}}` was E4036, `v+1` over a str parameter E4031, and a
+  bool over a str parameter E9003, because every use of the name was typed as the parameter.
+  Test: C2788.
+- **`<go(n)` where `go` is the function's own parameter calls the parameter** (127.750). It
+  was lowered as a self tail call: E9003, or endless recursion when the argument counts
+  agreed. Test: C2788.
 - **`!` in a function whose result is a narrow integer builds** (127.722). In
   `f=g(x:i64):u8!$e{let q=r(x)!$e;<q}` (and `i8` to `i32`) the failure path returned a
   null pointer, so the build stopped with E9003. It returns 0 at the result's width, beside

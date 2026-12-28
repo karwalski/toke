@@ -13245,9 +13245,12 @@ static void emit_stmt_ir(Ctx *c, const Node *n)
                 n->children[0]->children[0]->kind != NODE_FIELD_EXPR) {
                 char callee_name[256];
                 tok_cp(c->src, n->children[0]->children[0], callee_name, sizeof callee_name);
+                /* 127.750: `<go(n)` where go is a parameter or local of
+                 * function type calls that value, not the function go. */
+                int shadowed = name_is_local(c, callee_name);
                 if (!strcmp(callee_name, "main")) strcpy(callee_name, "tk_main");
                 mangle_fn_name(c, callee_name, sizeof callee_name);
-                if (!strcmp(callee_name, c->cur_fn_name)) {
+                if (!shadowed && !strcmp(callee_name, c->cur_fn_name)) {
                     /* Tail-recursive call — emit musttail call fastcc */
                     const Node *call = n->children[0];
                     const FnSig *callee = lookup_fn(c, callee_name);
