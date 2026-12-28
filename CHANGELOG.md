@@ -1092,6 +1092,10 @@ Tests: `C1860`–`C1866`, `D605`–`D608` (`6055e9ca`, `c79119a7`, `e5678505`, `
   the binding. So does a binding's layout: an array that shadowed a map was read as the map
   (a trap, or `false` for `true`), and a record shadowed by a number lost its fields after
   the block (E4034 on a correct program). Test: C2787.
+- **Two tasks that release one std handle at the same moment release it once** (127.746).
+  `str.done`, `csv.close`, `zip.close`, `pdf.close` and `xlsx.close` looked the handle up
+  and dropped it in two steps, so both could free it. `tk_handle_take` does it in one.
+  Test C2794.
 - **The emitter is told the types the checker judges by** (127.731). Arrays and maps of
   another module's records, and arrays made of `s.split` results, were left untyped and
   their use guessed: `q.mp().get("k")` trapped RT003, `q.arr()+q.arr()` added two

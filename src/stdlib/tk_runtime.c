@@ -1150,11 +1150,10 @@ static void hreg_free_slot(uint32_t i, size_t b)
     g_hreg.free_head = i + 1u;
 }
 
-int tk_handle_drop(const void *p)
+/* tk_handle_drop's work.  Lock held. */
+static int hreg_drop(const void *p)
 {
-    if (!p) return 0;
     int was = 0, views = 0;
-    hreg_lock();
     size_t b = hreg_find(p);
     if (b != g_hreg.icap) {
         views = g_hreg.slots[g_hreg.index[b] - 1].has_views;
@@ -1169,6 +1168,31 @@ int tk_handle_drop(const void *p)
         if (vb != g_hreg.icap) hreg_free_slot(i, vb);
     }
     __atomic_add_fetch(&g_hreg_gen, 1, __ATOMIC_RELEASE);
+    return was;
+}
+
+int tk_handle_drop(const void *p)
+{
+    if (!p) return 0;
+    hreg_lock();
+    int was = hreg_drop(p);
     hreg_unlock();
     return was;
+}
+
+/* 127.746: the table alone decides, never the thread's lookup cache. */
+void *tk_handle_take(int kind, int64_t tok)
+{
+    uint64_t u = (uint64_t)tok;
+    uint32_t serial = (uint32_t)(u >> 32), lo = (uint32_t)(u & 0xffffffffu);
+    void *p = NULL;
+    if (serial == 0 || lo == 0) return NULL;
+    hreg_lock();
+    if (lo - 1u < g_hreg.n && g_hreg.slots[lo - 1u].serial == serial
+        && g_hreg.slots[lo - 1u].kind == (uint16_t)kind) {
+        p = g_hreg.slots[lo - 1u].p;
+        (void)hreg_drop(p);
+    }
+    hreg_unlock();
+    return p;
 }

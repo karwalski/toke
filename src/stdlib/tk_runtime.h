@@ -233,9 +233,8 @@ void tk_clos_release(int64_t v);
  *     glue directly (std.vec), or an object C callbacks hand to toke.  An
  *     address-keyed kind must not gain a release call that frees it: a
  *     dropped address is accepted again once malloc reuses it (138.45
- *     review).  tls.close, vecstore.close and csv.close drop their records
- *     but keep them allocated (138.61, 138.64, 138.63), so the address is
- *     never reused.
+ *     review).  tls.close and vecstore.close drop their records but keep them
+ *     allocated (138.61, 138.64), so the address is never reused.
  * Registering an address again is idempotent (the same token, for a token
  * kind).  tk_handle_drop forgets one. */
 enum {
@@ -274,6 +273,12 @@ void   *tk_handle_addr(int kind, int64_t v);
 /* Forget p (any kind) and every view adopted with p as its owner.  1 when p
  * was registered. */
 int     tk_handle_drop(const void *p);
+/* 127.746: tk_handle_token and tk_handle_drop in one step, for a call that
+ * releases the object.  Of two tasks that release one token at the same
+ * moment, one gets the object and the other NULL; a lookup followed by a drop
+ * gave it to both, and both freed it.  An address-keyed kind has no token:
+ * its release goes ahead only if tk_handle_drop answered 1. */
+void   *tk_handle_take(int kind, int64_t tok);
 
 /* 138.61: a std record that a program may also write as a record literal
  * ($dbrow, $imgbuf, $httpclient) cannot be checked against the registry --
