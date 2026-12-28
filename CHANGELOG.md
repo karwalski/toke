@@ -1083,6 +1083,15 @@ Tests: `C1860`–`C1866`, `D605`–`D608` (`6055e9ca`, `c79119a7`, `e5678505`, `
 - **The result of a call can be called where it stands** (127.713). `mk(2)()` stopped the
   build with E9003, and with one argument, `mk(2)(5)` or `fs.get(0)(4)`, the program built
   and answered the argument. All three call the function value. Test: C2702.
+- **An error bound inside a closure keeps its message** (127.752). After later failures
+  `mt r {..$err:e e.msg}` in a closure printed the message of one of them. Test: C2790.
+- **One name bound to a str array in one block and another array in a second block reads
+  each correctly** (127.747). `if(a){let v=ss();..};if(b){let v=ns();..}` with
+  `ss():@($str)` and `ns():@(i64)` checked clean and crashed (exit 139), in 3.2.0 too: the
+  proof that an array holds strs was kept by name for the whole function. It now belongs to
+  the binding. So does a binding's layout: an array that shadowed a map was read as the map
+  (a trap, or `false` for `true`), and a record shadowed by a number lost its fields after
+  the block (E4034 on a correct program). Test: C2787.
 - **`!` in a function whose result is a narrow integer builds** (127.722). In
   `f=g(x:i64):u8!$e{let q=r(x)!$e;<q}` (and `i8` to `i32`) the failure path returned a
   null pointer, so the build stopped with E9003. It returns 0 at the result's width, beside

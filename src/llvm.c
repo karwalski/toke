@@ -223,7 +223,13 @@ typedef struct SctInfo { const Node *task; int nslot; SctSlot *slot; } SctInfo;
  *            failure (C375 check 6), so the box passes through like a slot
  *            wrapper's. */
 typedef struct { int cur_err, reraise, trap, zok; char from[NAME_BUF], to[NAME_BUF]; } PropClass;
-typedef struct { FILE *out; const char *src; Arena *arena; int tmp, str_idx, lbl; int term; int break_lbl; FnSig *fns; int fn_count; int fn_cap; PtrLocal *ptrs; int ptr_count; int ptr_cap; StructInfo *structs; int struct_count; int struct_cap; const char *cur_fn_ret; ImportAlias *imports; int import_count; int import_cap; LocalType *locals; int local_count; int local_cap; GlobalVar *globals; int global_count; int global_cap; NameAlias *aliases; int alias_count; int alias_cap; int name_scope; char *str_globals; int str_globals_len; int str_globals_cap; /* 138.14: grown on demand — a fixed 64 KB buffer cut the IR inside a constant and toke exited 0 */ int str_globals_oom; char cur_fn_name[NAME_BUF]; char cur_fn_err[NAME_BUF]; /* 114.41: current fn's T!$E error type name, or "" */ int cur_fn_err_is_ok; /* 127.700: the current fn is `T!T` with T a scalar or str (fn_err_is_ok) */ int err_box_pending; /* 127.109: the next struct/sum box emitted is THIS fn's error box -> allocate it from the per-thread error buffer, not malloc */ char fwd_decls[TKC_FWD_DECL_SIZE]; int fwd_decls_len; int max_iters; int loop_guard_idx; /* Debug metadata (Story 76.1.5) */ int debug; int dbg_next; int dbg_file; int dbg_cu; int cur_fn_dbg; int dbg_line, dbg_col; /* 127.667: the location the last marker set */ char dbg_source_file[256]; char dbg_source_dir[512]; /* Closure support (Story 76.1.9c) */ NameEnv *names; int closure_idx; char lifted_buf[TKC_LIFTED_BUF_SIZE]; int lifted_len; /* FFI diagnostic (Story 76.1.2d) */ const char *source_file; /* Symbol mangling: module path prefix for function names */ char module_prefix[256]; /* -I search paths for .tki lookup (Story 81b.8) */ const char **search_paths; int search_path_count; /* 114.18/ADR-0006: per-function set of linearly-owned array locals eligible for in-place mutation */ char linear_arr[64][NAME_BUF]; int linear_arr_count; /* 127.108: the module's AST root and the function under analysis, so la_bad_use can consult a user callee's body */ const Node *la_prog; const Node *la_fn; /* 126.8: mut array locals proven to hold strings (mut.@() + string append/assign) → tag @str */ char str_arr[64][NAME_BUF]; int str_arr_count; /* 127.10: let-bound locals proven (by RHS shape) to hold a str; feeds rhs_proves_str_array */ char str_loc[64][NAME_BUF]; int str_loc_count; /* 124.0a: closure lowering — deferred lifted-fn defs + closure-bound-local signatures */ const Node *pend_clos[512]; int pend_clos_count; char (*clos_lname)[NAME_BUF]; const Node **clos_lnode; int *clos_lser; int clos_lcount; int clos_lcap; /* 127.224 item 8: grown on demand — a fixed 64 dropped the 65th closure-bound local in a module, whose call then lowered as its argument (silent wrong value) */ /* 135.16: let-bound fallible values.  The gates that decide whether an ok/err match discriminates on the error channel (114.53/54/55), on the void status word (127.95), or on the value sentinel only ever inspected the `mt` scrutinee WHEN IT WAS A CALL, so `let r=f(); mt r` silently fell back to the sentinel and reported an ok value of 0 as a failure.  A fallible initialiser now records its convention here AND snapshots @tk_current_error into `fall_slot` at the binding, because the global is live state: any later fallible call would overwrite it before the `mt` ran. */ char (*fall_name)[NAME_BUF]; char (*fall_slot)[NAME_BUF]; char (*fall_errty)[NAME_BUF]; unsigned char *fall_uce; /* 127.665: the binding's `!` classification (classify_propagate on the RHS, at the binding), so `let r=f(); r!$e` decides as `f()!$e` does */ PropClass *fall_prop; int fall_count; int fall_cap; /* 127.725: grown on the arena; past a fixed 128 a binding fell back to the value sentinel and lost its error */ /* 124.0c: locals bound to a function reference (`let g=&add`), per function, so `g(args)` lowers as an indirect call through the stored pointer rather than a call of a global named @g */ char (*fref_lname)[NAME_BUF]; const Node **fref_lnode; int fref_lcount; int fref_lcap; /* closure-bound locals are keyed by the f= they were bound in: clos_lser[i] is that function's serial, fn_serial the current one, in_lifted set while a lifted closure body is emitted */ int fn_serial; int in_lifted; /* 124.0c item 3: closure-bound lets of the current f= whose env is released at its exits (see compute_closure_releases) */ const Node *crel_init[TKC_CREL_MAX]; int crel_count; /* 124.0c item 3: the LLVM name each slot's binding got, so an assignment finds its slot */ char crel_lname[TKC_CREL_MAX][NAME_BUF]; /* 124.0c item 3: locals of the current function that hold a function value (LLVM names), and the one name read in a borrowing position (emit_borrowed) */ char (*fnv_name)[NAME_BUF]; int fnv_count; int fnv_cap; const Node *fnv_borrow; /* 127.245: `<mt ..` in a T!$E fn whose arms yield the error value: that match, and the type its result slot got */ const Node *mt_ret_match; const char *mt_ret_ty; int ret_is_err; /* 127.722: the next `<x` emitted is a failure, x its payload (mt_err_return) */ /* 127.252 (1): demand past the max_locals caps (pointer locals, local types, name aliases) in the current function, reported ONCE at its end by locals_cap_flush -- previously one unlocated E9010 per overflowing local. lov_name dedupes overflowing local-type names so a re-set name is not counted twice; past TKC_LOV_NAMES distinct names the count stops growing, so the reported need stays a lower bound. */ int ptr_over, local_over, alias_over; char lov_name[TKC_LOV_NAMES][NAME_BUF]; int lov_count; /* 127.310: the module's own source, which a constant's literal lives in (c->src is swapped while a string interpolation is lowered) */ const char *mod_src; /* 127.548: the C-ABI adapters (__tk_fvc_<key>) the array combinators (and the task thunks, 127.571) were handed in this module, emitted once each at the module tail */ char (*fvc_key)[32]; int fvc_count; int fvc_cap; /* 127.236: the return slot (runtime-abi.md §5.1).  rs_on: the function being emitted is the body of a @<name>.rs entry point, whose %__rs.arg is the caller's slot (or null); rs_si: its return type; rs_lit: the `<$T{..}` literal about to be built into the slot; rs_nodes/rs_fwd: the call sites of this function proven to own a slot (rs_fwd 1 = forward %__rs.arg); rs_used: emit @__tk_rs_box at the module tail */ int rs_on; const StructInfo *rs_si; const Node *rs_lit; const Node **rs_nodes; unsigned char *rs_fwd; int rs_n; int rs_cap; int rs_used; /* 127.632: uns_tmp[t] is 1 when temporary t holds an unsigned narrow value (emit_expr); grown on the arena */ unsigned char *uns_tmp; int uns_cap; /* 127.571 (ADR-0017): the scope registers (%tN of tk_sc_open) of the sc blocks open at the emission point, innermost last; how many were open where the innermost enclosing loop began (a `br` closes the ones above); the task thunks pending emission; and, while a thunk body is emitted, the thunk, whose env_* operands are read from its environment instead of evaluated */ int *sc_stack; int sc_depth; int sc_cap; int sc_loop_base; struct SctInfo **sct; int sct_count; int sct_cap; const struct SctInfo *sct_cur; int *sct_reg; } Ctx;
+/* 127.747: facts about one binding (a let, mut, parameter, loop or arm node).
+ * They were kept by source name for a whole function, so two bindings of one
+ * name in separate blocks shared them. */
+enum { BF_STR = 1, BF_STR_ARR = 2, BF_ELEM_MIXED = 4 };
+typedef struct { const Node *bind; int flags; const char *elem; /* the struct every self-append stores (135.20) */ } BindFact;
+typedef struct { const Node *name; const Node *bind; } BindScope;
+typedef struct { FILE *out; const char *src; Arena *arena; int tmp, str_idx, lbl; int term; int break_lbl; FnSig *fns; int fn_count; int fn_cap; PtrLocal *ptrs; int ptr_count; int ptr_cap; StructInfo *structs; int struct_count; int struct_cap; const char *cur_fn_ret; ImportAlias *imports; int import_count; int import_cap; LocalType *locals; int local_count; int local_cap; GlobalVar *globals; int global_count; int global_cap; NameAlias *aliases; int alias_count; int alias_cap; int name_scope; char *str_globals; int str_globals_len; int str_globals_cap; /* 138.14: grown on demand — a fixed 64 KB buffer cut the IR inside a constant and toke exited 0 */ int str_globals_oom; char cur_fn_name[NAME_BUF]; char cur_fn_err[NAME_BUF]; /* 114.41: current fn's T!$E error type name, or "" */ int cur_fn_err_is_ok; /* 127.700: the current fn is `T!T` with T a scalar or str (fn_err_is_ok) */ int err_box_pending; /* 127.109: the next struct/sum box emitted is THIS fn's error box -> allocate it from the per-thread error buffer, not malloc */ char fwd_decls[TKC_FWD_DECL_SIZE]; int fwd_decls_len; int max_iters; int loop_guard_idx; /* Debug metadata (Story 76.1.5) */ int debug; int dbg_next; int dbg_file; int dbg_cu; int cur_fn_dbg; int dbg_line, dbg_col; /* 127.667: the location the last marker set */ char dbg_source_file[256]; char dbg_source_dir[512]; /* Closure support (Story 76.1.9c) */ NameEnv *names; int closure_idx; char lifted_buf[TKC_LIFTED_BUF_SIZE]; int lifted_len; /* FFI diagnostic (Story 76.1.2d) */ const char *source_file; /* Symbol mangling: module path prefix for function names */ char module_prefix[256]; /* -I search paths for .tki lookup (Story 81b.8) */ const char **search_paths; int search_path_count; /* 114.18/ADR-0006: per-function set of linearly-owned array locals eligible for in-place mutation */ char linear_arr[64][NAME_BUF]; int linear_arr_count; /* 127.108: the module's AST root and the function under analysis, so la_bad_use can consult a user callee's body */ const Node *la_prog; const Node *la_fn; /* 126.8, 127.10, 127.747: what each binding is proven to hold, keyed by its node (compute_bind_facts); bf_env is the scope chain while that walk runs */ BindFact *bf_tab; int bf_count, bf_cap; BindScope *bf_env; int bf_depth, bf_env_cap; /* 124.0a: closure lowering — deferred lifted-fn defs + closure-bound-local signatures */ const Node *pend_clos[512]; int pend_clos_count; char (*clos_lname)[NAME_BUF]; const Node **clos_lnode; int *clos_lser; int clos_lcount; int clos_lcap; /* 127.224 item 8: grown on demand — a fixed 64 dropped the 65th closure-bound local in a module, whose call then lowered as its argument (silent wrong value) */ /* 135.16: let-bound fallible values.  The gates that decide whether an ok/err match discriminates on the error channel (114.53/54/55), on the void status word (127.95), or on the value sentinel only ever inspected the `mt` scrutinee WHEN IT WAS A CALL, so `let r=f(); mt r` silently fell back to the sentinel and reported an ok value of 0 as a failure.  A fallible initialiser now records its convention here AND snapshots @tk_current_error into `fall_slot` at the binding, because the global is live state: any later fallible call would overwrite it before the `mt` ran. */ char (*fall_name)[NAME_BUF]; char (*fall_slot)[NAME_BUF]; char (*fall_errty)[NAME_BUF]; unsigned char *fall_uce; /* 127.665: the binding's `!` classification (classify_propagate on the RHS, at the binding), so `let r=f(); r!$e` decides as `f()!$e` does */ PropClass *fall_prop; int fall_count; int fall_cap; /* 127.725: grown on the arena; past a fixed 128 a binding fell back to the value sentinel and lost its error */ /* 124.0c: locals bound to a function reference (`let g=&add`), per function, so `g(args)` lowers as an indirect call through the stored pointer rather than a call of a global named @g */ char (*fref_lname)[NAME_BUF]; const Node **fref_lnode; int fref_lcount; int fref_lcap; /* closure-bound locals are keyed by the f= they were bound in: clos_lser[i] is that function's serial, fn_serial the current one, in_lifted set while a lifted closure body is emitted */ int fn_serial; int in_lifted; /* 124.0c item 3: closure-bound lets of the current f= whose env is released at its exits (see compute_closure_releases) */ const Node *crel_init[TKC_CREL_MAX]; int crel_count; /* 124.0c item 3: the LLVM name each slot's binding got, so an assignment finds its slot */ char crel_lname[TKC_CREL_MAX][NAME_BUF]; /* 124.0c item 3: locals of the current function that hold a function value (LLVM names), and the one name read in a borrowing position (emit_borrowed) */ char (*fnv_name)[NAME_BUF]; int fnv_count; int fnv_cap; const Node *fnv_borrow; /* 127.245: `<mt ..` in a T!$E fn whose arms yield the error value: that match, and the type its result slot got */ const Node *mt_ret_match; const char *mt_ret_ty; int ret_is_err; /* 127.722: the next `<x` emitted is a failure, x its payload (mt_err_return) */ /* 127.252 (1): demand past the max_locals caps (pointer locals, local types, name aliases) in the current function, reported ONCE at its end by locals_cap_flush -- previously one unlocated E9010 per overflowing local. lov_name dedupes overflowing local-type names so a re-set name is not counted twice; past TKC_LOV_NAMES distinct names the count stops growing, so the reported need stays a lower bound. */ int ptr_over, local_over, alias_over; char lov_name[TKC_LOV_NAMES][NAME_BUF]; int lov_count; /* 127.310: the module's own source, which a constant's literal lives in (c->src is swapped while a string interpolation is lowered) */ const char *mod_src; /* 127.548: the C-ABI adapters (__tk_fvc_<key>) the array combinators (and the task thunks, 127.571) were handed in this module, emitted once each at the module tail */ char (*fvc_key)[32]; int fvc_count; int fvc_cap; /* 127.236: the return slot (runtime-abi.md §5.1).  rs_on: the function being emitted is the body of a @<name>.rs entry point, whose %__rs.arg is the caller's slot (or null); rs_si: its return type; rs_lit: the `<$T{..}` literal about to be built into the slot; rs_nodes/rs_fwd: the call sites of this function proven to own a slot (rs_fwd 1 = forward %__rs.arg); rs_used: emit @__tk_rs_box at the module tail */ int rs_on; const StructInfo *rs_si; const Node *rs_lit; const Node **rs_nodes; unsigned char *rs_fwd; int rs_n; int rs_cap; int rs_used; /* 127.632: uns_tmp[t] is 1 when temporary t holds an unsigned narrow value (emit_expr); grown on the arena */ unsigned char *uns_tmp; int uns_cap; /* 127.571 (ADR-0017): the scope registers (%tN of tk_sc_open) of the sc blocks open at the emission point, innermost last; how many were open where the innermost enclosing loop began (a `br` closes the ones above); the task thunks pending emission; and, while a thunk body is emitted, the thunk, whose env_* operands are read from its environment instead of evaluated */ int *sc_stack; int sc_depth; int sc_cap; int sc_loop_base; struct SctInfo **sct; int sct_count; int sct_cap; const struct SctInfo *sct_cur; int *sct_reg; } Ctx;
 
 /*
  * box_alloc (127.109) — which allocator the box about to be emitted comes
@@ -571,18 +577,23 @@ static void scope_end(Ctx *c, const ScopeMark *m, const Node *list, const Node *
  * mark_ptr_with_type, indicating it should be loaded/stored as "i8*"
  * rather than "i64".
  */
-/* 138.38: the registries below are keyed by the LLVM name a binding was
- * given (make_unique_name), but many readers ask with the toke spelling.
- * Since 138.38 every digit-ending name is aliased on first use (m1 -> m1.N),
- * so a toke-spelled lookup of such a binding would miss and fall to a
- * default (an i64 slot, "not a map"), miscompiling `m1=m1.set(k;v)` as an
- * array store.  A miss on the spelling is therefore retried under the alias
- * currently in force -- the slot emit_expr loads.  A hit on the spelling is
- * kept exactly as before, so no lookup that already answered changes. */
-static const char *get_llvm_name(Ctx *c, const char *toke_name);
-static const char *reg_alias(Ctx *c, const char *name) {
-    const char *ln = get_llvm_name(c, name);
-    return (ln && ln != name && strcmp(ln, name)) ? ln : NULL;
+/* 138.38, 127.747: the registries below are keyed by the LLVM name a binding
+ * was given (make_unique_name), but many readers ask with the toke spelling.
+ * The spelling means the binding in force, so when that one is aliased the
+ * answer is its entry or nothing, never the entry of an outer binding of the
+ * same name: `let v=@("k":1);if(c){let v=ns();v.get(0)}` read the inner array
+ * as the outer map.  An alias not registered yet is
+ * being bound: its initialiser still reads the binding before it. */
+static const char *reg_key(Ctx *c, const char *name) {
+    for (int a = c->alias_count - 1; a >= 0; a--) {
+        if (strcmp(c->aliases[a].toke_name, name)) continue;
+        const char *ln = c->aliases[a].llvm_name;
+        for (int i = 0; i < c->local_count; i++)
+            if (!strcmp(c->locals[i].name, ln)) return ln;
+        for (int i = 0; i < c->ptr_count; i++)
+            if (!strcmp(c->ptrs[i].name, ln)) return ln;
+    }
+    return name;
 }
 /* 127.714: std.vec's $vechandle, not a type of that name the program has. */
 static int is_std_vechandle(const char *st) {
@@ -597,9 +608,7 @@ static int is_ptr_local_raw(Ctx *c, const char *name) {
     return 0;
 }
 static int is_ptr_local(Ctx *c, const char *name) {
-    if (is_ptr_local_raw(c, name)) return 1;
-    const char *al = reg_alias(c, name);           /* 138.38 */
-    return al ? is_ptr_local_raw(c, al) : 0;
+    return is_ptr_local_raw(c, reg_key(c, name));
 }
 /*
  * is_map_var — Return 1 if `name` was registered as a map-type local
@@ -607,13 +616,12 @@ static int is_ptr_local(Ctx *c, const char *name) {
  * Map locals use the sentinel struct_type "__map__".
  */
 static int is_map_var(Ctx *c, const char *name) {
+    name = reg_key(c, name);
     for (int i = 0; i < c->ptr_count; i++)
         if (!strcmp(c->ptrs[i].name, name) &&
             /* 127.41: "__map__" or the int-keyed variant "__map__i" */
             !strncmp(c->ptrs[i].struct_type, "__map__", 7)) return 1;
-    if (is_ptr_local_raw(c, name)) return 0;
-    const char *al = reg_alias(c, name);           /* 138.38 */
-    return al ? is_map_var(c, al) : 0;
+    return 0;
 }
 /*
  * ptr_local_struct_type — Return the toke struct type name associated with
@@ -622,12 +630,11 @@ static int is_map_var(Ctx *c, const char *name) {
  * their struct layout for field-index resolution.
  */
 static const char *ptr_local_struct_type(Ctx *c, const char *name) {
+    name = reg_key(c, name);
     for (int i = 0; i < c->ptr_count; i++)
         if (!strcmp(c->ptrs[i].name, name) && c->ptrs[i].struct_type[0])
             return c->ptrs[i].struct_type;
-    if (is_ptr_local_raw(c, name)) return NULL;
-    const char *al = reg_alias(c, name);           /* 138.38 */
-    return al ? ptr_local_struct_type(c, al) : NULL;
+    return NULL;
 }
 
 /* ── 114.44: module-level mutable globals ──────────────────────────── */
@@ -11296,11 +11303,10 @@ static void locals_cap_flush(Ctx *c, const Node *at, const char *what) {
  * ultimate default.
  */
 static const char *get_local_type(Ctx *c, const char *name) {
+    name = reg_key(c, name);                       /* 127.747 */
     for (int i = 0; i < c->local_count; i++)
         if (!strcmp(c->locals[i].name, name)) return c->locals[i].ty;
     if (is_ptr_local_raw(c, name)) return "i8*";
-    const char *al = reg_alias(c, name);           /* 138.38: see is_ptr_local */
-    if (al) return get_local_type(c, al);
     return "i64";
 }
 
@@ -12857,22 +12863,51 @@ static int la_local_linear_in(Ctx *c, const Node *fn, const char *y, int depth) 
  * (string-literal array append/concat) and `x = <fn returning @str/@$str>`.
  * Purely syntactic + FnSig, so it is safe to run before codegen. */
 /* 127.10: is `e` a string value by shape — a literal (interpolation included),
- * a let-bound name proven str (c->str_loc), a checker-typed str, or anything
+ * a let-bound name proven str (BF_STR), a checker-typed str, or anything
  * expr_struct_type tags $str (stdlib / instance / user-fn call results, .get
  * on a @str array). This runs before the function body is emitted, so it
  * cannot consult the ptr-local registry. */
-static int is_str_loc(Ctx *c, const char *name) {
-    for (int i = 0; i < c->str_loc_count; i++)
-        if (!strcmp(c->str_loc[i], name)) return 1;
-    return 0;
+static unsigned bf_slot(const BindFact *tab, int cap, const Node *bind) {
+    unsigned h = (unsigned)(((uintptr_t)bind >> 4) * 2654435761u) & (unsigned)(cap - 1);
+    while (tab[h].bind && tab[h].bind != bind) h = (h + 1) & (unsigned)(cap - 1);
+    return h;
 }
-static int is_str_arr(Ctx *c, const char *name);
+static const BindFact *bind_fact(const Ctx *c, const Node *bind) {
+    if (!c->bf_cap || !bind) return NULL;
+    const BindFact *f = &c->bf_tab[bf_slot(c->bf_tab, c->bf_cap, bind)];
+    return f->bind ? f : NULL;
+}
+/* The entry for `bind`, made when missing; NULL when memory runs out. */
+static BindFact *bind_fact_add(Ctx *c, const Node *bind) {
+    if (c->bf_count * 2 >= c->bf_cap) {
+        int nc = c->bf_cap ? c->bf_cap * 2 : 64;
+        BindFact *nt = (BindFact *)calloc((size_t)nc, sizeof *nt);
+        if (!nt) return NULL;
+        for (int i = 0; i < c->bf_cap; i++)
+            if (c->bf_tab[i].bind) nt[bf_slot(nt, nc, c->bf_tab[i].bind)] = c->bf_tab[i];
+        free(c->bf_tab);
+        c->bf_tab = nt; c->bf_cap = nc;
+    }
+    BindFact *f = &c->bf_tab[bf_slot(c->bf_tab, c->bf_cap, bind)];
+    if (!f->bind) { f->bind = bind; c->bf_count++; }
+    return f;
+}
+/* The binding `name` refers to at the walk's current point, or NULL. */
+static const Node *bf_resolve(Ctx *c, const char *name) {
+    for (int i = c->bf_depth - 1; i >= 0; i--)
+        if (la_ident_is(c, c->bf_env[i].name, name)) return c->bf_env[i].bind;
+    return NULL;
+}
+static int bf_name_has(Ctx *c, const char *name, int flag) {
+    const BindFact *f = bind_fact(c, bf_resolve(c, name));
+    return f && (f->flags & flag);
+}
 static int expr_is_str_value(Ctx *c, const Node *e) {
     if (!e) return 0;
     if (e->kind == NODE_STR_LIT) return 1;
     if (e->kind == NODE_IDENT) {
         char nb[NAME_BUF]; tok_cp(c->src, e, nb, sizeof nb);
-        if (is_str_loc(c, nb)) return 1;
+        if (bf_name_has(c, nb, BF_STR)) return 1;
     }
     if (e->rtype && e->rtype->kind == TY_STR) return 1;
     const char *st = expr_struct_type(c, e);
@@ -12920,23 +12955,16 @@ static int rhs_proves_str_array(Ctx *c, const Node *rhs) {
                                 : (rhs->child_count >= 2 ? rhs->children[1] : NULL);
             if (expr_is_str_value(c, e)) return 1;
             if (!imp && rhs->children[0]->children[0]->kind == NODE_IDENT &&
-                is_str_arr(c, al)) return 1;
+                bf_name_has(c, al, BF_STR_ARR)) return 1;
             if (imp && rhs->child_count >= 2 && rhs->children[1]->kind == NODE_IDENT) {
                 char rn[NAME_BUF]; tok_cp(c->src, rhs->children[1], rn, sizeof rn);
-                if (is_str_arr(c, rn)) return 1;
+                if (bf_name_has(c, rn, BF_STR_ARR)) return 1;
             }
         }
     }
     return 0;
 }
 
-/* Populate c->str_arr: mut array locals that are assigned/appended a string
- * value somewhere in the function. A `let x=mut.@()` (empty ⇒ typed "@i64" by
- * default) is then tagged "@str" at its binding so `x.get(i)` resolves to $str
- * regardless of statement order — fixes `\(x.get(i))` rendering a pointer.
- * 127.10: first collects c->str_loc (let-bound names whose RHS is a string by
- * shape) so `let line="\(i)"; a=a.append(line)` proves `a`; both sets are
- * grown to a fixed point because a binding may name an earlier one. */
 /*
  * ── 124.0c item 3: releasing a bound function value ────────────────────
  *
@@ -13098,92 +13126,102 @@ static char *close_sc_scopes(const char *buf, long len, long *out_len, int *oom)
     return out;
 }
 
-static void compute_str_arrays(Ctx *c, const Node *fn) {
-    c->str_arr_count = 0;
-    c->str_loc_count = 0;
-    const Node *body = NULL;
-    for (int i = 0; i < fn->child_count; i++)
-        if (fn->children[i]->kind == NODE_STMT_LIST) { body = fn->children[i]; break; }
-    if (!body) return;
-    for (int pass = 0; pass < 4; pass++) {
-        int added = 0;
-        const Node *stack[512]; int sp = 0; stack[sp++] = body;
-        while (sp > 0) {
-            const Node *n = stack[--sp]; if (!n) continue;
-            if ((n->kind == NODE_BIND_STMT || n->kind == NODE_MUT_BIND_STMT) &&
-                n->child_count >= 2 && n->children[0]->kind == NODE_IDENT) {
-                const Node *rhs = (n->child_count >= 3 && n->children[2]) ? n->children[2]
-                                                                           : n->children[1];
-                char x[NAME_BUF]; tok_cp(c->src, n->children[0], x, sizeof x);
-                if (!is_str_loc(c, x) && c->str_loc_count < 64 && expr_is_str_value(c, rhs)) {
-                    snprintf(c->str_loc[c->str_loc_count], NAME_BUF, "%s", x);
-                    c->str_loc_count++; added = 1;
-                }
-            }
-            for (int i = 0; i < n->child_count && sp < 510; i++)
-                if (n->children[i]) stack[sp++] = n->children[i];
-        }
-        if (!added) break;
-    }
-    for (int pass = 0; pass < 4; pass++) {
-        int added = 0;
-        const Node *stack[512]; int sp = 0; stack[sp++] = body;
-        while (sp > 0) {
-            const Node *n = stack[--sp]; if (!n) continue;
-            if ((node_assigns(n) || n->kind == NODE_BIND_STMT ||     /* 127.289 */
-                 n->kind == NODE_MUT_BIND_STMT) && n->child_count >= 2 &&
-                n->children[0]->kind == NODE_IDENT) {
-                const Node *rhs = (n->child_count >= 3 && n->children[2]) ? n->children[2]
-                                                                           : n->children[1];
-                if (rhs_proves_str_array(c, rhs)) {
-                    char x[NAME_BUF]; tok_cp(c->src, n->children[0], x, sizeof x);
-                    int known = 0;
-                    for (int k = 0; k < c->str_arr_count; k++)
-                        if (!strcmp(c->str_arr[k], x)) { known = 1; break; }
-                    if (!known && c->str_arr_count < 64) {
-                        snprintf(c->str_arr[c->str_arr_count], NAME_BUF, "%s", x);
-                        c->str_arr_count++; added = 1;
-                    }
-                }
-            }
-            for (int i = 0; i < n->child_count && sp < 510; i++)
-                if (n->children[i]) stack[sp++] = n->children[i];
-        }
-        if (!added) break;
-    }
+/* 135.20 item 4: the struct a self-append `x=x.append(E)` / `x=x.push(E)`
+ * stores, when E is a struct literal.  A `mut.@()` accumulator whose every
+ * self-append agrees on it is tagged "@<Struct>" like an array literal of
+ * structs (136.28), so `q.get(0).fields` resolves its layout instead of
+ * falling to the field-owner search.  0: `rhs` is no self-append. */
+static int accum_elem(Ctx *c, const Node *rhs, const char *x, const char **elem) {
+    char m[NAME_BUF];
+    if (!la_self_update_call(c, rhs, x, m) || !strcmp(m, "set") || rhs->child_count < 2) return 0;
+    const Node *e = rhs->children[1];
+    const char *sn = e && e->kind == NODE_STRUCT_LIT ? expr_struct_type(c, e) : NULL;
+    const StructInfo *si = sn ? lookup_struct(c, sn) : NULL;
+    *elem = si ? si->name : NULL;
+    return 1;
 }
 
-/* 135.20 item 4: the struct every self-append `x=x.append(E)` /
- * `x=x.push(E)` of `x` in `n` stores, when each E is a struct literal of the
- * same registered struct; "" when none is found, NULL on any disagreement or
- * a non-literal element.  A `mut.@()` accumulator built this way is then
- * tagged "@<Struct>" like an array literal of structs (136.28), so
- * `q.get(0).fields` resolves its layout instead of falling to the
- * field-owner search. */
-static const char *accum_struct_elem(Ctx *c, const Node *n, const char *x, const char *acc) {
-    if (!n || !acc) return acc;
-    if (node_assigns(n) && n->child_count >= 2 && la_ident_is(c, n->children[0], x)) {  /* 127.289 */
-        const Node *r = n->children[1];
-        char m[NAME_BUF];
-        if (la_self_update_call(c, r, x, m) && strcmp(m, "set") && r->child_count >= 2) {
-            const Node *e = r->children[1];
-            if (!e || e->kind != NODE_STRUCT_LIT) return NULL;
-            const char *sn = expr_struct_type(c, e);
-            const StructInfo *si = sn ? lookup_struct(c, sn) : NULL;
-            if (!si) return NULL;
-            if (acc[0] && strcmp(acc, si->name)) return NULL;
-            acc = si->name;
-        }
+static void bf_bind(Ctx *c, const Node *name, const Node *bind) {
+    if (!name || name->kind != NODE_IDENT) return;
+    if (c->bf_depth == c->bf_env_cap) {
+        int nc = c->bf_env_cap ? c->bf_env_cap * 2 : 64;
+        BindScope *ne = (BindScope *)realloc(c->bf_env, (size_t)nc * sizeof *ne);
+        if (!ne) return;
+        c->bf_env = ne; c->bf_env_cap = nc;
     }
-    for (int i = 0; i < n->child_count && acc; i++)
-        acc = accum_struct_elem(c, n->children[i], x, acc);
-    return acc;
+    c->bf_env[c->bf_depth].name = name;
+    c->bf_env[c->bf_depth++].bind = bind;
 }
 
-static int is_str_arr(Ctx *c, const char *name) {
-    for (int i = 0; i < c->str_arr_count; i++)
-        if (!strcmp(c->str_arr[i], name)) return 1;
-    return 0;
+/* `x=rhs`, or a binding of x to rhs: what does it prove about the binding? */
+static int bf_prove(Ctx *c, const Node *bind, const char *x, const Node *rhs, int is_assign) {
+    int fl = 0;
+    const char *elem = NULL;
+    if (!is_assign && expr_is_str_value(c, rhs)) fl |= BF_STR;
+    if (rhs_proves_str_array(c, rhs)) fl |= BF_STR_ARR;
+    int app = is_assign && accum_elem(c, rhs, x, &elem);
+    if (!fl && !app) return 0;
+    BindFact *f = bind_fact_add(c, bind);
+    if (!f) return 0;
+    if (app && !(f->flags & BF_ELEM_MIXED)) {
+        if (!elem || (f->elem && strcmp(f->elem, elem))) { fl |= BF_ELEM_MIXED; f->elem = NULL; }
+        else f->elem = elem;
+    }
+    int added = (f->flags | fl) != f->flags;
+    f->flags |= fl;
+    return added;
+}
+
+/* One pass over `n` in source order, with the scopes names.c resolves by: a
+ * block, a loop, a match arm and a closure each close the bindings they open,
+ * and an initialiser is read before its name is bound.  Returns 1 when it
+ * proved something new. */
+static int bf_walk(Ctx *c, const Node *n) {
+    if (!n) return 0;
+    int added = 0, depth = c->bf_depth;
+    switch (n->kind) {
+    case NODE_BIND_STMT: case NODE_MUT_BIND_STMT: case NODE_LOOP_INIT:
+        if (node_assigns(n)) break;                      /* `lp(i=0;..)`, 127.289 */
+        for (int i = 1; i < n->child_count; i++) added |= bf_walk(c, n->children[i]);
+        if (n->kind != NODE_LOOP_INIT && n->child_count >= 2 &&
+            n->children[0]->kind == NODE_IDENT) {
+            char x[NAME_BUF]; tok_cp(c->src, n->children[0], x, sizeof x);
+            added |= bf_prove(c, n, x, (n->child_count >= 3 && n->children[2]) ? n->children[2]
+                                                                                : n->children[1], 0);
+        }
+        if (n->child_count >= 1) bf_bind(c, n->children[0], n);
+        return added;                                    /* open until its block ends */
+    case NODE_PARAM:
+        if (n->child_count >= 1) bf_bind(c, n->children[0], n);
+        return 0;
+    case NODE_MATCH_ARM:
+        if (n->child_count >= 2) bf_bind(c, n->children[1], n);
+        for (int i = 2; i < n->child_count; i++) added |= bf_walk(c, n->children[i]);
+        c->bf_depth = depth;
+        return added;
+    default: break;
+    }
+    if (node_assigns(n) && n->child_count >= 2 && n->children[0]->kind == NODE_IDENT) {
+        char x[NAME_BUF]; tok_cp(c->src, n->children[0], x, sizeof x);
+        const Node *b = bf_resolve(c, x);
+        if (b) added |= bf_prove(c, b, x, (n->child_count >= 3 && n->children[2]) ? n->children[2]
+                                                                                   : n->children[1], 1);
+    }
+    for (int i = 0; i < n->child_count; i++) added |= bf_walk(c, n->children[i]);
+    if (n->kind == NODE_STMT_LIST || n->kind == NODE_LOOP_STMT || n->kind == NODE_CLOSURE)
+        c->bf_depth = depth;
+    return added;
+}
+
+/* Populate c->bf_tab for fn and the closures in it: which bindings hold a str
+ * (`let line="\(i)"`, 127.10), which hold an array of str (126.8: a
+ * `let x=mut.@()`, typed "@i64" by default, is tagged "@str" at its binding,
+ * so `x.get(i)` is a $str whatever the statement order), and what struct an
+ * accumulator is filled with.  Repeated until nothing new is proved, because
+ * a binding may be proved by one that a later statement proves. */
+static void compute_bind_facts(Ctx *c, const Node *fn) {
+    do c->bf_depth = 0; while (bf_walk(c, fn));
+    c->bf_depth = 0;                      /* the names mean nothing outside the walk */
 }
 
 static int is_linear_arr(Ctx *c, const char *name) {
@@ -13388,10 +13426,8 @@ static void emit_stmt_ir(Ctx *c, const Node *n)
              * "$str" and routes `c >= 0.0` to strcmp on a double (E9003). */
             char tb_raw[256];
             strncpy(tb_raw, tb, sizeof tb_raw - 1); tb_raw[sizeof tb_raw - 1] = '\0';
-            int is_shadow;
             /* NOW create the unique name and alloca (after RHS is evaluated) */
             { const char *uname = make_unique_name(c, tb);
-              is_shadow = (uname != tb);
               if (uname != tb) strncpy(tb, uname, sizeof tb - 1);
             }
             /* 113.B.12: detect a map-typed initialiser so the local is
@@ -13412,15 +13448,6 @@ static void emit_stmt_ir(Ctx *c, const Node *n)
                         }
                 }
             }
-            /* 126.7: a shadowing re-bind to a NON-pointer type (e.g. str->double,
-             * or a genuine int-array element) must drop the raw name's stale
-             * "$str" tag, else its uses (comparisons, interpolation) mis-lower.
-             * The `!expr_struct_type` guard excludes string values (incl. @str
-             * array elements, now correctly typed) so a str->str shadow keeps the
-             * tag; pointer re-binds register their own type below. */
-            if (is_shadow && !init_is_map && strcmp(vty, "i8*") != 0 &&
-                !expr_struct_type(c, init_node))
-                clear_ptr_local(c, tb_raw);
             if (init_is_map) {
                 mark_ptr_with_type(c, tb,
                     init_node->kind == NODE_MAP_LIT
@@ -13446,19 +13473,20 @@ static void emit_stmt_ir(Ctx *c, const Node *n)
                 const char *stype = ann ? ann : expr_struct_type(c, init_node);
                 if (stype) mark_ptr_with_type(c, tb, stype);
             }
-            /* 126.8: a mut.@() array proven to hold strings (compute_str_arrays) is
+            /* 126.8: a mut.@() array proven to hold strings (compute_bind_facts) is
              * tagged @str — regardless of which branch above ran — so `x.get(i)`
              * resolves to $str no matter the statement order; else `\(x.get(i))`
              * renders a pointer (AIA-105). Only upgrades an untyped/@i64 tag. */
-            if (is_str_arr(c, tb_raw)) {
+            const BindFact *bf = bind_fact(c, n);        /* this binding's, not its name's */
+            if (bf && (bf->flags & BF_STR_ARR)) {
                 const char *cur = ptr_local_struct_type(c, tb);
                 if (!cur || !strcmp(cur, "@i64")) { clear_ptr_local(c, tb); mark_ptr_with_type(c, tb, "@str"); }
             } else if (init_node && init_node->kind == NODE_ARRAY_LIT &&
-                       init_node->child_count == 0 && c->la_fn) {
+                       init_node->child_count == 0 && bf) {
                 /* 135.20 item 4: an empty accumulator filled with struct literals */
                 const char *cur = ptr_local_struct_type(c, tb);
-                const char *es = accum_struct_elem(c, c->la_fn, tb_raw, "");
-                if (es && es[0] && (!cur || !strcmp(cur, "@i64"))) {
+                const char *es = bf->elem;
+                if (es && (!cur || !strcmp(cur, "@i64"))) {
                     clear_ptr_local(c, tb);
                     mark_ptr_with_type(c, tb, array_struct_tag(es));
                 }
@@ -13477,15 +13505,10 @@ static void emit_stmt_ir(Ctx *c, const Node *n)
                 if (fa) fallible_local_premint(c, tb, fa);
             }
         } else {
-            /* 127.71: the initialiser-less form binds an i64, so a shadowed
-             * name's stale pointer tag must go, exactly as the branch above
-             * does (126.7).  The default-mode parser requires `let x = …`, so
-             * this branch is unreachable from current source; the clear is
-             * here so the class cannot come back through it. */
-            char tb_raw0[256];
-            strncpy(tb_raw0, tb, sizeof tb_raw0 - 1); tb_raw0[sizeof tb_raw0 - 1] = '\0';
+            /* The default-mode parser requires `let x = ..`, so this branch is
+             * unreachable from current source. */
             { const char *uname = make_unique_name(c, tb);
-              if (uname != tb) { strncpy(tb, uname, sizeof tb - 1); clear_ptr_local(c, tb_raw0); }
+              if (uname != tb) strncpy(tb, uname, sizeof tb - 1);
             }
             set_local_type(c, tb, "i64");
             fprintf(c->out, "  %%%s = alloca i64\n", tb);
@@ -13998,20 +14021,11 @@ static void emit_stmt_ir(Ctx *c, const Node *n)
             li_vty = expr_llvm_type(c, n->children[1]);
             li_stype = expr_struct_type(c, n->children[1]);
         }
-        char li_raw[256];
-        strncpy(li_raw, tb, sizeof li_raw - 1); li_raw[sizeof li_raw - 1] = '\0';
-        int li_shadow;
         { const char *uname = make_unique_name(c, tb);
-          li_shadow = (uname != tb);
           if (uname != tb) strncpy(tb, uname, sizeof tb - 1);
         }
         if (n->child_count >= 2) {
             const char *vty = li_vty;
-            /* Same guard as 126.7: a re-bind to a genuine string keeps the tag
-             * (the raw name is what its uses look up); only a non-pointer,
-             * non-string re-bind clears it. */
-            if (li_shadow && strcmp(vty, "i8*") != 0 && !li_stype)
-                clear_ptr_local(c, li_raw);
             if (!strcmp(vty, "i8*")) {
                 mark_ptr_with_type(c, tb, li_stype);
             }
@@ -14649,7 +14663,7 @@ static void emit_toplevel(Ctx *c, const Node *n)
         c->term = 0;
         /* 114.18: identify linearly-owned array locals for in-place mutation. */
         compute_linear_arrays(c, n);
-        compute_str_arrays(c, n);
+        compute_bind_facts(c, n);
         compute_closure_releases(c, n);   /* 124.0c item 3 */
         compute_return_slots(c, n);       /* 127.236 */
         if (body_i >= 0) emit_stmt(c, n->children[body_i]);
@@ -15213,7 +15227,13 @@ static void emit_lifted_closure(Ctx *c, const Node *clos, int cid) {
      * the LAST function's set: a closure local sharing a name with a linear
      * accumulator there took the in-place path unproven. */
     c->linear_arr_count = 0;
+    /* 127.752: so did the function that questions about a name's uses are asked
+     * of: "is this error's payload read later?" was answered from another body,
+     * and a binding whose message was read did not keep it. */
+    const Node *saved_fn = c->la_fn;
+    c->la_fn = clos;
     if (body) emit_stmt(c, body);
+    c->la_fn = saved_fn;
     if (!c->term) {
         if (c->cur_fn_err[0])   /* 127.276: as 127.112 for an f= */
             fprintf(c->out, "  store i64 0, i64* @tk_current_error ; 127.112 implicit ok return clears the slot\n");
@@ -15596,6 +15616,8 @@ timeparts_done:
     emit_fvc_adapters(&ctx);   /* 127.548: after the closures, whose bodies may request one */
     emit_rs_helper(&ctx);      /* 127.236 */
     free((void *)ctx.rs_nodes); free(ctx.rs_fwd);
+    free(ctx.bf_tab); free(ctx.bf_env);
+    ctx.bf_tab = NULL; ctx.bf_env = NULL; ctx.bf_cap = ctx.bf_count = ctx.bf_env_cap = 0;
     ctx.rs_nodes = NULL; ctx.rs_fwd = NULL; ctx.rs_n = ctx.rs_cap = 0;
     locals_cap_flush(&ctx, NULL, "the module's top level");   /* 127.252 (1): anything left over */
 
