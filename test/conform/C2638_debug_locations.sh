@@ -135,7 +135,7 @@ DD=""
 # 127.742: libdwarf installs another program named dwarfdump
 for d in "$(xcrun -f dwarfdump 2>/dev/null)" dwarfdump llvm-dwarfdump llvm-dwarfdump-{21,20,19,18,17,16,15,14}; do
     if [ -z "${DD}" ] && [ -n "$d" ] && command -v "$d" >/dev/null 2>&1 \
-        && "$d" --version 2>/dev/null | grep -qi llvm; then DD="$d"; fi
+        && "$d" --version 2>/dev/null | grep -i llvm >/dev/null; then DD="$d"; fi
 done
 if [ -n "${DD}" ]; then
     build a.tk -O0 >/dev/null
