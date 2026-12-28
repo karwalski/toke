@@ -24,6 +24,8 @@
  * producers routinely do.  Without these numbers every run's width is a
  * guess — and a wrong width is how a two-column layout is read as one.
  *
+ * The sources' copyright notices and licences are in NOTICE (132.165).
+ *
  * Story: 135.3
  */
 

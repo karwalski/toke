@@ -42,7 +42,9 @@ The standard library is MIT because `tkc` links it into every program it
 compiles: its terms travel into the user's binary, and MIT carries no NOTICE
 obligation. Vendored third-party code under `stdlib/vendor/` keeps its
 upstream licence (cmark BSD-2-Clause, tomlc99 MIT, miniz MIT); see
-`stdlib/vendor/README.md`.
+`stdlib/vendor/README.md`. The font tables in `src/stdlib/pdffont.c` are generated
+from data under BSD-3-Clause and Adobe's font-metrics terms. `NOTICE` lists
+all of these; pass it on with a program that contains them.
 
 ## Why dual licensing
 
@@ -50,7 +52,8 @@ upstream licence (cmark BSD-2-Clause, tomlc99 MIT, miniz MIT); see
 specification, standard library, and the toke-written libraries use MIT to
 minimise friction for adoption. Anyone building a toke compiler, editor
 plugin, or teaching material can do so with the simplest possible terms,
-and a program compiled by `tkc` carries no obligation beyond MIT's notice.
+and a program compiled by `tkc` carries no
+obligation beyond the notices in `NOTICE` and MIT's own.
 This covers libraries, not everything written in toke: `loke` is an
 application, and has been Apache 2.0 since its first commit (2026-04-04).
 
