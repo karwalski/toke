@@ -1129,6 +1129,8 @@ A `$ok`/`$err` match on an array's `.get(i)` tests the lookup, not the
 element, so the element's variants are not required of it, whether the element
 is a record or a sum (127.633); the sum is covered where the `$ok` binding is
 matched.
+The lookup has succeeded whenever the match is reached, since a `.get` past the
+end stops with RT003: `$ok` is taken for every element, `0` included (127.773).
 
 A sum value the checker could not follow that reaches a match with a variant
 no arm names stops with `RT012` (runtime-abi.md

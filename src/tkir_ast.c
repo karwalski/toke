@@ -330,7 +330,7 @@ static Node *dec_node(AstDec *d, int depth)
     n->start = start; n->line = line; n->col = col;
     n->tok_start = ts; n->tok_len = tl; n->end = end;
     n->qual_start = qs; n->qual_len = ql;
-    n->rtype = NULL;
+    n->rtype = NULL; n->found = 0;
     /* Same initial capacity rule as the parser's mk()/ch(): a later pass
      * that appends a child grows the array the way it would after parse(). */
     int cap = NODE_INIT_CAP;

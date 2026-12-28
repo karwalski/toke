@@ -77,6 +77,7 @@ build on 3.3.0; stay on toke 3.2.0 until the matching ooke is out if you use ook
 | 51 | **A type cannot have the name of a built-in type** (127.760). `t=$u8{..}` compiled, and a field read of such a value crashed or printed an address. It is E3012. | 127.760 | Rename the type. Test: C2797. |
 | 52 | **An un-annotated `mut` begun with a number or bool cannot take a `str`, nor an integer one an `f64`** (127.759). `let r=mut.0;r=1.5` and `r="a"` compiled, and `"\(r)"` printed the bits or the address. It is E4031. A record, array or map may still follow `mut.0`. | 127.759 | Begin with `mut.""`, `mut.0.0` or `mut.0`. Test: C2797. |
 | 53 | **A `$ok`/`$err` match on a `mut` that only ever holds integers is refused** (127.768), as it already was on a `let` or a parameter. `let r=mut.0;mt r{$ok:v v;$err:e 0-77}` gave -77: the match took a plain 0 for a failure. It is E4031. A `mut` that is ever assigned a `T!E` call or a map lookup is matched as before. | 127.768 | Use the number, or `if(r=0)`. Test: C087. |
+| 54 | **`mt xs.get(i){$ok:v ..;$err:e ..}` on an array takes `$ok` for an element that is 0** (127.773, semantics.md 10). It took `$err` for `0` and `0.0`. An index past the end stops with RT003, as before. | 127.773 | If you relied on `$err` for a 0, test the number: `if(xs.get(i)=0)`. Test: C2801. |
 
 Measured before the flip with this checker against main `685aa852` (rows 127.319, 127.323
 and 127.462, batch Z211): 92 of 695 toke-tree sources and 15 of 509 documentation programs;

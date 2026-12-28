@@ -9791,6 +9791,8 @@ static int emit_expr_node(Ctx *c, const Node *n)
             fprintf(c->out, "  %%t%d = icmp eq i64 %%t%d, 0 ; 127.95 void!$err: 0 = ok, -1 = err\n",
                     cond, sv);
         }
+        else if (n->found && !use_current_error)
+            fprintf(c->out, "  %%t%d = icmp eq i64 0, 0 ; 127.773 an array element: found\n", cond);
         else if (use_current_error) {
             int ev = next_tmp(c);
             if (err_src_slot)

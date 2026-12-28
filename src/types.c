@@ -14361,6 +14361,26 @@ int sc_uses_pool(const Node *n) {
  * an imported array's `+` added two addresses, a map's `.get` trapped as an
  * array's, a str out of an array of arrays was printed as its address.  Run
  * after every rule has been applied, so no rule sees these types. */
+static int is_element(Ctx *cx, const Node *n, int depth) {   /* 127.773 */
+    if (!n || depth > 8) return 0;
+    if (n->kind == NODE_INDEX_EXPR && n->child_count > 0) {
+        const Type *b = nominal_of(cx, n->children[0],
+                                   n->children[0] ? n->children[0]->rtype : NULL, 0);
+        return b && b->kind == TY_ARRAY && b->elem && kind_is_scalar(b->elem->kind);
+    }
+    if (n->kind == NODE_IDENT) {
+        const Node *b = fnval_binding(cx, n);
+        return b && b->kind == NODE_BIND_STMT && b->child_count == 2
+            && is_element(cx, b->children[1], depth + 1);
+    }
+    if (n->kind != NODE_IF_STMT || n->child_count < 3) return 0;
+    for (int i = 1; i < 3; i++) {
+        const Node *br = n->children[i];
+        if (!is_element(cx, br && br->kind == NODE_IF_STMT ? br : if_branch_tail_expr(br),
+                        depth + 1)) return 0;
+    }
+    return 1;
+}
 static void settle_types(Ctx *cx, Node *n) {
     if (!n) return;
     /* the children that are names, not values */
@@ -14377,6 +14397,8 @@ static void settle_types(Ctx *cx, Node *n) {
     default: break;
     }
     for (int i = from; i < to; i++) settle_types(cx, n->children[i]);
+    if (n->kind == NODE_MATCH_STMT && n->child_count > 0)
+        n->found = is_element(cx, n->children[0], 0);
     switch (n->kind) {
     case NODE_IDENT: case NODE_CALL_EXPR: case NODE_INDEX_EXPR: case NODE_FIELD_EXPR:
     case NODE_ARRAY_LIT: case NODE_MAP_LIT: case NODE_BINARY_EXPR: case NODE_IF_STMT:

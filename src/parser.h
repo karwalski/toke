@@ -120,6 +120,10 @@ struct Node {
      * single source of truth that codegen will consume, replacing the
      * string-heuristic shadow inferencer in llvm.c. */
     struct Type *rtype;
+    /* 127.773: a match on a number an array's `.get(i)` gave.  Set by the
+     * checker for the emitter: such a match takes `$ok`, whatever the number,
+     * since a `.get` past the end has already stopped (RT003). */
+    int      found;
 };
 
 /*
