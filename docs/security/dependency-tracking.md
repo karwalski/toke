@@ -7,13 +7,14 @@
 
 ### Vendored C Libraries
 
-Vendored libraries (cmark, tomlc99) are checked manually. No automated dependency tracking is available for vendored C source.
+Vendored libraries (cmark, miniz, tomlc99) are checked manually. No automated dependency tracking is available for vendored C source.
 
 **Check schedule:** Before each Gate evaluation or release.
 
 | Library | Current | Upstream | Check URL |
 |---------|---------|----------|-----------|
-| cmark | 0.31.1 | github.com/commonmark/cmark/releases | Check for security advisories |
+| cmark | 0.31.2 | github.com/commonmark/cmark/releases | Check for security advisories |
+| miniz | 3.0.2 | github.com/richgel999/miniz/releases | Check for security advisories |
 | tomlc99 | 1.0 | Obsoleted — migrate to tomlc17 when convenient | github.com/cktan/tomlc17/releases |
 
 ### System Libraries
@@ -66,5 +67,6 @@ Dependabot is configured for pip.
 
 - OpenSSL 3.6.2: No known CVEs (as of 2026-04-19)
 - SQLite 3.51.0: No known CVEs
-- cmark 0.31.1: No known CVEs
+- cmark 0.31.2: not checked since 2026-04-19, when 0.31.1 had no known CVEs
+- miniz 3.0.2: not checked yet
 - tomlc99: Upstream obsoleted; no security patches expected

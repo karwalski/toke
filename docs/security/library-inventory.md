@@ -7,7 +7,8 @@
 
 | Library | Version | Licence | Source | Used by | Purpose |
 |---------|---------|---------|--------|---------|---------|
-| cmark | 0.31.1 | BSD-2-Clause | github.com/commonmark/cmark | ooke, toke-website | CommonMark → HTML rendering for markdown content pages |
+| cmark | 0.31.2 | BSD-2-Clause | github.com/commonmark/cmark | ooke, toke-website | CommonMark → HTML rendering for markdown content pages |
+| miniz | 3.0.2 | MIT | github.com/richgel999/miniz | std.zip, std.xlsx | Reading ZIP archives (inflate) |
 | tomlc99 | 1.0 (obsoleted by tomlc17) | MIT | github.com/cktan/tomlc99 | ooke, hooks.c | TOML configuration file parsing |
 
 ## System Libraries (dynamically linked)
@@ -38,6 +39,7 @@
 
 toke is dual-licensed under MIT and Apache-2.0. All vendored and linked libraries are compatible:
 - cmark: BSD-2-Clause (permissive, compatible)
+- miniz: MIT (compatible)
 - tomlc99: MIT (compatible)
 - OpenSSL 3.x: Apache-2.0 (compatible)
 - SQLite: Public Domain (compatible)
