@@ -144,7 +144,8 @@ python3 - > chain.tk <<'E'
 print('m=chain;i=io:std.io;f=main():i64{let a0=1;' + ''.join(f'let a{i}=if(a0>0){{a{i-1}}}el{{a{i-1}}};' for i in range(1, 101)) + 'let x=mut.a100;x=3;io.println("\\(x)");<0};')
 E
 printf '%s' 'm=sv;i=io:std.io;f=main():i64{let xs=@("p";"q");let r=mut.0;r=xs.get(1);<0};' > sv.tk
-if "${TKC}" --check sv.tk 2>&1 | grep '"error_code":"E4031"' | grep -q "expected 'i64', got 'str'"; then ok "a str into mut.0 is refused (127.759)"
+"${TKC}" --check sv.tk > b.log 2>&1
+if grep '"error_code":"E4031"' b.log | grep "expected 'i64', got 'str'" > /dev/null; then ok "a str into mut.0 is refused (127.759)"
 else bad "a str into mut.0 is refused (127.759)"; fi
 if (ulimit -t 10; "${TKC}" --check chain.tk > b.log 2>&1); then ok "a chain of 100 two-branch copies checks in linear time"
 else bad "the chain did not check within 10 s of processor time"; fi
