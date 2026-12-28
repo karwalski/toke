@@ -151,6 +151,10 @@ source and `docs/reference/errors.md` by `python3 scripts/check_error_codes.py
 | E9036 | error | codegen | A construct the language specifies is not yet implemented by this compiler | D810 |
 | E9037 | error | codegen | `--fmt` / `--pretty` / `--expand` declined; source echoed unchanged | C2632, C2636, C2694 |
 | E9038 | error | codegen | `--fmt` / `--pretty` declined; a line comment cannot be kept | C2637 |
+| E9039 | error | codegen | `--compress` refused: the input is not JSON records | C2771, C585, C673, C2693 |
+| E9040 | error | codegen | `--decompress` refused: the input is not what `--compress` writes | C2771, C2772, C585, C2693 |
+| E9041 | error | codegen | `--compress` / `--decompress`: these arguments do not go together | C2771 |
+| E9042 | error | codegen | `--compress` / `--decompress` could not read, write or allocate | C2771 |
 
 **Legend:** `--` = no dedicated conformance test yet (code is exercised by compiler but not by a D/G-series test); `n/s` = not surveyed for this table — see `docs/reference/errors.md`.
 

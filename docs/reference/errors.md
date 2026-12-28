@@ -2066,6 +2066,72 @@ first such comment, and exit **4** (`TKC_EXIT_DECLINED`) rather than lose the
 text. The playground's `tkc_format_source` returns the same record and no
 text. No `fix`: reword the comment, or write it as `(* *)` by hand.
 
+### E9039
+
+**`--compress` refused: the input is not JSON records**
+
+| Field    | Value |
+|----------|-------|
+| Severity | error |
+| Stage    | codegen |
+
+`tkc --compress` accepts one JSON array of flat objects that all have the same keys in
+the same order, and nothing else (story 131.168); the exact rule is in
+[Compressing JSON records](/docs/reference/cli/#compressing-json-records). The record is at
+the first byte that breaks the rule, and the message says what is wrong there: "a value is
+an object or an array, and records must be flat", "this is not the first record's key at
+this place", and so on. Nothing is written to standard output, and the exit code is 1. Until
+131.168 other input was rewritten or returned unchanged with exit 0. No `fix`: which JSON
+was meant is not `tkc`'s to guess. The input's text is not repeated in `source_line`.
+
+### E9040
+
+**`--decompress` refused: the input is not what `--compress` writes**
+
+| Field    | Value |
+|----------|-------|
+| Severity | error |
+| Stage    | codegen |
+
+`tkc --decompress` accepts exactly the texts `--compress` can write: `TK:JSON:` and the
+number of records, a line of keys, and a line of values per record, each line ending in a
+line break. Anything else, such as a text cut short, a line with too many or too few values,
+or a form of an earlier version (`TK:JSON:2 a,b`, `TK:CSV:`, `TK:RAW:`, `TK:P`), gets this
+record at the first byte that is wrong, nothing on standard output, and exit code 1. So does
+a text that stands for more JSON than `--compress` accepts, 2,147,483,640 bytes. No `fix`:
+compress the original again.
+
+### E9041
+
+**`--compress` / `--decompress`: these arguments do not go together**
+
+| Field    | Value |
+|----------|-------|
+| Severity | error |
+| Stage    | codegen |
+
+These modes read standard input and write standard output, so the only argument they take
+is `--diag-json` or `--diag-text`. Any other is refused, not ignored: both modes at once, a
+file, `--out` (no file would be written), `--diag-sarif` (it writes where the result goes),
+`--fmt`, `--config=`, an unknown flag. The message gives the number of the first argument
+that does not belong, counted from 1. `--help` or `--version` beside a mode answers as usual
+when no other argument is wrong. Nothing is read or written, and the exit code is 3.
+No `fix`.
+
+### E9042
+
+**`--compress` / `--decompress` could not read, write or allocate**
+
+| Field    | Value |
+|----------|-------|
+| Severity | error |
+| Stage    | codegen |
+
+Standard input could not be read, standard output could not be written (closed, or a full
+disk), or there was not enough memory; the message says which. Exit code 2. When writing
+failed, part of the result may already be out. Input of 2 GiB or more is
+[E9010](#e9010), exit code 1. No `fix`.
+
 ## Package Resolution (E9011--E9014, E9025, E9028--E9035, W9010, W9011)
 
 Emitted by `tkc pkg` (story 76.1.3b) and by a build whose source has a

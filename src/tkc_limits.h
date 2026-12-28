@@ -285,7 +285,7 @@
 
 /* ── Exit Codes ───────────────────────────────────────────────────────── */
 
-#define TKC_EXIT_COMPILE  1   /* compilation error (lex/parse/type/codegen), every limit E9010 (127.264) */
+#define TKC_EXIT_COMPILE  1   /* compilation error (lex/parse/type/codegen), every limit E9010 (127.264), input --compress / --decompress refused */
 #define TKC_EXIT_INTERNAL 2   /* internal compiler error                   */
 #define TKC_EXIT_USAGE    3   /* CLI usage error                           */
 /* 127.197: `--migrate` declined (E9026). The source was echoed to stdout
@@ -327,6 +327,18 @@
  * rather than lose the text.  No `fix` (W1020 offers none there either).
  */
 #define E9038 9038  /* --fmt/--pretty declined; a line comment cannot be kept */
+
+/*
+ * E9039-E9042 — `--compress` / `--decompress` (131.168).  A refused input
+ * (E9039, E9040) exits TKC_EXIT_COMPILE with nothing on stdout and the record
+ * at the byte that is wrong; wrong flags (E9041) exit TKC_EXIT_USAGE; failed
+ * reading, writing or allocation (E9042) exits TKC_EXIT_INTERNAL.  No `fix`:
+ * what the text should have been is not tkc's to guess.
+ */
+#define E9039 9039  /* --compress refused: the input is not JSON records */
+#define E9040 9040  /* --decompress refused: not what --compress writes */
+#define E9041 9041  /* --compress / --decompress: flags or operands that do not go together */
+#define E9042 9042  /* --compress / --decompress: could not read, write or allocate */
 
 /* ── Runtime Limits Struct ─────────────────────────────────────────── */
 
