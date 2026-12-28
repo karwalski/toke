@@ -747,7 +747,6 @@ typedef struct { TypeEnv *env; const char *src;
                  struct NomStore { const Node *b; const Type *t; } *nom_store;
                  int nom_store_n, nom_store_cap;   /* nominal_stored's answers */
                  int nominal_steps;  /* nominal_of: what is left of one search */
-                 const Node *holds[8]; int holds_n, holds_steps;   /* holds_integers */
                  int settling;       /* settle_types is running */
                } Ctx;
 
@@ -888,6 +887,7 @@ static int union_value_use(Ctx *cx, const Node *at, const Type *t,
                            const char *exp, const char *where);   /* 127.323 */
 static int handle_value_use(Ctx *cx, const Node *at, const Type *t,
                             const char *where);   /* 127.570 */
+static const Type *judged(Ctx *cx, const Node *e, const Type *t);
 static void check_interp_composites(Ctx *cx, const Node *strnode) {
     if (!strnode || strnode->tok_len <= 3) return;
     int tl = strnode->tok_len;
@@ -1046,8 +1046,11 @@ static void check_interp_composites(Ctx *cx, const Node *strnode) {
                 /* 127.570: and so is a task handle (semantics.md 7.1.4). */
                 if (cx->has_sc && handle_value_use(cx, expr, t, "a string interpolation '\\(..)'"))
                     { i = j; continue; }
-                int composite = t && (t->kind == TY_ARRAY || t->kind == TY_MAP ||
-                                      t->kind == TY_STRUCT);
+                /* 127.758: also what infer() leaves unknown and judged() knows,
+                 * a sum or record a lookup gave: its address was printed */
+                const Type *jt = judged(cx, expr, t);
+                int composite = jt && (jt->kind == TY_ARRAY || jt->kind == TY_MAP ||
+                                       jt->kind == TY_STRUCT);
                 /* 123.11-fu: a bare composite *local* (`\(arrVar)`) infers
                  * TY_UNKNOWN — the global NODE_IDENT case deliberately leaves
                  * array/map locals unknown to avoid corpus-wide E4031s. Resolve
@@ -4476,7 +4479,7 @@ static const Node *union_leaf(Ctx *cx, const Node *n, int depth) {
  * union of its first assignment that can reach the use; NODE_ASSIGN_STMT
  * refuses a later one with another error type.
  */
-typedef enum { HELD_REACHING, HELD_ABOVE, HELD_EVER } HeldWhen;
+typedef enum { HELD_REACHING, HELD_ABOVE, HELD_HERE } HeldWhen;
 typedef struct { const Node *b[32]; int n; HeldWhen when; } HeldSeen;
 static const Type *held_union_rec(Ctx *cx, const Node *n, HeldSeen *seen);
 /* One function's names and assignments, looked up once: a function of some
@@ -4486,12 +4489,15 @@ typedef struct {
     int lo, hi;         /* its span */
     int plo, phi;       /* the span of the block it is a statement of; plo<0: of none */
     int rlo, rhi;       /* of the innermost block around it that always returns; rlo<0 */
-    int ints, notint;   /* holds_integers, on b's first: the answer is yes; the
-                         * assignment (its index + 1) that last said no */
+    int bi;             /* b's place in HeldCache.ints */
 } HeldAsg;
+/* holds_integers, for one binding: yes; still taken for one while deciding; the
+ * assignment (its index + 1) that last said no. */
+typedef struct { const Node *b; int yes, may, no; } HeldInt;
 struct HeldCache {
     const Node *root;
     HeldAsg *asg; int n, cap;
+    HeldInt *ints; int nints, deciding;
     const Node **key, **val; int nk, kcap;                 /* name -> binder, open hash */
 };
 static void node_span(const Node *n, int *lo, int *hi) {
@@ -4636,7 +4642,7 @@ static void held_collect(Ctx *cx, struct HeldCache *h, const Node *n,
         x->lo = x->hi = n->start;
         node_span(n, &x->lo, &x->hi);
         x->plo = x->phi = x->rlo = x->rhi = -1;
-        x->ints = x->notint = 0;
+        x->bi = 0;
         if (in) { x->plo = x->phi = in->start; node_span(in, &x->plo, &x->phi); }
         if (ret) { x->rlo = x->rhi = ret->start; node_span(ret, &x->rlo, &x->rhi); }
     }
@@ -4672,17 +4678,75 @@ static int loop_around(const Node *n, const Node *use, const Node *b, int *lo, i
     }
     return 0;
 }
+/* Does running `n` to its end always assign `b`?  A `<` ends no path here. */
+static int always_stores(Ctx *cx, const Node *n, const Node *b) {
+    if (!n) return 0;
+    if (node_assigns(n))
+        return n->child_count > 1 && n->children[0] && n->children[0]->kind == NODE_IDENT
+            && held_binder(cx, n->children[0]) == b;
+    switch (n->kind) {
+    case NODE_RETURN_STMT: return 1;
+    case NODE_EXPR_STMT: return n->child_count > 0 && always_stores(cx, n->children[0], b);
+    case NODE_STMT_LIST: case NODE_ARENA_STMT:
+        for (int i = 0; i < n->child_count; i++) if (always_stores(cx, n->children[i], b)) return 1;
+        return 0;
+    case NODE_IF_STMT:
+        return n->child_count > 2 && always_stores(cx, n->children[1], b)
+            && always_stores(cx, n->children[2], b);
+    case NODE_MATCH_STMT:
+        for (int i = 1; i < n->child_count; i++) {
+            const Node *a = n->children[i];
+            if (!a || a->child_count < 3 || !always_stores(cx, a->children[2], b)) return 0;
+        }
+        return n->child_count > 1;
+    default: return 0;
+    }
+}
+static int child_with(const Node *n, const Node *in) {
+    for (int i = 0; i < n->child_count; i++)
+        if (n->children[i] && node_contains(n->children[i], in)) return i;
+    return -1;
+}
+/* Is what the assignment `x` gave `b` replaced on every path from it to `use`,
+ * by an `if` whose branches both assign, say, or by the end of a loop's body?
+ * With a `br` about, the paths are not worked out: no. */
+static int overwritten(Ctx *cx, const Node *b, const Node *x, const Node *use) {
+    const Node *n = cx->held->root;
+    int ix, iu;
+    for (;;) {
+        ix = child_with(n, x); iu = child_with(n, use);
+        if (ix < 0 || iu < 0) return 0;
+        if (ix != iu) break;
+        n = n->children[ix];
+    }
+    if (has_break(n->children[ix])) return 0;
+    if (n->kind == NODE_STMT_LIST)
+        for (int i = ix + 1; i < (ix < iu ? iu : n->child_count); i++) {
+            if (has_break(n->children[i])) return 0;
+            if (always_stores(cx, n->children[i], b)) return 1;
+        }
+    for (const Node *m = n->children[ix]; m != x; ) {
+        int k = child_with(m, x);
+        if (k < 0) return 0;
+        if (m->kind == NODE_STMT_LIST)
+            for (int i = k + 1; i < m->child_count; i++)
+                if (always_stores(cx, m->children[i], b)) return 1;
+        m = m->children[k];
+    }
+    return 0;
+}
 /* The union of the first assignment to the binding `b` that yields one and
  * counts at `use`: one that can run before it (one below it can, in a loop),
- * one written above it, or any (HeldWhen). */
+ * or one written above it (HeldWhen). */
 static const Type *assigned_union(Ctx *cx, const Node *b, const Node *use, HeldSeen *seen) {
+    if (seen->when == HELD_HERE) return NULL;    /* its own assignments answer */
     struct HeldCache *h = held_cache(cx);
     int looked = 0, looped = 0, lo = 0, hi = 0;
     /* 127.756: the last assignment that every path to the use runs, being an
      * earlier statement of a block around it.  What was assigned before that
      * does not reach the use. */
     const HeldAsg *last = NULL;
-    for (int i = 0; h && seen->when != HELD_EVER && i < h->n; i++) {
+    for (int i = 0; h && i < h->n; i++) {
         const HeldAsg *y = &h->asg[i];
         if (y->b == b && y->plo >= 0 && y->plo <= use->start && use->start <= y->phi
             && y->hi < use->start && (!last || y->lo > last->lo)) last = y;
@@ -4690,18 +4754,16 @@ static const Type *assigned_union(Ctx *cx, const Node *b, const Node *use, HeldS
     for (int i = 0; h && i < h->n; i++) {
         const HeldAsg *x = &h->asg[i];
         if (x->b != b || !may_yield_union(x->a->children[1])) continue;
-        if (seen->when != HELD_EVER) {
-            if (last && x->lo < last->lo) continue;
-            if (x->rlo >= 0 && !(x->rlo <= use->start && use->start <= x->rhi)) continue;
-        }
+        if (last && x->lo < last->lo) continue;
+        if (x->rlo >= 0 && !(x->rlo <= use->start && use->start <= x->rhi)) continue;
         int inside = x->lo <= use->start && use->start <= x->hi;
-        int counts = seen->when == HELD_EVER || (x->lo < use->start && !inside);
+        int counts = x->lo < use->start && !inside;
         if (!counts && seen->when == HELD_REACHING) {
             if (!looked) { looked = 1; looped = loop_around(h->root, use, b, &lo, &hi); }
             counts = looped && lo <= x->lo && x->lo <= hi && !(last && last->lo >= lo);
         }
         const Type *u = counts ? held_union_rec(cx, x->a->children[1], seen) : NULL;
-        if (u) return u;
+        if (u && !overwritten(cx, b, x->a, use)) return u;
     }
     return NULL;
 }
@@ -5314,35 +5376,61 @@ static int arm_value_recv(Ctx *cx, const Node *call, char member[128]) {
     return 1;
 }
 static Type *untyped_value(Ctx *cx, const Node *n, int depth);
+/* Does the assignment `x` store an integer, taking every `mut` not yet ruled out
+ * (HeldInt.may) for one?  A union is not, in whichever branch it stands. */
+static int stores_integer(Ctx *cx, const HeldAsg *x) {
+    const Node *v = x->a->children[1];
+    const Type *t = untyped_value(cx, v, 1);
+    if (!t || !is_integer(t)) return 0;
+    HeldSeen seen; seen.n = 0; seen.when = HELD_HERE;
+    return !may_yield_union(v) || !held_union_rec(cx, v, &seen);
+}
 /* 127.757: is every value assigned to `b`, a `mut` begun with an integer, one
  * too?  `let r=mut.0;r=xs.get(1)` makes r a str, which it may be, so the 0 it
- * began with says nothing about it.  A value that reads b itself (`r=r+1`)
- * is an integer if the others are.  Asked at every use of b, so the answer is
- * kept: a no may only mean "not inferred yet", so the assignment that gave it is
- * asked again, first. */
-static int holds_integers(Ctx *cx, const Node *b, int depth) {
+ * began with says nothing about it.
+ *
+ * Decided for the function's `mut`s together: each is taken for an integer
+ * until an assignment says otherwise, and that is repeated until nothing
+ * changes.  Asked binding by binding, a few `mut`s copied to one another took
+ * minutes.  A yes is kept.  A no may only mean "not inferred yet", so it is
+ * asked again, beginning with the assignment that gave it. */
+static int holds_integers(Ctx *cx, const Node *b) {
     struct HeldCache *h = held_cache(cx);
-    int at = 0;
-    while (h && at < h->n && h->asg[at].b != b) at++;
-    if (h && at == h->n) return 1;
-    if (h && h->asg[at].ints) return 1;
-    for (int i = 0; i < cx->holds_n; i++) if (cx->holds[i] == b) return 1;
-    if (!h || cx->holds_n == (int)(sizeof cx->holds / sizeof cx->holds[0])) return 0;
-    if (cx->holds_n == 0) cx->holds_steps = 4096;
-    cx->holds[cx->holds_n++] = b;
-    int ok = 1;
-    const int first = h->asg[at].notint - 1;
-    for (int j = first >= 0 ? at - 1 : at; ok && j < h->n; j++) {
-        const int i = j < at ? first : j;
-        if (h->asg[i].b != b) continue;
-        Type *t = cx->holds_steps-- > 0
-                ? untyped_value(cx, h->asg[i].a->children[1], depth + 1) : NULL;
-        ok = t && is_integer(t);
-        if (!ok) h->asg[at].notint = i + 1;
+    if (!h) return 0;
+    if (!h->ints && h->n) {
+        h->ints = (HeldInt *)arena_alloc(cx->env->arena, h->n * (int)sizeof *h->ints);
+        if (!h->ints) return 0;
+        for (int i = 0; i < h->n; i++) {
+            int k = 0;
+            while (k < h->nints && h->ints[k].b != h->asg[i].b) k++;
+            if (k == h->nints) { memset(&h->ints[k], 0, sizeof *h->ints); h->ints[h->nints++].b = h->asg[i].b; }
+            h->asg[i].bi = k;
+        }
     }
-    cx->holds_n--;
-    if (ok && cx->holds_n == 0) h->asg[at].ints = 1;   /* no assumption was made */
-    return ok;
+    int k = 0;
+    while (k < h->nints && h->ints[k].b != b) k++;
+    if (k == h->nints || h->ints[k].yes) return 1;
+    if (h->deciding) return h->ints[k].may;
+    h->deciding = 1;
+    for (int i = 0; i < h->nints; i++) {
+        const Node *m = h->ints[i].b;
+        h->ints[i].may = m && m->child_count == 2 && m->children[1]
+                      && m->children[1]->kind == NODE_INT_LIT;
+    }
+    int no = h->ints[k].no;
+    if (!no || stores_integer(cx, &h->asg[no - 1])) {
+        for (int again = 1; again; ) {
+            again = 0;
+            for (int i = 0; i < h->n; i++) {
+                HeldInt *y = &h->ints[h->asg[i].bi];
+                if (!y->may || stores_integer(cx, &h->asg[i])) continue;
+                y->may = 0; y->no = i + 1; again = 1;
+            }
+        }
+        for (int i = 0; i < h->nints; i++) if (h->ints[i].may) h->ints[i].yes = 1;
+    }
+    h->deciding = 0;
+    return h->ints[k].yes;
 }
 static Type *untyped_value(Ctx *cx, const Node *n, int depth) {
     if (!n || depth > 8) return NULL;
@@ -5382,9 +5470,7 @@ static Type *untyped_value(Ctx *cx, const Node *n, int depth) {
          * a union of one */
         if ((b->kind != NODE_MUT_BIND_STMT && b->kind != NODE_LOOP_INIT)
             || b->children[1]->kind != NODE_INT_LIT) return NULL;
-        HeldSeen seen; seen.n = 0; seen.when = HELD_EVER;
-        if (held_union_rec(cx, n, &seen)) return NULL;
-        return holds_integers(cx, b, depth) ? mk_type(A, TY_I64) : NULL;
+        return holds_integers(cx, b) ? mk_type(A, TY_I64) : NULL;
     }
     case NODE_UNARY_EXPR:
         return n->child_count > 0 ? untyped_value(cx, n->children[0], depth + 1) : NULL;
@@ -14309,7 +14395,7 @@ int type_check(const Node *ast, const char *src,
     cx.if_discard=NULL; cx.valued_block=NULL;               /* 127.252 (2) */
     cx.held=NULL;                                           /* 127.725 */
     cx.interp_host=NULL;                                    /* 127.476 */
-    cx.nominal=0; cx.nominal_scan=0; cx.nominal_steps=0; cx.holds_n=0; cx.settling=0;
+    cx.nominal=0; cx.nominal_scan=0; cx.nominal_steps=0; cx.settling=0;
     cx.nom_store=NULL; cx.nom_store_n=cx.nom_store_cap=0;                                           /* 127.714 */
     cx.root=ast;
     cx.has_sc=sc_has_forms(ast,0);                          /* 127.570 */
