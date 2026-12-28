@@ -548,6 +548,26 @@ def check_repo_map(facts):
         print("\nFix: correct docs/about/repos.md, or the inventory if a "
               "repository's LICENSE really changed (LICENSING.md too). Story 132.132.")
         return 1
+    lic_bad = check_licensing_md(_read(os.path.join(ROOT, "LICENSING.md")))
+    if lic_bad:
+        print("ERROR: the table in LICENSING.md disagrees with LICENCES in "
+              "scripts/about/github_repo_descriptions.py:\n")
+        for line in lic_bad:
+            print("  " + line)
+        print("\nFix: correct whichever is wrong; the repository's LICENSE file "
+              "decides. Story 132.164.")
+        return 1
+    lic_bad, compared = check_licence_files(WORKSPACE)
+    if lic_bad:
+        print("ERROR: LICENCES in scripts/about/github_repo_descriptions.py disagrees "
+              "with a repository's own LICENSE file:\n")
+        for line in lic_bad:
+            print("  " + line)
+        print("\nFix: correct LICENCES, docs/about/repos.md and LICENSING.md. "
+              "Story 132.164.")
+        return 1
+    print("licence table OK: LICENSING.md agrees, and so do the LICENSE files of "
+          "%d repositories checked out here." % compared)
     print("repo map OK: docs/about/repos.md names all %d repositories in the inventory."
           % len(expected))
     return 0
@@ -594,6 +614,73 @@ def check_repo_licences(text):
         bad.append("karwalski/%s: has a licence in the inventory but no row in a "
                    "table of docs/about/repos.md" % repo)
     return bad
+
+
+def check_licensing_md(text):
+    """Story 132.164: LICENSING.md's "Licence by repository" table gives every
+    repository in LICENCES its licence, and names no other."""
+    sys.path.insert(0, os.path.join(ROOT, "scripts", "about"))
+    import github_repo_descriptions as grd
+    seen, bad, on = set(), [], False
+    for line in text.splitlines():
+        if not line.startswith("|"):
+            on = False
+            continue
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if cells[:2] == ["Repository", "Licence"]:
+            on = True
+            continue
+        if not on or len(cells) < 2 or set(cells[0]) <= set("-: "):
+            continue
+        said = cells[1].replace("Apache 2.0", "Apache-2.0")
+        # `toke-models` (local `toke-model`): the bracket is a folder name
+        for repo in re.findall(r"`([^`]+)`", cells[0].split("(")[0]):
+            seen.add(repo)
+            want = grd.LICENCES.get(repo)
+            if want is None:
+                bad.append("%s: in the table but not in LICENCES" % repo)
+            elif not said.startswith(want):
+                bad.append("%s: the table says %r; LICENCES says %s"
+                           % (repo, cells[1], want))
+    for repo in sorted(set(grd.LICENCES) - seen):
+        bad.append("%s: in LICENCES but not in the table" % repo)
+    return bad
+
+
+# Repositories whose checkout under the workspace has another name.
+LOCAL_DIR = {"toke-models": "toke-model", "ooke": "toke-ooke",
+             "toke-web": "toke-website"}
+
+
+def licence_of(text):
+    """The SPDX id of a LICENSE file's text, or None when it is neither."""
+    head = " ".join(text.split())[:400]
+    if "Apache License" in head and "Version 2.0" in head:
+        return "Apache-2.0"
+    return "MIT" if "MIT License" in head else None
+
+
+def check_licence_files(workspace):
+    """Story 132.164: LICENCES against each LICENSE file at hand. A table checked
+    only against itself said MIT for loke, which never was (132.163). A repository
+    that is not checked out, or has no LICENSE there, is not judged."""
+    sys.path.insert(0, os.path.join(ROOT, "scripts", "about"))
+    import github_repo_descriptions as grd
+    bad, compared = [], 0
+    for repo, want in sorted(grd.LICENCES.items()):
+        if want == "Proprietary":
+            continue
+        base = ROOT if repo == "toke" \
+            else os.path.join(workspace, LOCAL_DIR.get(repo, repo))
+        path = os.path.join(base, "LICENSE")
+        if not os.path.isfile(path):
+            continue
+        compared += 1
+        got = licence_of(_read(path))
+        if got != want:
+            bad.append("%s: LICENCES says %s; its LICENSE file is %s"
+                       % (repo, want, got or "neither MIT nor Apache-2.0"))
+    return bad, compared
 
 
 def tracker_facts():
