@@ -1092,6 +1092,22 @@ Tests: `C1860`–`C1866`, `D605`–`D608` (`6055e9ca`, `c79119a7`, `e5678505`, `
   the binding. So does a binding's layout: an array that shadowed a map was read as the map
   (a trap, or `false` for `true`), and a record shadowed by a number lost its fields after
   the block (E4034 on a correct program). Test: C2787.
+- **The emitter is told the types the checker judges by** (127.731). Arrays and maps of
+  another module's records, and arrays made of `s.split` results, were left untyped and
+  their use guessed: `q.mp().get("k")` trapped RT003, `q.arr()+q.arr()` added two
+  addresses, and `t.get(0).get(1)` of `let t=@(s.split("a b";" "))` printed an address. A
+  last checker pass now records what the checker knows; no rule judges more than before,
+  except that a lookup of another module's record through a `mut` or an `if` is E4031 where
+  this module's same-named record is asked for. Test C2793.
+- **`mt m.get(k){$ok:v ..;$err:e ..}` matches the lookup when V is a sum with a variant
+  `$ok`** (127.758). It bound `v` to that variant's payload (exit 139). Test C2793.
+- **Found in the review of 127.725** (127.753 to 127.757): a module-level binding that a
+  block's local shadowed is itself again after the block (it read the local's error slot,
+  RT005); an arm that yields a bound union keeps that union's error, not the matched
+  call's; `--check` of a chain of two-branch copies took 2^n steps; a union overwritten, or
+  assigned in a block that returned, no longer reaches a later `<r`; a `mut` begun with 0
+  that holds a str is not judged as an i64; `<if(c){r}el{..}` counts as returning `r`.
+  Test C2792.
 - **A closure held by a local is an element of an array literal** (127.734).
   `let h=fn(k:i64):i64{<k+1};let q=@(h);q.get(0)(6)` checked clean and exited 139: the
   emitter still had a spread form for `@(arr;x)`, which toke does not have, and took any

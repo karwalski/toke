@@ -747,6 +747,8 @@ typedef struct { TypeEnv *env; const char *src;
                  struct NomStore { const Node *b; const Type *t; } *nom_store;
                  int nom_store_n, nom_store_cap;   /* nominal_stored's answers */
                  int nominal_steps;  /* nominal_of: what is left of one search */
+                 const Node *holds[8]; int holds_n, holds_steps;   /* holds_integers */
+                 int settling;       /* settle_types is running */
                } Ctx;
 
 /* tc_first_report — 1 the first time `n` is reported on, 0 afterwards. */
@@ -1156,8 +1158,7 @@ static void find_binding_before_rec(const Node *root, const char *src,
         /* 127.206: a block that does not contain the use has closed by the
          * time the use runs, and its bindings with it — codegen restores
          * the outer binding on block exit (`let s="abc"; if(..){let
-         * s=@(1;2)}; "\(s)"` prints abc).  Only when no binding at all is
-         * in force does the first-found fallback below still answer. */
+         * s=@(1;2)}; "\(s)"` prints abc). */
         /* 127.196: so has an `lp` that does not contain the use, and its
          * `let` loop variable with it (the variable is scoped to the
          * loop, not to the block around it). */
@@ -1201,7 +1202,11 @@ static const Node *find_binding_before(const Node *root, const char *src,
         if (lb && lb->kind == NODE_PARAM) return lb;
         find_binding_before_rec(root, src, name, nlen, use, &best);
     }
-    return best ? best : find_binding_node(root, src, name, nlen);
+    /* 127.753: none in force, so the name is a module-level binding (or is
+     * undefined).  This used to answer the first binding of that name in the
+     * function, whose block had ended: `let k="m";f=d(c:bool){if(c){let
+     * k=@(1;2);..};"\(k)"}` was a false E4032. */
+    return best;
 }
 
 static int ident_same(const Node *x, const char *src, const char *nm, int nl) {
@@ -3258,6 +3263,23 @@ static const Type *nominal_member(Ctx *cx, const Type *st, const char *f) {
     }
     return NULL;
 }
+/* Is `n` a lookup `c.get(k)`, through the names and `if` branches between? */
+static int yields_lookup(Ctx *cx, const Node *n, int depth) {
+    if (!n || depth > 8) return 0;
+    if (n->kind == NODE_INDEX_EXPR) return 1;
+    if (n->kind == NODE_IDENT) {
+        const Node *b = fnval_binding(cx, n);
+        return b && (b->kind == NODE_BIND_STMT || b->kind == NODE_MUT_BIND_STMT)
+            && b->child_count == 2 && yields_lookup(cx, b->children[1], depth + 1);
+    }
+    if (n->kind == NODE_IF_STMT)
+        for (int i = 1; i < n->child_count && i < 3; i++) {
+            const Node *br = n->children[i];
+            if (yields_lookup(cx, br && br->kind == NODE_IF_STMT ? br : if_branch_tail_expr(br),
+                              depth + 1)) return 1;
+        }
+    return 0;
+}
 /* What the `mt` arm `arm` binds: the value of a union or a lookup, an error,
  * or a variant's payload. */
 static const Type *nominal_arm(Ctx *cx, const Node *arm, int depth) {
@@ -3277,11 +3299,7 @@ static const Type *nominal_arm(Ctx *cx, const Node *arm, int depth) {
     const Type *v = nominal_of(cx, scr, scr->rtype, depth + 1);
     /* an element of an array, a map's value: a lookup is `V!$err`.  Any other
      * record or sum is matched by its own fields, `$ok` among them. */
-    for (int i = 0; ok && i < 8 && scr && scr->kind == NODE_IDENT; i++) {
-        const Node *b = fnval_binding(cx, scr);
-        scr = b && b->kind == NODE_BIND_STMT && b->child_count == 2 ? b->children[1] : NULL;
-    }
-    return ok && scr && scr->kind == NODE_INDEX_EXPR ? v : nominal_member(cx, v, lb);
+    return ok && yields_lookup(cx, scr, 0) ? v : nominal_member(cx, v, lb);
 }
 /* The type of the values an untyped `mut` binding `b` is assigned: the first
  * `x=E;` or `x=x.push(E);` in the function that says.  Searched once for a
@@ -3330,7 +3348,7 @@ static const Type *nominal_stored(Ctx *cx, const Node *n, const Node *b, int dep
                    (size_t)n->children[0]->tok_len)
         && !scalar_step(cx, n) && fnval_binding(cx, n->children[0]) == b) {
         const Type *t = nominal_of(cx, n->children[1], n->children[1]->rtype, depth + 1);
-        if (t && names_a_type(t, 0)) return t;
+        if (t && (names_a_type(t, 0) || (cx->settling && !shape_unknown(t, 0)))) return t;
     }
     for (int i = 0; i < n->child_count; i++) {
         const Type *t = nominal_stored(cx, n->children[i], b, depth);
@@ -3392,6 +3410,12 @@ static int arm_of_sum(Ctx *cx, const Node *arm) {
     return scr && (scr->kind == NODE_FIELD_EXPR || user_module_call(cx, scr))
         && decl_spell(cx, scr, sp, sizeof sp, cn, sizeof cn, 0) && !strchr(sp, '!');
 }
+/* `let r=mut.0;if(c){r=xs.get(1)}`: r may still hold the plain value it began
+ * with, so what is stored later is not said to be its type. */
+static int begun_plain(Ctx *cx, const Type *it, const Type *st) {
+    return cx->settling && it && !shape_unknown(it, 0) && st && !names_a_type(st, 0);
+}
+static Type *std_array_ret(Ctx *cx, const Node *n, int depth);
 static const Type *nominal_of(Ctx *cx, const Node *e, const Type *t, int depth) {
     if (!e || depth > 64 || !cx->env->names) return NULL;
     if (t && !shape_unknown(t, 0)) return t;
@@ -3420,12 +3444,12 @@ static const Type *nominal_of(Ctx *cx, const Node *e, const Type *t, int depth) 
         if (it && names_a_type(it, 0)) return it;
         if (b->kind != NODE_MUT_BIND_STMT || !cx->fn_node || cx->nominal_scan) return it;
         const struct NomStore *se = nom_store_of(cx, b);
-        if (se) return se->t ? se->t : it;
+        if (se) return begun_plain(cx, it, se->t) ? NULL : se->t ? se->t : it;
         cx->nominal_scan = 1;
         const Type *st = nominal_stored(cx, cx->fn_node, b, depth);
         cx->nominal_scan = 0;
         nom_store_add(cx, b, st);
-        return st ? st : it;
+        return begun_plain(cx, it, st) ? NULL : st ? st : it;
     }
     case NODE_PROPAGATE_EXPR: {
         const Node *o = e->child_count > 0 ? e->children[0] : NULL;
@@ -3499,6 +3523,12 @@ static const Type *nominal_of(Ctx *cx, const Node *e, const Type *t, int depth) 
     }
     default: break;
     }
+    /* `s.split` is declared `[str]`: infer() leaves it unknown, and the emitter
+     * reads that record for the call but not for what is made of it. */
+    if (cx->settling && e->kind == NODE_CALL_EXPR) {
+        const Type *sa = std_array_ret(cx, e, 0);
+        if (sa) return sa;
+    }
     if (!decl_spell(cx, e, sp, sizeof sp, cn, sizeof cn, 0)) return NULL;
     /* `(T):R!E` is a function whose call is fallible when infer() says so */
     if (strchr(sp, '!') && !(sp[0] == '(' && func_has_sig(t))) return NULL;
@@ -3522,7 +3552,12 @@ static const Type *declared_union(Ctx *cx, const Node *n) {
 /* The union `n` holds, `t` being infer()'s answer for it, or NULL. */
 static const Type *union_held(Ctx *cx, const Node *n, const Type *t, int depth) {
     if (!n || depth > 64) return NULL;
+    /* 127.755: an `if` has two branches to follow, so a chain of n of them
+     * took 2^n steps; one search has one budget, as nominal_of's. */
+    if (depth == 0) cx->nominal_steps = 4096;
+    if (cx->nominal_steps-- <= 0) return NULL;
     if (t && t->kind == TY_ERROR_TYPE) return t;
+    if (t && (t->kind == TY_STR || t->kind == TY_BOOL || is_numeric(t))) return NULL;
     if (n->kind == NODE_IDENT) {
         const Node *b = fnval_binding(cx, n);
         if (!b || (b->kind != NODE_BIND_STMT && b->kind != NODE_MUT_BIND_STMT)
@@ -3634,8 +3669,9 @@ static void check_mt_layout(Ctx *cx, const Node *mt) {
     char rn[128], cn[260], got[160], msg[700], sp[256];
     if (!scr || !cx->fn_node || !cx->env->names) return;
     /* `d.get(k)` with an `$ok` or `$err` arm matches the lookup, whose arms
-     * need no layout.  On a value a call returned it stays refused: the
-     * emitter does not know that receiver's kind (127.731). */
+     * need no layout.  On a value a call returned it stays refused: the element
+     * may be a sum with variants of those names, which they then match, and
+     * only its declaration tells (C2689). */
     int lookup = 0;
     for (int i = 1; scr->kind == NODE_INDEX_EXPR && i < mt->child_count; i++) {
         const Node *arm = mt->children[i];
@@ -4406,7 +4442,14 @@ typedef struct { const Node *b[32]; int n; HeldWhen when; } HeldSeen;
 static const Type *held_union_rec(Ctx *cx, const Node *n, HeldSeen *seen);
 /* One function's names and assignments, looked up once: a function of some
  * hundred `r=mt f(){$ok:v v;$err:e r}` asks about r at each of them. */
-typedef struct { const Node *a, *b; int lo, hi; } HeldAsg;     /* b=its `mut`; its span */
+typedef struct {
+    const Node *a, *b;  /* the assignment and its `mut` */
+    int lo, hi;         /* its span */
+    int plo, phi;       /* the span of the block it is a statement of; plo<0: of none */
+    int rlo, rhi;       /* of the innermost block around it that always returns; rlo<0 */
+    int ints, notint;   /* holds_integers, on b's first: the answer is yes; the
+                         * assignment (its index + 1) that last said no */
+} HeldAsg;
 struct HeldCache {
     const Node *root;
     HeldAsg *asg; int n, cap;
@@ -4447,10 +4490,40 @@ static int may_yield_union(const Node *v) {
     return v->kind == NODE_CALL_EXPR || v->kind == NODE_INDEX_EXPR || v->kind == NODE_IDENT
         || v->kind == NODE_IF_STMT || v->kind == NODE_MATCH_STMT;
 }
-static void held_collect(Ctx *cx, struct HeldCache *h, const Node *n) {
+static int has_break(const Node *n) {
+    if (!n) return 0;
+    if (n->kind == NODE_BREAK_STMT) return 1;
+    for (int i = 0; i < n->child_count; i++) if (has_break(n->children[i])) return 1;
+    return 0;
+}
+/* Does running `n` always end in a `<`? */
+static int always_returns(const Node *n) {
+    if (!n) return 0;
+    if (n->kind == NODE_RETURN_STMT) return 1;
+    if (n->kind == NODE_EXPR_STMT) return n->child_count > 0 && always_returns(n->children[0]);
+    if (n->kind == NODE_STMT_LIST) {
+        for (int i = 0; i < n->child_count; i++) if (always_returns(n->children[i])) return 1;
+        return 0;
+    }
+    if (n->kind == NODE_IF_STMT)
+        return n->child_count > 2 && always_returns(n->children[1]) && always_returns(n->children[2]);
+    if (n->kind == NODE_MATCH_STMT) {
+        for (int i = 1; i < n->child_count; i++) {
+            const Node *a = n->children[i];
+            if (!a || a->child_count < 3 || !always_returns(a->children[2])) return 0;
+        }
+        return n->child_count > 1;
+    }
+    return 0;
+}
+/* `in` is the block `n` is a statement of, `ret` the innermost block around it
+ * that always returns (no `br` in it, which could leave it another way). */
+static void held_collect(Ctx *cx, struct HeldCache *h, const Node *n,
+                         const Node *in, const Node *ret) {
     if (!n) return;
+    if (n->kind == NODE_STMT_LIST && always_returns(n) && !has_break(n)) ret = n;
     if (node_assigns(n) && n->child_count > 1 && n->children[0] && n->children[1]
-        && n->children[0]->kind == NODE_IDENT && may_yield_union(n->children[1])) {
+        && n->children[0]->kind == NODE_IDENT) {
         if (h->n == h->cap) {
             int cap = h->cap ? h->cap * 2 : 16;
             HeldAsg *g = (HeldAsg *)arena_alloc(cx->env->arena, cap * (int)sizeof *g);
@@ -4462,8 +4535,13 @@ static void held_collect(Ctx *cx, struct HeldCache *h, const Node *n) {
         x->a = n; x->b = held_binder(cx, n->children[0]);
         x->lo = x->hi = n->start;
         node_span(n, &x->lo, &x->hi);
+        x->plo = x->phi = x->rlo = x->rhi = -1;
+        x->ints = x->notint = 0;
+        if (in) { x->plo = x->phi = in->start; node_span(in, &x->plo, &x->phi); }
+        if (ret) { x->rlo = x->rhi = ret->start; node_span(ret, &x->rlo, &x->rhi); }
     }
-    for (int i = 0; i < n->child_count; i++) held_collect(cx, h, n->children[i]);
+    for (int i = 0; i < n->child_count; i++)
+        held_collect(cx, h, n->children[i], n->kind == NODE_STMT_LIST ? n : NULL, ret);
 }
 static struct HeldCache *held_cache(Ctx *cx) {
     const Node *root = cx->fn_node ? cx->fn_node : cx->root;
@@ -4475,7 +4553,7 @@ static struct HeldCache *held_cache(Ctx *cx) {
     if (cx->held->root != root) {
         memset(cx->held, 0, sizeof *cx->held);
         cx->held->root = root;
-        held_collect(cx, cx->held, root);
+        held_collect(cx, cx->held, root, NULL, NULL);
     }
     return cx->held;
 }
@@ -4500,14 +4578,27 @@ static int loop_around(const Node *n, const Node *use, const Node *b, int *lo, i
 static const Type *assigned_union(Ctx *cx, const Node *b, const Node *use, HeldSeen *seen) {
     struct HeldCache *h = held_cache(cx);
     int looked = 0, looped = 0, lo = 0, hi = 0;
+    /* 127.756: the last assignment that every path to the use runs, being an
+     * earlier statement of a block around it.  What was assigned before that
+     * does not reach the use. */
+    const HeldAsg *last = NULL;
+    for (int i = 0; h && seen->when != HELD_EVER && i < h->n; i++) {
+        const HeldAsg *y = &h->asg[i];
+        if (y->b == b && y->plo >= 0 && y->plo <= use->start && use->start <= y->phi
+            && y->hi < use->start && (!last || y->lo > last->lo)) last = y;
+    }
     for (int i = 0; h && i < h->n; i++) {
         const HeldAsg *x = &h->asg[i];
-        if (x->b != b) continue;
+        if (x->b != b || !may_yield_union(x->a->children[1])) continue;
+        if (seen->when != HELD_EVER) {
+            if (last && x->lo < last->lo) continue;
+            if (x->rlo >= 0 && !(x->rlo <= use->start && use->start <= x->rhi)) continue;
+        }
         int inside = x->lo <= use->start && use->start <= x->hi;
         int counts = seen->when == HELD_EVER || (x->lo < use->start && !inside);
         if (!counts && seen->when == HELD_REACHING) {
             if (!looked) { looked = 1; looped = loop_around(h->root, use, b, &lo, &hi); }
-            counts = looped && lo <= x->lo && x->lo <= hi;
+            counts = looped && lo <= x->lo && x->lo <= hi && !(last && last->lo >= lo);
         }
         const Type *u = counts ? held_union_rec(cx, x->a->children[1], seen) : NULL;
         if (u) return u;
@@ -5122,6 +5213,37 @@ static int arm_value_recv(Ctx *cx, const Node *call, char member[128]) {
     memcpy(member, mb, sizeof mb);
     return 1;
 }
+static Type *untyped_value(Ctx *cx, const Node *n, int depth);
+/* 127.757: is every value assigned to `b`, a `mut` begun with an integer, one
+ * too?  `let r=mut.0;r=xs.get(1)` makes r a str, which it may be, so the 0 it
+ * began with says nothing about it.  A value that reads b itself (`r=r+1`)
+ * is an integer if the others are.  Asked at every use of b, so the answer is
+ * kept: a no may only mean "not inferred yet", so the assignment that gave it is
+ * asked again, first. */
+static int holds_integers(Ctx *cx, const Node *b, int depth) {
+    struct HeldCache *h = held_cache(cx);
+    int at = 0;
+    while (h && at < h->n && h->asg[at].b != b) at++;
+    if (h && at == h->n) return 1;
+    if (h && h->asg[at].ints) return 1;
+    for (int i = 0; i < cx->holds_n; i++) if (cx->holds[i] == b) return 1;
+    if (!h || cx->holds_n == (int)(sizeof cx->holds / sizeof cx->holds[0])) return 0;
+    if (cx->holds_n == 0) cx->holds_steps = 4096;
+    cx->holds[cx->holds_n++] = b;
+    int ok = 1;
+    const int first = h->asg[at].notint - 1;
+    for (int j = first >= 0 ? at - 1 : at; ok && j < h->n; j++) {
+        const int i = j < at ? first : j;
+        if (h->asg[i].b != b) continue;
+        Type *t = cx->holds_steps-- > 0
+                ? untyped_value(cx, h->asg[i].a->children[1], depth + 1) : NULL;
+        ok = t && is_integer(t);
+        if (!ok) h->asg[at].notint = i + 1;
+    }
+    cx->holds_n--;
+    if (ok && cx->holds_n == 0) h->asg[at].ints = 1;   /* no assumption was made */
+    return ok;
+}
 static Type *untyped_value(Ctx *cx, const Node *n, int depth) {
     if (!n || depth > 8) return NULL;
     Arena *A = cx->env->arena;
@@ -5161,7 +5283,8 @@ static Type *untyped_value(Ctx *cx, const Node *n, int depth) {
         if ((b->kind != NODE_MUT_BIND_STMT && b->kind != NODE_LOOP_INIT)
             || b->children[1]->kind != NODE_INT_LIT) return NULL;
         HeldSeen seen; seen.n = 0; seen.when = HELD_EVER;
-        return held_union_rec(cx, n, &seen) ? NULL : mk_type(A, TY_I64);
+        if (held_union_rec(cx, n, &seen)) return NULL;
+        return holds_integers(cx, b, depth) ? mk_type(A, TY_I64) : NULL;
     }
     case NODE_UNARY_EXPR:
         return n->child_count > 0 ? untyped_value(cx, n->children[0], depth + 1) : NULL;
@@ -8564,7 +8687,8 @@ static int fn_node_returns_union(const Node *fn) {
  * union_bind_consumed (127.323) -- 1 when the `mut` binding `lb` (named
  * `nm`) is consumed as the union it may hold somewhere in the function: it
  * is an `mt` scrutinee, the operand of a postfix `!`, or the value of a `<`
- * from a function (or closure) whose return type is a union.  135.16a
+ * from a function (or closure) whose return type is a union, in place or as
+ * a branch or arm of it (127.756).  135.16a
  * (C067) made `let r=mut.0; r=s.toint(x); mt r{..}` match on the assigned
  * call's channel, so a union assigned into such a binding is consumed
  * soundly and the assignment is not judged.  Nothing else counts: `let
@@ -8574,6 +8698,28 @@ static int fn_node_returns_union(const Node *fn) {
  * `if(q>100){q=s.toint(..)}` guard) is a plain value, so a flow-insensitive
  * read rule rejects correct programs -- an owner question (127.323).
  */
+/* 127.756: does `n` yield the binding `lb`, itself or as a branch of an `if`
+ * or an arm of an `mt`?  `<if(c){r}el{bad(0)}` returns r's union as `<r`
+ * does. */
+static int yields_binding(Ctx *cx, const Node *n, const Node *lb, const char *nm, int nl) {
+    if (!n) return 0;
+    if (n->kind == NODE_IDENT)
+        return ident_same(n, cx->src, nm, nl)
+            && tk_binder_at(cx->fn_node, cx->src, n, nm, nl, NULL) == lb;
+    if (n->kind == NODE_IF_STMT)
+        for (int i = 1; i < n->child_count && i < 3; i++) {
+            const Node *b = n->children[i];
+            if (yields_binding(cx, b && b->kind == NODE_IF_STMT ? b : if_branch_tail_expr(b),
+                               lb, nm, nl)) return 1;
+        }
+    if (n->kind == NODE_MATCH_STMT)
+        for (int i = 1; i < n->child_count; i++) {
+            const Node *a = n->children[i];
+            if (a && a->kind == NODE_MATCH_ARM && a->child_count > 2
+                && yields_binding(cx, a->children[2], lb, nm, nl)) return 1;
+        }
+    return 0;
+}
 static int union_bind_consumed_rec(Ctx *cx, const Node *n, const Node *lb,
                                    const char *nm, int nl, int ret_union) {
     if (!n) return 0;
@@ -8596,6 +8742,10 @@ static int union_bind_consumed_rec(Ctx *cx, const Node *n, const Node *lb,
                 return 1;
             continue;
         }
+        if ((c->kind == NODE_IF_STMT || c->kind == NODE_MATCH_STMT)
+            && (((n->kind == NODE_MATCH_STMT || n->kind == NODE_PROPAGATE_EXPR) && i == 0)
+                || (n->kind == NODE_RETURN_STMT && ret_union))
+            && yields_binding(cx, c, lb, nm, nl)) return 1;
         if (union_bind_consumed_rec(cx, c, lb, nm, nl, ret_union)) return 1;
     }
     return 0;
@@ -13975,6 +14125,46 @@ int sc_uses_pool(const Node *n) {
     return 0;
 }
 
+/* 127.731: what the checker knows and infer() left untyped, for the emitter.
+ *
+ * infer() leaves some values unknown on purpose -- another module's records
+ * and the arrays and maps of them, an un-annotated array local -- since a type
+ * there would make its rules judge more programs.  judged() knows most of them
+ * and refuses by it, but the emitter reads rtype alone and guessed the rest:
+ * an imported array's `+` added two addresses, a map's `.get` trapped as an
+ * array's, a str out of an array of arrays was printed as its address.  Run
+ * after every rule has been applied, so no rule sees these types. */
+static void settle_types(Ctx *cx, Node *n) {
+    if (!n) return;
+    /* the children that are names, not values */
+    int from = 0, to = n->child_count;
+    switch (n->kind) {
+    case NODE_FIELD_EXPR: to = to > 1 ? 1 : to; break;
+    case NODE_CALL_EXPR:
+        from = to > 0 && n->children[0] && n->children[0]->kind == NODE_IDENT; break;
+    case NODE_BIND_STMT: case NODE_MUT_BIND_STMT: from = 1; break;
+    case NODE_LOOP_INIT: from = loop_init_declares(n); break;
+    case NODE_FIELD_INIT: from = to > 1; break;
+    case NODE_MATCH_ARM: from = 2; break;
+    case NODE_PARAM: case NODE_FUNC_REF: case NODE_TYPE_DECL: case NODE_IMPORT: return;
+    default: break;
+    }
+    for (int i = from; i < to; i++) settle_types(cx, n->children[i]);
+    switch (n->kind) {
+    case NODE_IDENT: case NODE_CALL_EXPR: case NODE_INDEX_EXPR: case NODE_FIELD_EXPR:
+    case NODE_ARRAY_LIT: case NODE_MAP_LIT: case NODE_BINARY_EXPR: case NODE_IF_STMT:
+    case NODE_MATCH_STMT: case NODE_PROPAGATE_EXPR: break;
+    default: return;
+    }
+    if (!shape_unknown(n->rtype, 0)) return;
+    const Type *t = nominal_of(cx, n, n->rtype, 0);
+    /* What a value is, not how a number is held: a `u64` from `y.len` made
+     * `mt f(){$ok:y y.len;$err:e 0-1}` print -1 as 18446744073709551615. */
+    if (t && (t->kind == TY_STR || t->kind == TY_ARRAY || t->kind == TY_MAP
+              || t->kind == TY_STRUCT) && (!shape_unknown(t, 0) || names_a_type(t, 0)))
+        n->rtype = (Type *)t;
+}
+
 int type_check(const Node *ast, const char *src,
                NameEnv *names, Arena *arena, TypeEnv *out) {
     if (!ast||!src||!names||!arena||!out) return -1;
@@ -13986,12 +14176,21 @@ int type_check(const Node *ast, const char *src,
     cx.if_discard=NULL; cx.valued_block=NULL;               /* 127.252 (2) */
     cx.held=NULL;                                           /* 127.725 */
     cx.interp_host=NULL;                                    /* 127.476 */
-    cx.nominal=0; cx.nominal_scan=0; cx.nominal_steps=0;
+    cx.nominal=0; cx.nominal_scan=0; cx.nominal_steps=0; cx.holds_n=0; cx.settling=0;
     cx.nom_store=NULL; cx.nom_store_n=cx.nom_store_cap=0;                                           /* 127.714 */
     cx.root=ast;
     cx.has_sc=sc_has_forms(ast,0);                          /* 127.570 */
     for (int i=0;i<ast->child_count;i++) withdrawn_import(&cx,ast->children[i]);
     for (int i=0;i<ast->child_count;i++) infer(&cx,ast->children[i]);
     if (cx.has_sc) { cx.fn_error_count=0; sc_rules(&cx,ast); }   /* 127.570 */
+    cx.settling = 1; cx.nom_store_n = 0;
+    if (!cx.had_error)                                           /* 127.731 */
+        for (int i=0;i<ast->child_count;i++) {
+            Node *d = ast->children[i];
+            if (!d || d->kind != NODE_FUNC_DECL) continue;
+            cx.fn_node = d;
+            settle_types(&cx, d);
+            cx.fn_node = NULL;
+        }
     return cx.had_error?-1:0;
 }

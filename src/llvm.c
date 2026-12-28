@@ -4418,6 +4418,7 @@ static void closure_sig(Ctx *c, const Node *clos, char *out, int sz, const char 
 }
 static const char *make_unique_name(Ctx *c, const char *toke_name);
 
+static const char *type_backend_tag(Ctx *c, const Type *t);   /* defined below */
 /*
  * resolve_base_struct — Determine the struct type of a field-access base.
  *
@@ -4449,7 +4450,11 @@ static const StructInfo *resolve_base_struct(Ctx *c, const Node *base) {
         const char *stype = (aln && strcmp(aln, nb)) ? ptr_local_struct_type(c, aln) : NULL;
         if (!stype) stype = ptr_local_struct_type(c, nb);
         if (stype) return lookup_struct(c, stype);
-        return NULL;
+        /* 127.731: no tag followed it (`let v=mut.0;v=p.mk(7)`, a loop
+         * variable begun with a record), but the checker may know. */
+        stype = base->rtype && base->rtype->kind == TY_STRUCT
+              ? type_backend_tag(c, base->rtype) : NULL;
+        return stype ? lookup_struct(c, stype) : NULL;
     }
     /*
      * 136.28: anything else — an element load, a chained access, a call
@@ -9289,6 +9294,15 @@ static int emit_expr_node(Ctx *c, const Node *n)
             for (int fi = 0; fi < ssi->field_count; fi++)
                 if (!strcmp(ssi->field_names[fi], t0)) { sum_match = 1; break; }
         }
+        /* 127.758: `mt m.get(k){$ok:v ..;$err:e ..}` where V is a sum with a
+         * variant $ok and none named $err matches the lookup, not V: an arm
+         * that names no variant of V has no tag to select it.  $err was given
+         * tag 0, which is $ok's, and v bound to V's payload in place of V. */
+        for (int ai = 1; sum_match && ai < n->child_count; ai++) {
+            const Node *a = n->children[ai];
+            if (!a || a->child_count < 1 || !mt_label_is(c, a, "err", "Err")) continue;
+            if (!struct_has_field(ssi, "err") && !struct_has_field(ssi, "Err")) sum_match = 0;
+        }
         if (sum_match) {
             /* Normalize scrutinee to an i64* box base */
             int sbase = next_tmp(c);
@@ -10120,6 +10134,10 @@ static int emit_expr_node(Ctx *c, const Node *n)
                 int body_val = -1;
                 if (abody) {
                     body_val = emit_expr(c, abody);
+                    /* `<mt f(){$ok:v r;$err:e bad(1)}`: a bound union an arm
+                     * yields has its channel in its own slot, not in the live
+                     * one, which f() wrote last (127.754). */
+                    if (un.is) publish_union(c, abody, body_val, un.ety);
                 } else if (arm->child_count >= 2 && arm->children[1]) {
                     /* Fallback: no body; use binding value */
                     char vname[NAME_BUF]; tok_cp(c->src, arm->children[1], vname, sizeof vname);
@@ -10286,7 +10304,10 @@ static const char *type_backend_tag(Ctx *c, const Type *t) {
         case TY_BOOL: return "@bool";
         case TY_I64:  return "@i64";
         case TY_STRUCT:
-            return (e->name && lookup_struct(c, e->name)) ? array_struct_tag(e->name) : NULL;
+            /* 127.731: a record of a module not imported here is still a word
+             * in an array: `q.arr()+q.arr()` is a concatenation. */
+            return (e->name && lookup_struct(c, e->name)) ? array_struct_tag(e->name) : "@i64";
+        case TY_ARRAY: case TY_MAP: return "@i64";
         default: return NULL;
         }
     }
@@ -11075,6 +11096,12 @@ static const char *make_unique_name(Ctx *c, const char *toke_name) {
              !strncmp(c->locals[i].name, toke_name, strlen(toke_name)) &&
              c->locals[i].name[strlen(toke_name)] == '.'))
             exists = 1;
+    /* A module-level binding has the name already.  The first local of that
+     * name used to keep the spelling, and what the registries recorded about
+     * it answered for the module binding once its block had ended:
+     * `let g=5;f=a(..){if(c){let g=bad(n);..};<g}` read the local's error
+     * slot, never written on that path (127.753). */
+    if (lookup_global(c, toke_name)) exists = 1;
     if (!exists && !is_temp_like_name(toke_name)) return toke_name; /* first use, no renaming needed */
 
     /* Generate a unique name */
