@@ -651,10 +651,21 @@ static void attach_interp(Parser *p, Node *sn)
             else if (c == '(') depth++;
             else if (c == ')') { depth--; if (depth == 0) break; }
         }
-        if (depth != 0) break;                      /* unbalanced — codegen reports it */
-
-        int elen = j - (i + 2);
-        if (elen <= 0) { i = j; continue; }         /* `\()` — nothing to resolve */
+        int elen = j - (i + 2), blank = 1;
+        for (int q = i + 2; q < j; q++)
+            if (raw[q] != ' ' && raw[q] != '\t' && raw[q] != '\n' && raw[q] != '\r') blank = 0;
+        /* 127.708: a segment is one expression.  An empty one printed nothing,
+         * and one not closed inside the literal was left to the build. */
+        if (depth != 0 || blank) {
+            diag_emit(DIAG_ERROR, E2002, sn->tok_start + i, sn->line,
+                      sn->col + i, depth != 0
+                      ? "the interpolation '\\(' is not closed inside this string"
+                      : "an interpolation '\\(..)' holds one expression, and this one is empty",
+                      "expected", "an expression", (const char *)NULL);
+            p->errs++;
+            if (depth != 0) break;
+            i = j; continue;
+        }
 
         int wrap_cap = elen + (int)sizeof(INTERP_WRAP) + 8;
         char *wrap = (char *)arena_alloc(p->a, wrap_cap);
@@ -673,8 +684,25 @@ static void attach_interp(Parser *p, Node *sn)
         Node *expr = NULL;
         if (tc > 0) {
             s_interp_depth++;
+            int errs = diag_error_count();
             expr = interp_unwrap(parse(toks, tc, wrap, p->a, PROFILE_DEFAULT));
             s_interp_depth--;
+            /* 127.708: a `;` or a closing bracket that ends the expression
+             * early: `\(k;x)` printed k and dropped the rest. */
+            int nest = 0;
+            for (int q = 0; q < tc && errs == diag_error_count(); q++) {
+                const Token *tk = &toks[q];
+                if (tk->start < INTERP_WRAP_LEN) continue;
+                if (tk->start >= INTERP_WRAP_LEN + elen) break;
+                if (tk->kind == TK_LPAREN || tk->kind == TK_LBRACE) nest++;
+                if (tk->kind == TK_RPAREN || tk->kind == TK_RBRACE) nest--;
+                if (nest >= 0 && !(nest == 0 && tk->kind == TK_SEMICOLON)) continue;
+                diag_emit(DIAG_ERROR, E2002, tk->start, tk->line, tk->col,
+                          "an interpolation '\\(..)' holds one expression, and this one goes on "
+                          "after it", "expected", "')'", (const char *)NULL);
+                p->errs++;
+                expr = NULL;
+            }
         }
         diag_rebase_pop();
 

@@ -2144,10 +2144,37 @@ static Type *params_sig(Ctx *cx, const Node *fn, int is_closure) {
     }
     return mk_func_sig(cx, np, pts, ret);
 }
-/* `&name` of a function declared in this module (a qualified `&alias.m`
- * is not resolved here). */
+/* `&alias.f` (127.729): f's record in the interface of the user module `alias`
+ * names; NULL for a std module's, whose interface may state less than the
+ * runtime takes.  `*mp` is the module's path when it has an interface. */
+static const char *import_module_path(Ctx *cx, const char *alias, char *buf, size_t bufsz);
+static const ImportedFunc *func_ref_import(Ctx *cx, const Node *n, char *mp, size_t mpsz) {
+    mp[0] = '\0';
+    if (!n || n->child_count < 1 || !n->children[0] || !cx->env->names) return NULL;
+    char ab[128], fb[128], buf[256];
+    TOKSTR(ab, cx->src, n); TOKSTR(fb, cx->src, n->children[0]);
+    const char *p = import_module_path(cx, ab, buf, sizeof buf);
+    if (!p || !strncmp(p, "std.", 4)) return NULL;
+    snprintf(mp, mpsz, "%s", p);
+    return imported_func_lookup(cx->env->names, ab, fb);
+}
+/* `&name` of a function of this module, or `&alias.f` of another's. */
 static Type *func_ref_sig(Ctx *cx, const Node *n) {
-    if (!n || n->child_count > 0) return NULL;
+    if (n && n->child_count > 0) {
+        char mp[256], sp[1024];
+        const ImportedFunc *f = func_ref_import(cx, n, mp, sizeof mp);
+        if (!f || f->abi_ret || (f->param_count > 0 && !f->param_types)) return NULL;
+        size_t k = (size_t)snprintf(sp, sizeof sp, "(");
+        for (int i = 0; i < f->param_count && k < sizeof sp; i++)
+            k += (size_t)snprintf(sp + k, sizeof sp - k, "%s%s", i ? ";" : "", f->param_types[i]);
+        int fal = f->okret && f->okret[0];
+        if (k < sizeof sp)
+            k += (size_t)snprintf(sp + k, sizeof sp - k, "):%s%s%s", fal ? f->okret : f->ret ? f->ret : "",
+                                  fal ? "!" : "", fal ? (f->errty ? f->errty : "?") : "");
+        Type *t = k < sizeof sp ? nominal_spell(cx, sp) : NULL;
+        return t && t->kind == TY_FUNC && !shape_unknown(t, 0) ? t : NULL;
+    }
+    if (!n) return NULL;
     char nb[128]; TOKSTR(nb, cx->src, n);
     Decl *d = tc_lookup(cx->env->names->module_scope, nb, (int)strlen(nb));
     if (!d || !d->def_node || d->def_node->kind != NODE_FUNC_DECL) return NULL;
@@ -4060,6 +4087,10 @@ static Type *mt_ok_payload_type(Ctx *cx, const Node *scr, int depth) {
          * Left unknown, `let r=mt toml.f64arr(..){$ok:v v;..}` bound an
          * untyped array, so `r.get(0)` read the double's bits as an integer
          * (sitofp), and `let c=mt json.bool(..){..}` interpolated as 1. */
+        if (f->okret[0] == '(') {   /* 127.761: a function, `$ok:g g(5)` */
+            Type *ft = nominal_spell(cx, f->okret);
+            if (ft && !shape_unknown(ft, 0)) return ft;
+        }
         return repr_payload_type(cx, f->okret);
     }
     Type *rt = callee->kind == NODE_IDENT ? call_decl_ret_type(cx, scr) : NULL;
@@ -10014,6 +10045,29 @@ static void check_reraise_type(Ctx *cx, const Node *node, const Type *inner) {
  * arrays, a handle, a str, an unresolved operand, or an array operand that
  * is not an identifier get no `fix` (AGENTS §6).
  */
+static int refuse_compound_compare(Ctx *cx, const Node *node, const Type *l, const Type *r) {
+    int ord = node->op == TK_LT || node->op == TK_GT || node->op == TK_LE || node->op == TK_GE;
+    if (!ord && node->op != TK_EQ && node->op != TK_NE) return 0;
+    if (!ord && ((l && l->kind == TY_ARRAY) || (r && r->kind == TY_ARRAY))) return 0;   /* 138.20's */
+    const Type *side[2] = { judged(cx, node->children[0], l), judged(cx, node->children[1], r) };
+    for (int i = 0; i < 2; i++) {
+        const Type *t = side[i];
+        if (!t || !(t->kind == TY_MAP
+                    || (ord && (t->kind == TY_ARRAY
+                                || (t->kind == TY_STRUCT && !opaque_handle_type(t)))))) continue;
+        if (!tc_first_report(cx, node) || !tc_can_emit(cx)) return 1;
+        char msg[384], tn[128], op[8];
+        TOKSTR(op, cx->src, node);
+        snprintf(tn, sizeof tn, "%s", type_name(t));
+        snprintf(msg, sizeof msg, "'%s' does not compare a value of type '%s': only numbers, bool "
+                 "and str values have %s; compare its fields, elements or length",
+                 op, tn, ord ? "an order" : "an equality");
+        diag_emit(DIAG_ERROR, E4031, node->start, node->line, node->col, msg,
+                  "expected", "a scalar or str operand", "got", tn, (const char *)NULL);
+        return 1;
+    }
+    return 0;
+}
 static void refuse_array_equality(Ctx *cx, const Node *node,
                                   const Type *l, const Type *r) {
     if (!l || !r) return;
@@ -10679,6 +10733,9 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
                           (const char *)NULL);
             return mk_type(A,TY_UNKNOWN);
         }
+        /* 127.698: `<` of two arrays, maps, records or sums, and `==` of maps,
+         * compared addresses or bytes.  Nothing orders them. */
+        if (node->child_count>1&&refuse_compound_compare(cx,node,l,r)) return mk_type(A,TY_BOOL);
         /* `==` / `!=` the emitter has no equality for (138.9 T-14, 138.20
          * T-60).  These run before the unknown-operand early-out below: the
          * array refusal holds whatever the other operand is, and the
@@ -12911,6 +12968,17 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
      * so its returns are left unjudged (TY_UNKNOWN).  The result is what the
      * generic walk returned before, so the closure's own type is unchanged. */
     case NODE_FUNC_REF: {                   /* 124.0c item 2 */
+        char mp[256];
+        if (node->child_count>0&&!func_ref_import(cx,node,mp,sizeof mp)&&mp[0]
+            &&tc_first_report(cx,node)&&tc_can_emit(cx)) {     /* 127.729 */
+            char ab[128],fb[128],msg[384],fix[256];
+            TOKSTR(ab,cx->src,node); TOKSTR(fb,cx->src,node->children[0]);
+            snprintf(msg,sizeof msg,"module '%s' has no exported member '%s'",mp,fb);
+            const char *sg=tki_closest_member(cx->env->names,ab,fb);
+            if (sg) snprintf(fix,sizeof fix,"did you mean '%s.%s'?",ab,sg);
+            diag_emit(DIAG_ERROR,E4027,node->start,node->line,node->col,msg,
+                      "got",fb,"fix",sg?fix:NULL,(const char*)NULL);
+        }
         Type *ft=func_ref_sig(cx,node);
         return ft?ft:mk_type(A,TY_UNKNOWN);
     }

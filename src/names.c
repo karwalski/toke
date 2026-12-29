@@ -2740,6 +2740,12 @@ static int resolve_node(const Node *node, const char *src,
             resolve_node(node->children[i], src, scope, arena, had_error);
         break;
 
+    case NODE_FUNC_REF:
+        /* 127.729: the member of `&alias.f` is a name of the other module; the
+         * checker looks it up there (check_func_ref).  Resolved here, it was
+         * E3011 unless this module declared the same name. */
+        break;
+
     default:
         /* Generic: walk all children */
         for (int i = 0; i < node->child_count; i++)

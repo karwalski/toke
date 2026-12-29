@@ -271,12 +271,17 @@ For a binary expression `lhs op rhs`:
   when that operand's type is `unknown` (§3.3 suppresses mismatches between
   two operands; an array compares with nothing).
   Test an array for emptiness with `x.len==0`; compare elements in a loop.
-  Pinned by `test/conform/C249_no_equality_on_struct_or_sum.sh` and
-  `test/conform/C1810_no_equality_on_arrays.sh`.
+  Maps have no equality either, and arrays, maps, structs and sums no order:
+  `<`, `<=`, `>`, `>=` with one on either side is `[errors.md E4031]` (127.698).
+  Pinned by `test/conform/C249_no_equality_on_struct_or_sum.sh`,
+  `test/conform/C1810_no_equality_on_arrays.sh` and
+  `test/conform/C2802_one_expression_order_and_refs.sh`.
 
 **String building** (canonical patterns; see `decisions/ADR-0004.md`):
 - **Interpolation** `"text \(expr) more text"` — primary form for templates
-  with embedded values. Lexed by `\(`; the interpolated expression must
+  with embedded values. A segment holds exactly one expression: an empty one,
+  and one followed by anything else (`\(k;x)`), is `[errors.md E2002]`
+  (127.708). Lexed by `\(`; the interpolated expression must
   evaluate to `$str` (use `s.fromint(n)` / `s.format(f; "%.4f")` / `n as $str`
   for non-string values). Lowered to a single `tk_str_join_n` call regardless
   of segment count, over the NON-EMPTY segments only: a literal that is one
