@@ -146,13 +146,17 @@ let r=mut.d.get("k");io.println("\(mt r{$ok:v mine(v);$err:e 0})")
 io.println("\(mt (if(1<2){d.get("k")}el{d.get("j")}){$ok:v mine(v);$err:e 0})")
 let r=if(1<2){d.get("k")}el{d.get("j")};io.println("\(mt r{$ok:v mine(v);$err:e 0})")
 E
-# without the import the arms could be the lookup's or, were $res a sum with
-# those variants, its own: E4034, in place or through a name
-for body in 'mt q.mp().get("k"){$ok:v io.println("\(q.take(v))");$err:e io.println("miss")}' \
-            'let m=q.mp();mt m.get("k"){$ok:v io.println("\(q.take(v))");$err:e io.println("miss")}'; do
-    printf 'm=u;\ni=io:std.io;\ni=q:mid;\nf=main():i64{%s;<0};\n' "${body}" > u.tk
-    if "${TKC}" pr.tk mid.tk u.tk --out u.x > b.log 2>&1; then bad "lookup of an unimported type accepted: ${body}"
-    elif grep -q '"E4034"' b.log; then ok "refused (E4034): ${body}"; else bad "not E4034: ${body}"; fi
+# without the import too the arms are the lookup's (semantics.md 10.1,
+# 127.763), in place or through a name: the value found, or the miss
+for body in 'mt q.mp().get("%s"){$ok:v io.println("\\(q.take(v))");$err:e io.println("miss")}' \
+            'let m=q.mp();mt m.get("%s"){$ok:v io.println("\\(q.take(v))");$err:e io.println("miss")}'; do
+    for kw in k=900 z=miss; do
+        # shellcheck disable=SC2059  # the body is the format
+        { printf 'm=u;\ni=io:std.io;\ni=q:mid;\nf=main():i64{'; printf "${body}" "${kw%%=*}"; printf ';<0};\n'; } > u.tk
+        if "${TKC}" pr.tk mid.tk u.tk --out u.x > b.log 2>&1; then got="$(./u.x 2>&1)"; else got="$(head -c 300 b.log)"; fi
+        if [ "${got}" = "${kw#*=}" ]; then ok "lookup of an unimported type, ${kw}: ${body}"
+        else bad "lookup of an unimported type, want ${kw}, got '${got}': ${body}"; fi
+    done
 done
 echo "Results: ${PASS} passed, ${FAIL} failed"
 [ "${FAIL}" -eq 0 ]
