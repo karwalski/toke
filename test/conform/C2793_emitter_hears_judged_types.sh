@@ -102,7 +102,6 @@ f=main():i64{
   let q=mut.@();q=q.push(s.split("p q";" "));io.println("\(q.get(0).get(1))");
   let c=t+t;io.println("\(c.get(2).get(2)) \(c.len)");
   lp(let i=0;i<2;i=i+1){let r=t.get(i);io.println("\(r.get(0)) \(r.len)")};
-  let r=mut.0;if(w.len==0){r=w.get(0)};io.println("\(r)");
   <0
 };
 TOKE
@@ -113,7 +112,6 @@ q
 c 4
 a 3
 d 2
-0
 W
 cat > look.tk <<'TOKE'
 m=look;
@@ -158,5 +156,10 @@ for body in 'mt q.mp().get("%s"){$ok:v io.println("\\(q.take(v))");$err:e io.pri
         else bad "lookup of an unimported type, want ${kw}, got '${got}': ${body}"; fi
     done
 done
+# a str of a split stored in a `mut` begun with 0 printed its address when the
+# branch ran: refused as it is for an array of this file (127.759, 127.774)
+printf 'm=z;\ni=io:std.io;\ni=s:std.str;\nf=main():i64{let w=s.split("a b";" ");let r=mut.0;if(w.len==2){r=w.get(0)};io.println("\\(r)");<0};\n' > z.tk
+if "${TKC}" z.tk --out z.x > b.log 2>&1; then bad "a str in a mut begun with 0: accepted, prints $(./z.x)"
+elif grep -q '"E4031"' b.log; then ok "a str in a mut begun with 0 is E4031"; else bad "not E4031: $(head -c 300 b.log)"; fi
 echo "Results: ${PASS} passed, ${FAIL} failed"
 [ "${FAIL}" -eq 0 ]
