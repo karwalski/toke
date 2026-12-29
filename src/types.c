@@ -3708,22 +3708,43 @@ static const Node *mt_payload_use(Ctx *cx, const Node *n, const Node *arm,
     }
     return NULL;
 }
+/* Is `n` a map's `.get(k)`, through `let`s and both branches of an `if`? */
+static int is_map_lookup(Ctx *cx, const Node *n, int depth) {
+    if (!n || depth > 8) return 0;
+    if (n->kind == NODE_INDEX_EXPR && n->child_count > 0 && n->children[0]) {
+        const Type *b = nominal_of(cx, n->children[0], n->children[0]->rtype, 0);
+        return b && b->kind == TY_MAP;
+    }
+    if (n->kind == NODE_IDENT) {
+        const Node *b = fnval_binding(cx, n);
+        return b && b->kind == NODE_BIND_STMT && b->child_count == 2
+            && is_map_lookup(cx, b->children[1], depth + 1);
+    }
+    if (n->kind != NODE_IF_STMT || n->child_count < 3) return 0;
+    for (int i = 1; i < 3; i++) {
+        const Node *br = n->children[i];
+        if (!is_map_lookup(cx, br && br->kind == NODE_IF_STMT ? br : if_branch_tail_expr(br),
+                           depth + 1)) return 0;
+    }
+    return 1;
+}
 static void check_mt_layout(Ctx *cx, const Node *mt) {
     const Node *scr = mt->children[0];
     char rn[128], cn[260], got[160], msg[700], sp[256];
     if (!scr || !cx->fn_node || !cx->env->names) return;
-    /* `d.get(k)` with an `$ok` or `$err` arm matches the lookup, whose arms
-     * need no layout.  On a value a call returned it stays refused: the element
-     * may be a sum with variants of those names, which they then match, and
-     * only its declaration tells (C2689). */
+    /* `d.get(k)` of a map with an `$ok` or `$err` arm matches the lookup, whose
+     * arms need no layout (semantics.md 10.1).  An array's element may be a sum
+     * with variants of those names, which they then match, and only its
+     * declaration tells (C2689, 127.763). */
     int lookup = 0;
-    for (int i = 1; scr->kind == NODE_INDEX_EXPR && i < mt->child_count; i++) {
+    for (int i = 1; i < mt->child_count; i++) {
         const Node *arm = mt->children[i];
         if (!arm || arm->kind != NODE_MATCH_ARM || arm->child_count < 1 || !arm->children[0]) continue;
         char lb[128]; TOKSTR(lb, cx->src, arm->children[0]);
-        lookup |= !strcmp(lb, "ok") || !strcmp(lb, "err");
+        const char *l = lb[0] == '$' ? lb + 1 : lb;
+        lookup |= !strcmp(l, "ok") || !strcmp(l, "err");
     }
-    if (!(lookup && !decl_spell(cx, scr, sp, sizeof sp, cn, sizeof cn, 0))
+    if (!(lookup && is_map_lookup(cx, scr, 0))
         && unimported_decl_rec(cx, scr, rn, sizeof rn, cn, sizeof cn)) {
         if (!tc_first_report(cx, mt) || !tc_can_emit(cx)) return;
         snprintf(msg, sizeof msg,
