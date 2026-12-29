@@ -2798,6 +2798,7 @@ static void check_body_returns(Ctx *cx, const Node *fn, const Type *ret) {
 static const Type *begun_scalar(Ctx *cx, const Node *id, const Type *jr, const Type *dflt) {
     const Node *b = id && id->kind==NODE_IDENT ? fnval_binding(cx,id) : NULL;
     const Node *v = b && b->kind==NODE_MUT_BIND_STMT && b->child_count==2 ? b->children[1] : NULL;
+    if (v && v->kind==NODE_UNARY_EXPR && v->op==TK_MINUS && v->child_count==1) v=v->children[0];
     if (!v || !jr) return dflt;
     TypeKind k = v->kind==NODE_INT_LIT ? TY_I64 : v->kind==NODE_FLOAT_LIT ? TY_F64
                : v->kind==NODE_BOOL_LIT ? TY_BOOL : TY_UNKNOWN;
@@ -4651,6 +4652,8 @@ static int falls_through(Ctx *cx, const Node *n) {
         for (int i = 0; i < n->child_count; i++) if (!falls_through(cx, n->children[i])) return 0;
         return 1;
     case NODE_IF_STMT:
+        if (n->child_count > 1 && n->children[0] && holds_always(cx, n->children[0]))
+            return falls_through(cx, n->children[1]);
         return n->child_count < 3 || falls_through(cx, n->children[1]) || falls_through(cx, n->children[2]);
     case NODE_MATCH_STMT:
         for (int i = 1; i < n->child_count; i++) {
@@ -5435,10 +5438,40 @@ static int arm_value_recv(Ctx *cx, const Node *call, char member[128]) {
 static Type *untyped_value(Ctx *cx, const Node *n, int depth);
 /* Does the assignment `x` store an integer, taking every `mut` not yet ruled out
  * (HeldInt.may) for one?  A union is not, in whichever branch it stands. */
+static int arm_enter(Ctx *cx, const Node *m, const Node *a);
+/* Every branch counts: in `b=if(c){a}el{1}` the 1 says nothing of an `a` that
+ * holds a union.  An arm that returns gives no value. */
+static int yields_integer(Ctx *cx, const Node *n, int depth) {
+    if (!n || depth > 8) return 0;
+    if (n->kind == NODE_IF_STMT) {
+        if (n->child_count < 3) return 0;
+        for (int i = 1; i < 3; i++) {
+            const Node *b = n->children[i];
+            if (!yields_integer(cx, b && b->kind == NODE_IF_STMT ? b : if_branch_tail_expr(b), depth + 1)) return 0;
+        }
+        return 1;
+    }
+    if (n->kind == NODE_MATCH_STMT) {
+        int some = 0;
+        for (int i = 1; i < n->child_count; i++) {
+            const Node *a = n->children[i];
+            const Node *b = a && a->kind == NODE_MATCH_ARM && a->child_count > 2 ? a->children[2] : NULL;
+            if (!b) return 0;
+            if (b->kind == NODE_RETURN_STMT) continue;
+            int pushed = arm_enter(cx, n, a);
+            int ok = yields_integer(cx, b, depth + 1);
+            cx->armb_count -= pushed;
+            if (!ok) return 0;
+            some = 1;
+        }
+        return some;
+    }
+    const Type *t = untyped_value(cx, n, depth);
+    return t && is_integer(t);
+}
 static int stores_integer(Ctx *cx, const HeldAsg *x) {
     const Node *v = x->a->children[1];
-    const Type *t = untyped_value(cx, v, 1);
-    if (!t || !is_integer(t)) return 0;
+    if (!yields_integer(cx, v, 1)) return 0;
     HeldSeen seen; seen.n = 0; seen.when = HELD_HERE;
     return !may_yield_union(v) || !held_union_rec(cx, v, &seen);
 }
@@ -5489,6 +5522,18 @@ static int holds_integers(Ctx *cx, const Node *b) {
     }
     h->deciding = 0;
     return h->ints[k].yes;
+}
+/* Puts the name the arm `a` of `m` binds in force, as when its body was
+ * inferred; 1 when there is one, for the caller to take off armb_count. */
+static int arm_enter(Ctx *cx, const Node *m, const Node *a) {
+    if (!a->children[1] || a->children[1]->kind != NODE_IDENT
+        || cx->armb_count >= TKC_MAX_ARM_BINDS) return 0;
+    int k = cx->armb_count++;
+    cx->armb[k].name = cx->src + a->children[1]->tok_start;
+    cx->armb[k].len = a->children[1]->tok_len;
+    cx->armb[k].ty = arm_bind_type(cx, m, a);
+    cx->armb[k].body = a->children[2];
+    return 1;
 }
 static Type *untyped_value(Ctx *cx, const Node *n, int depth) {
     if (!n || depth > 8) return NULL;
@@ -5554,18 +5599,9 @@ static Type *untyped_value(Ctx *cx, const Node *n, int depth) {
             const Node *a = n->children[i];
             const Node *b = a && a->kind == NODE_MATCH_ARM && a->child_count > 2 ? a->children[2] : NULL;
             if (!b || b->kind == NODE_RETURN_STMT || null_filler(cx, b)) continue;
-            /* with the arm's name in force, as when its body was inferred */
-            int pushed = a->children[1] && a->children[1]->kind == NODE_IDENT
-                       && cx->armb_count < TKC_MAX_ARM_BINDS;
-            if (pushed) {
-                int k = cx->armb_count++;
-                cx->armb[k].name = cx->src + a->children[1]->tok_start;
-                cx->armb[k].len = a->children[1]->tok_len;
-                cx->armb[k].ty = arm_bind_type(cx, n, a);
-                cx->armb[k].body = b;
-            }
+            int pushed = arm_enter(cx, n, a);
             Type *t = untyped_value(cx, b, depth + 1);
-            if (pushed) cx->armb_count--;
+            cx->armb_count -= pushed;
             if (t) return t;
         }
         return NULL;
@@ -6516,7 +6552,7 @@ static void tki_arity_error(const Node *call, const char *what,
 
 /*
  * tki_closest_member — 127.122.  The "did you mean" candidate for an E4027,
- * or NULL when there is not a good enough one.
+ * or NULL when there is not a good enough one.  In the message since 127.707.
  *
  * E4027 already names the module, the member and the symbol the call would
  * have linked against, but its `fix` was the generic "check the module's
@@ -6540,8 +6576,7 @@ static void tki_arity_error(const Node *call, const char *what,
  *   - an export the interface marks `"internal": true` is never a candidate
  *     (127.220 item 7): it exists for the glue, not for toke source.
  *
- * When no candidate clears all five, the caller keeps the generic text. The
- * suggestion is phrased as a question, and it reuses E3011's edit-distance
+ * When no candidate clears all five, the message names none. It reuses E3011's edit-distance
  * routine (tk_edit_distance, names.c) rather than adding a second one.
  */
 /* Defined below, next to the receiver-call checks that share it. 127.135 asks
@@ -6571,6 +6606,15 @@ static const char *tki_closest_member(const NameEnv *env, const char *alias,
     }
     if (!best || best_ties != 1) return NULL;
     return best;
+}
+
+/* 127.707: a similar name is a guess, so E4027's message names it and `fix`
+ * stays absent (AGENTS.md section 6, as 127.642 did for E3011). */
+static void name_closest_member(Ctx *cx, const char *alias, const char *member,
+                                char *msg, size_t sz) {
+    const char *near = tki_closest_member(cx->env->names, alias, member);
+    size_t ml = strlen(msg);
+    if (near) snprintf(msg + ml, sz - ml, "; the closest one is '%s.%s'", alias, near);
 }
 
 /* 127.224 item 4 (127.218's remainder) — the glue symbols of quarantined
@@ -6855,7 +6899,7 @@ static void check_tki_call(Ctx *cx, const Node *call) {
      *    absence here rather than merely absence of evidence. */
     if (is_std && sym && !f) {
         if (!tc_can_emit(cx)) return;
-        char msg[384];
+        char msg[640];
         snprintf(msg, sizeof msg,
                  "module '%s' has no member '%s': neither the interface "
                  "nor the runtime declares it (the call would link "
@@ -6863,18 +6907,9 @@ static void check_tki_call(Ctx *cx, const Node *call) {
                  mpath, member, sym);
         /* diag.c records only "fix", "expected" and "got", so the member is
          * carried in "got" — that is the structured field a consumer greps. */
-        char fixbuf[256];
-        const char *fixtext = NULL;   /* 127.243: no advice fix, only a match */
-        const char *sugg = tki_closest_member(cx->env->names, alias, member);
-        if (sugg) {                                          /* 127.122 */
-            snprintf(fixbuf, sizeof fixbuf, "did you mean '%s.%s'?",
-                     alias, sugg);
-            fixtext = fixbuf;
-        }
+        name_closest_member(cx, alias, member, msg, sizeof msg);
         diag_emit(DIAG_ERROR, E4027, call->start, call->line, call->col, msg,
-                  "got", member,
-                  "fix", fixtext,
-                  (const char *)NULL);
+                  "got", member, (const char *)NULL);
         return;
     }
 
@@ -6886,21 +6921,12 @@ static void check_tki_call(Ctx *cx, const Node *call) {
 
     if (!f) {
         if (!tc_can_emit(cx)) return;
-        char msg[320];
+        char msg[512];
         snprintf(msg, sizeof msg,
                  "module '%s' has no exported member '%s'", mpath, member);
-        char fixbuf[256];
-        const char *fixtext = NULL;   /* 127.243: no advice fix, only a match */
-        const char *sugg = tki_closest_member(cx->env->names, alias, member);
-        if (sugg) {                                          /* 127.122 */
-            snprintf(fixbuf, sizeof fixbuf, "did you mean '%s.%s'?",
-                     alias, sugg);
-            fixtext = fixbuf;
-        }
+        name_closest_member(cx, alias, member, msg, sizeof msg);
         diag_emit(DIAG_ERROR, E4027, call->start, call->line, call->col, msg,
-                  "got", member,
-                  "fix", fixtext,
-                  (const char *)NULL);
+                  "got", member, (const char *)NULL);
         return;
     }
     if (!f->param_types) return;   /* record states no parameter list */
@@ -12988,15 +13014,26 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
      * generic walk returned before, so the closure's own type is unchanged. */
     case NODE_FUNC_REF: {                   /* 124.0c item 2 */
         char mp[256];
+        char al[128],pb[256]; TOKSTR(al,cx->src,node);
+        const char *std=node->child_count>0?import_module_path(cx,al,pb,sizeof pb):NULL;
+        if (std&&!strncmp(std,"std.",4)) {       /* runtime glue: no toke function to refer to */
+            if (tc_first_report(cx,node)&&tc_can_emit(cx)) {
+                char fb[128],msg[512]; TOKSTR(fb,cx->src,node->children[0]);
+                snprintf(msg,sizeof msg,"'&%s.%s': a function of a standard module cannot be referred to; "
+                         "pass a closure that calls it",al,fb);
+                diag_emit(DIAG_ERROR,E4031,node->start,node->line,node->col,msg,
+                          "expected","a function of a toke module","got",fb,(const char*)NULL);
+            }
+            return mk_type(A,TY_UNKNOWN);
+        }
         if (node->child_count>0&&!func_ref_import(cx,node,mp,sizeof mp)&&mp[0]
             &&tc_first_report(cx,node)&&tc_can_emit(cx)) {     /* 127.729 */
-            char ab[128],fb[128],msg[384],fix[256];
+            char ab[128],fb[128],msg[512];
             TOKSTR(ab,cx->src,node); TOKSTR(fb,cx->src,node->children[0]);
             snprintf(msg,sizeof msg,"module '%s' has no exported member '%s'",mp,fb);
-            const char *sg=tki_closest_member(cx->env->names,ab,fb);
-            if (sg) snprintf(fix,sizeof fix,"did you mean '%s.%s'?",ab,sg);
+            name_closest_member(cx,ab,fb,msg,sizeof msg);
             diag_emit(DIAG_ERROR,E4027,node->start,node->line,node->col,msg,
-                      "got",fb,"fix",sg?fix:NULL,(const char*)NULL);
+                      "got",fb,(const char*)NULL);
         }
         Type *ft=func_ref_sig(cx,node);
         return ft?ft:mk_type(A,TY_UNKNOWN);
@@ -14526,6 +14563,20 @@ static void settle_types(Ctx *cx, Node *n) {
     if (n->kind == NODE_MATCH_STMT && n->child_count > 0)
         n->found = is_element(cx, n->children[0], 0);
     if (n->kind == NODE_BINARY_EXPR && n->child_count > 1) settled_operands(cx, n);
+    /* 127.759 again, now that `r=p.get(1)` over a split, or another module's
+     * array, has a type */
+    if (node_assigns(n) && n->child_count == 2 && n->children[0] && n->children[1]
+        && n->children[0]->kind == NODE_IDENT) {
+        const Node *v = n->children[1];
+        const Type *jr = v->rtype;
+        if (jr && jr->kind == TY_UNKNOWN && v->kind == NODE_BINARY_EXPR)     /* `a+1.0` */
+            for (int i = 0; i < v->child_count; i++)
+                if (v->children[i] && v->children[i]->rtype && is_numeric(v->children[i]->rtype)
+                    && !is_integer(v->children[i]->rtype) && v->op != TK_LT && v->op != TK_GT && v->op != TK_LE
+                    && v->op != TK_GE && v->op != TK_EQ && v->op != TK_NE) jr = v->children[i]->rtype;
+        const Type *want = jr && jr->kind != TY_UNKNOWN ? begun_scalar(cx, n->children[0], jr, NULL) : NULL;
+        if (want) emit_mm(cx, n, want, jr, NULL);
+    }
     switch (n->kind) {
     case NODE_IDENT: case NODE_CALL_EXPR: case NODE_INDEX_EXPR: case NODE_FIELD_EXPR:
     case NODE_ARRAY_LIT: case NODE_MAP_LIT: case NODE_BINARY_EXPR: case NODE_IF_STMT:

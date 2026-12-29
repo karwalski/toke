@@ -402,7 +402,7 @@ The module path in an `i=` declaration does not resolve to any `.tki` interface 
 
 A `std.*` path is checked the same way (story 127.42): a standard-library module is real only when it is registered in the compiler's native-glue registry or ships a `.tki` interface. Before that check, any `std.<anything>` was accepted and the generic `tk_<mod>_<m>_w` call rule fabricated symbols for it, so a typo surfaced only as a link failure — or, under `--check`, not at all.
 
-**Fix:** Check the module path spelling and ensure the dependency is available. For a `std.*` import whose module name is within edit distance 2 of exactly one known module, the diagnostic carries a `did you mean 'std.<module>'?` fix; otherwise no fix is offered, because the intended module is not determined. A user-module path (one not under `std.`) never carries the fix (story 127.309): a missing user module is not a misspelt stdlib module, so `i=lib:lib` is not rewritten to `std.log`.
+**Fix:** Check the module path spelling and ensure the dependency is available. For a `std.*` import whose module name is within edit distance 2 of exactly one known module, the message names it (`; the closest one is 'std.<module>'`). It is a guess, so there is no `fix` (story 127.707). For a user-module path (one not under `std.`) nothing is named (story 127.309): a missing user module is not a misspelt stdlib module, so `i=lib:lib` is not rewritten to `std.log`.
 
 ---
 
@@ -952,13 +952,13 @@ type named like its own alias — the most natural alias a user would pick.
 died at the linker, while the identical program aliased `cv` was diagnosed
 correctly.
 
-**The `fix` names a candidate when there is one** (127.122). When the misspelled
+**The message names a candidate when there is one** (127.122; it was the
+`fix` until 127.707). When the misspelled
 member is within edit distance 2 of a real export of that same alias, and
-exactly one export is that close, the fix reads `did you mean 'str.concat'?`
-instead of the generic text. All four guards matter and are deliberate: the
+exactly one export is that close, the message ends `; the closest one is 'str.concat'`. All four guards matter and are deliberate: the
 candidate is always a recorded export rather than a name invented from the
 spelling; a tie between two equally close exports means the compiler does not
-know which was meant and keeps the generic text; and names shorter than four
+know which was meant and names none; and names shorter than four
 characters are not scored at all. AGENTS.md §3.1 forbids a `fix` that is a
 guess.
 

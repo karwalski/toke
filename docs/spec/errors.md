@@ -694,7 +694,7 @@ conflicts within a single compilation unit.
 | **Stage** | name_resolution |
 | **Severity** | error |
 | **Message** | `identifier '<name>' is not declared`, with `; the closest declared name is '<other>'` when one name in scope is close |
-| **Fix field** | present for an old spelling of a renamed stdlib type (`"did you mean '$dberr'?"`, story 127.251) and as a note for a keyword of another language (`return`, `var`, ...); never a similar name in scope (story 127.642) |
+| **Fix field** | present for an old spelling of a renamed stdlib type (`"did you mean '$dberr'?"`, story 127.251); never a similar name in scope (story 127.642) nor a note for a keyword of another language (`return`, `var`, ...): the message gives those (story 127.707) |
 | **Conformance test** | D099, D840-D843, C537, C2686 |
 
 **Notes:** A reference to an identifier that does not exist in any enclosing
@@ -988,7 +988,7 @@ f=b():i64{<a(1;2)};
 | **Stage** | type_check |
 | **Severity** | error |
 | **Message** | `module '<path>' has no exported member '<member>'` (a `std.*` module: `... has no member '<member>': neither the interface nor the runtime declares it ...`) |
-| **Fix field** | present only for a near miss (`"did you mean '<alias>.<member>'?"`, story 127.122); otherwise absent (127.243: the generic "check the module's interface for the correct member name" was advice, not a rewrite) |
+| **Fix field** | absent: a close member is a guess, so the message names it (`; the closest one is '<alias>.<member>'`, stories 127.122, 127.707) |
 | **Conformance test** | D093, C038, C219, T002 |
 
 **Notes:** Story 136.1. A call `alias.member(...)` names a member the

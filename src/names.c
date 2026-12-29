@@ -640,21 +640,14 @@ int resolve_imports(const Node *ast, const char *src,
                 if (st_push(out, alias, mpath, ver, 1) < 0) err = 1;
                 continue;
             }
-            char msg[TKC_MAX_PATH + 128];
-            snprintf(msg, sizeof(msg),
-                     "standard-library module '%s' not found", mpath);
-            const char *suggestion = find_closest_module(tail);
-            if (suggestion && strcmp(suggestion, tail) != 0) {
-                /* Deterministic: a single closest known module name within
-                 * edit distance 2 (AGENTS §6 — `fix` only when unambiguous). */
-                char fix[256];
-                snprintf(fix, sizeof(fix), "did you mean 'std.%s'?", suggestion);
-                diag_emit(DIAG_ERROR, E2030, d->start, d->line, d->col,
-                          msg, "fix", fix, (const char *)NULL);
-            } else {
-                diag_emit(DIAG_ERROR, E2030, d->start, d->line, d->col,
-                          msg, "fix", (const char *)NULL);
-            }
+            char msg[TKC_MAX_PATH + 256];
+            const char *near = find_closest_module(tail);
+            /* 127.707: a similar name is a guess, so it is in the message and
+             * never the `fix` (AGENTS.md section 6, as 127.642). */
+            snprintf(msg, sizeof(msg), "standard-library module '%s' not found%s%s%s", mpath,
+                     near ? "; the closest one is 'std." : "", near ? near : "", near ? "'" : "");
+            diag_emit(DIAG_ERROR, E2030, d->start, d->line, d->col,
+                      msg, "fix", (const char *)NULL);
             err = 1;
             (void)st_push(out, alias, mpath, ver, 0);   /* err already set */
             continue;
@@ -1565,28 +1558,27 @@ static int resolve_node(const Node *node, const char *src,
                         Scope *scope, Arena *arena, int *had_error);
 
 /*
- * foreign_keyword_fix — return a fix suggestion if the identifier matches
- * a keyword from another language (Python, Go, JS, Rust, C).
- *
- * This complements the lexer-level W1020 warnings (story 83.1.x) by
- * catching foreign keywords at the name-resolution level, where they
- * have survived lexing as valid toke identifiers.
- *
- * Returns a static fix string, or NULL if the name is not a known
- * foreign keyword.  Story 84.1.11.
+ * foreign_keyword_note — how toke writes what a keyword of another language
+ * (Python, Go, JS, Rust, C) stands for, or NULL when `name` is none.
+ * Story 84.1.11.  127.707: E3011 says it in the message; it was the `fix`,
+ * and "use <expr; for return" is advice, not text to apply.
  */
-static const char *foreign_keyword_fix(const char *name) {
-    if (!strcmp(name, "def")) return "Python: use f=name():type{body};";
-    if (!strcmp(name, "return")) return "use <expr; for return";
-    if (!strcmp(name, "func")) return "Go: use f=name():type{body};";
-    if (!strcmp(name, "function")) return "JS: use f=name():type{body};";
-    if (!strcmp(name, "fn")) return "Rust: use f=name():type{body};";
-    if (!strcmp(name, "printf")) return "C: use io.println()";
-    if (!strcmp(name, "console")) return "JS: use io.println()";
-    if (!strcmp(name, "var")) return "use let x=mut.val; for mutable or let x=val; for immutable";
-    if (!strcmp(name, "const")) return "use let x=val;";
-    if (!strcmp(name, "null")) return "use 0 or empty struct";
-    if (!strcmp(name, "None")) return "use 0 or empty struct";
+static const char *foreign_keyword_note(const char *name) {
+    static const char *const note[][2] = {
+        { "def",      "a function is f=name(a:i64):i64{..};" },
+        { "func",     "a function is f=name(a:i64):i64{..};" },
+        { "function", "a function is f=name(a:i64):i64{..};" },
+        { "fn",       "a function is f=name(a:i64):i64{..};" },
+        { "return",   "a function returns with <expr;" },
+        { "printf",   "std.io prints, with io.println(..)" },
+        { "console",  "std.io prints, with io.println(..)" },
+        { "var",      "a variable is let x=mut.1; and one never reassigned let x=1;" },
+        { "const",    "a constant is let x=1;" },
+        { "null",     "0 stands for a null value" },
+        { "None",     "0 stands for a null value" },
+    };
+    for (size_t i = 0; i < sizeof note / sizeof note[0]; i++)
+        if (!strcmp(name, note[i][0])) return note[i][1];
     return NULL;
 }
 
@@ -1596,8 +1588,8 @@ static const char *foreign_keyword_fix(const char *name) {
  * Looks up the identifier's name (extracted from the source via
  * tok_start / tok_len) in the scope chain.  If not found, emits E3011
  * ("identifier is not declared") and sets *had_error.  If the name
- * matches a known foreign keyword, the fix field is populated with the
- * toke equivalent (story 84.1.11).
+ * matches a known foreign keyword, the message gives the toke equivalent
+ * (story 84.1.11).
  *
  * This is called for both NODE_IDENT and NODE_TYPE_IDENT nodes,
  * because toke treats type names and value names in the same namespace.
@@ -2099,16 +2091,13 @@ static void resolve_ident(const Node *node, const char *src,
             char nbuf[201];
             memcpy(nbuf, name, (size_t)mlen);
             nbuf[mlen] = '\0';
-            const char *fix = foreign_keyword_fix(nbuf);
-            /* 127.289: no curated hint at a bare lp init either.  `var`,
-             * `null`, `return` and the rest name a foreign keyword, and the
-             * hint ("use let x=mut.val; ...") applied to the init gives
-             * `lp(let x=mut.0;..)`, which the init clause does not accept
-             * (E2002, 127.283).  The message still names the identifier. */
-            if (node == s_bare_init_target) fix = NULL;
+            const char *fix = NULL;
+            /* 127.289: no note at a bare lp init: `let x=mut.1;` is not what
+             * the init clause takes (E2002, 127.283). */
+            const char *note = node == s_bare_init_target ? NULL : foreign_keyword_note(nbuf);
             /* 127.251: an old stdlib type spelling has one right answer. */
             char ren_fix[128];
-            if (!fix && (node->kind == NODE_TYPE_IDENT || node->kind == NODE_STRUCT_LIT))
+            if (!note && (node->kind == NODE_TYPE_IDENT || node->kind == NODE_STRUCT_LIT))
                 fix = renamed_type_fix(scope, nbuf,
                                        node->tok_start > 0 && src[node->tok_start - 1] == '$',
                                        ren_fix, sizeof ren_fix);
@@ -2118,7 +2107,10 @@ static void resolve_ident(const Node *node, const char *src,
              * it is never the `fix` (AGENTS.md section 6).  A close one is
              * named in the message instead.  Not at a bare lp init, whose
              * likely repair is `lp(let i=` (127.289). */
-            if (!fix && node != s_bare_init_target) {
+            if (note) {
+                size_t ml = strlen(msg);
+                snprintf(msg + ml, sizeof msg - ml, "; in toke %s", note);
+            } else if (!fix && node != s_bare_init_target) {
                 const char *near = closest_name_in_scope(scope, nbuf,
                     node->kind == NODE_TYPE_IDENT || node->kind == NODE_STRUCT_LIT);
                 size_t ml = strlen(msg);
@@ -2742,8 +2734,24 @@ static int resolve_node(const Node *node, const char *src,
 
     case NODE_FUNC_REF:
         /* 127.729: the member of `&alias.f` is a name of the other module; the
-         * checker looks it up there (check_func_ref).  Resolved here, it was
-         * E3011 unless this module declared the same name. */
+         * checker looks it up there (NODE_FUNC_REF, types.c).  Resolved here, it
+         * was E3011 unless this module declared the same name. */
+        if (node->child_count > 0) {
+            char ab[128];
+            int al = node->tok_len < (int)sizeof ab - 1 ? node->tok_len : (int)sizeof ab - 1;
+            memcpy(ab, src + node->tok_start, (size_t)al); ab[al] = '\0';
+            const Decl *d = scope_lookup(scope, ab, al);
+            if (!d) resolve_ident(node, src, scope, had_error);
+            else if (d->kind != DECL_IMPORT_ALIAS) {
+                char msg[256];
+                snprintf(msg, sizeof msg, "'%s' is not an imported module: '&%s.f' refers to a "
+                         "function of one", ab, ab);
+                if (++s_name_error_count <= MAX_NAME_ERRORS)
+                    diag_emit(DIAG_ERROR, E3011, node->start, node->line, node->col, msg,
+                              "fix", (const char *)NULL);
+                *had_error = 1;
+            }
+        }
         break;
 
     default:

@@ -420,7 +420,8 @@ source line or a caret pointing to the error location.
 An unresolved name (E3011) carries no "did you mean" `fix`: a similar name is a
 guess, not a deterministic repair (story 127.642). When exactly one declared
 name is close (edit distance 1 or 2, names of four characters or more), the
-message states it.
+message states it.  So do E2030 (a `std.` module) and E4027 (a member) since
+127.707.
 
 ---
 

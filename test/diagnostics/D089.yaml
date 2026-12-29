@@ -1,6 +1,6 @@
 id: D089
 series: D
-description: "127.42: a misspelled stdlib module name within edit distance 2 of exactly one known module carries the deterministic `did you mean 'std.json'?` fix on its E2030"
+description: "127.707: a misspelled stdlib module name is E2030 whose message names the closest module, `std.json`; that is a guess, so there is no fix"
 input: |
   m=t;
   i=j:std.jsonn;
@@ -9,4 +9,7 @@ input: |
   };
 expected_exit_code: 1
 expected_error_codes: ["E2030"]
-expected_fix: "did you mean 'std.json'?"
+expected_fix_absent: true
+expected_diag_field:
+  field: message
+  value: "standard-library module 'std.jsonn' not found; the closest one is 'std.json'"
