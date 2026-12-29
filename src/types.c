@@ -2810,6 +2810,7 @@ static const Type *begun_scalar(Ctx *cx, const Node *id, const Type *jr, const T
     return dflt;
 }
 
+static int only_unions(Ctx *cx, const Node *id);
 static void check_tail_expr(Ctx *cx, const Node *tail, Type *tail_ty) {
     if (!cx->fn_ret || cx->fn_ret->kind==TY_VOID || cx->fn_ret->kind==TY_UNKNOWN)
         return;
@@ -2818,6 +2819,7 @@ static void check_tail_expr(Ctx *cx, const Node *tail, Type *tail_ty) {
     if (cx->fn_ret->kind==TY_ERROR_TYPE && cx->fn_ret->elem
         && cx->fn_ret->elem->kind==TY_VOID)
         return;
+    if (!falls_through(cx,tail)) return;   /* 127.779: `..;os.exit(5)` */
 
     const Node *expr=NULL;
     int known = tail_ty && tail_ty->kind!=TY_VOID && tail_ty->kind!=TY_UNKNOWN;
@@ -5438,6 +5440,24 @@ static int arm_value_recv(Ctx *cx, const Node *call, char member[128]) {
 static Type *untyped_value(Ctx *cx, const Node *n, int depth);
 /* Does the assignment `x` store an integer, taking every `mut` not yet ruled out
  * (HeldInt.may) for one?  A union is not, in whichever branch it stands. */
+/* 127.780: is `id` a `mut.0` that is only ever given unions?  The type judged
+ * for it is then what one of them holds: `r=d.get("k")` over records was
+ * "expected 'r', got 'r!$err'". */
+static int only_unions(Ctx *cx, const Node *id) {
+    const Node *b = id && id->kind == NODE_IDENT ? fnval_binding(cx, id) : NULL;
+    struct HeldCache *h = held_cache(cx);
+    if (!h || !b || b->kind != NODE_MUT_BIND_STMT || b->child_count != 2
+        || !b->children[1] || b->children[1]->kind != NODE_INT_LIT) return 0;
+    for (int i = 0; i < h->n; i++) {
+        if (h->asg[i].b != b) continue;
+        const Node *v = h->asg[i].a->children[1];
+        const Type *t = v ? v->rtype : NULL;
+        HeldSeen seen; seen.n = 0; seen.when = HELD_HERE;
+        if (!(t && t->kind == TY_ERROR_TYPE) && !(v && held_union_rec(cx, v, &seen))
+            && !(t == NULL && v && may_yield_union(v))) return 0;
+    }
+    return 1;
+}
 static int arm_enter(Ctx *cx, const Node *m, const Node *a);
 /* Every branch counts: in `b=if(c){a}el{1}` the 1 says nothing of an `a` that
  * holds a union.  An arm that returns gives no value. */
@@ -5482,8 +5502,8 @@ static int stores_integer(Ctx *cx, const HeldAsg *x) {
  * Decided for the function's `mut`s together: each is taken for an integer
  * until an assignment says otherwise, and that is repeated until nothing
  * changes.  Asked binding by binding, a few `mut`s copied to one another took
- * minutes.  A yes is kept.  A no may only mean "not inferred yet", so it is
- * asked again, beginning with the assignment that gave it. */
+ * minutes.  A yes is kept.  A no may only mean "not inferred yet", so the
+ * assignments that gave the noes are asked again first. */
 static int holds_integers(Ctx *cx, const Node *b) {
     struct HeldCache *h = held_cache(cx);
     if (!h) return 0;
@@ -5508,13 +5528,29 @@ static int holds_integers(Ctx *cx, const Node *b) {
         h->ints[i].may = m && m->child_count == 2 && m->children[1]
                       && m->children[1]->kind == NODE_INT_LIT;
     }
-    int no = h->ints[k].no;
-    if (!no || stores_integer(cx, &h->asg[no - 1])) {
-        for (int again = 1; again; ) {
+    /* An earlier no stands while each no still has its reason: with those taken
+     * as they were, none of the assignments that gave them says otherwise. */
+    int redo = !h->ints[k].no;
+    if (!redo) {
+        for (int i = 0; i < h->nints; i++) if (h->ints[i].no) h->ints[i].may = 0;
+        for (int i = 0; i < h->nints && !redo; i++)
+            redo = h->ints[i].no && stores_integer(cx, &h->asg[h->ints[i].no - 1]);
+        for (int i = 0; i < h->nints && redo; i++) {
+            const Node *m = h->ints[i].b;
+            h->ints[i].may = m && m->child_count == 2 && m->children[1]
+                          && m->children[1]->kind == NODE_INT_LIT;
+            h->ints[i].no = 0;
+        }
+    }
+    if (redo) {
+        /* 127.771: up and down in turn, so that `a=b;b=c;..` in either order
+         * is ruled out in one pass and not one name a pass */
+        for (int again = 1, down = 0; again; down = !down) {
             again = 0;
-            for (int i = 0; i < h->n; i++) {
+            for (int j = 0; j < h->n; j++) {
+                int i = down ? h->n - 1 - j : j;
                 HeldInt *y = &h->ints[h->asg[i].bi];
-                if (!y->may || stores_integer(cx, &h->asg[i])) continue;
+                if (!y->may || y->yes || stores_integer(cx, &h->asg[i])) continue;
                 y->may = 0; y->no = i + 1; again = 1;
             }
         }
@@ -12335,6 +12371,8 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
             if (ur) { jl=ul; jr=ur; }
             /* 127.759: an un-annotated `mut` begun with a number or bool. */
             if (jl->kind==TY_UNKNOWN) jl=begun_scalar(cx,node->children[0],jr,jl);
+            else if (lhs->kind==TY_UNKNOWN&&jr->kind==TY_ERROR_TYPE&&jl->kind!=TY_ERROR_TYPE
+                     &&only_unions(cx,node->children[0])) jl=lhs;
         }
         if (jl->kind!=TY_UNKNOWN&&jr->kind!=TY_UNKNOWN&&!types_compat(jr,jl)
             &&!lit_narrows(cx->src,node->children[1],jl)) {        /* 127.230 (4) */

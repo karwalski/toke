@@ -966,6 +966,8 @@ Tests: `C1860`–`C1866`, `D605`–`D608` (`6055e9ca`, `c79119a7`, `e5678505`, `
 
 ### Fixed — type checker
 
+- **`os.exit(..)` may end a function's body** (127.779), itself or as a match
+  arm. It was E4071, though nothing after it runs.
 - **A closure parameter is the parameter inside the closure, whatever the
   enclosing function binds to the same name** (127.625). The checker typed a
   name in a closure body from the enclosing function's nearest `let` of that
