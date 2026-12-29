@@ -3445,6 +3445,8 @@ static const Type *nominal_call(Ctx *cx, const Node *e, int depth) {
     if (!rt) return NULL;
     if (rt->kind == TY_MAP) {
         if (!strcmp(mb, "set")) return rt;
+        if (cx->settling && !strcmp(mb, "keys") && rt->elem && rt->elem->kind != TY_UNKNOWN)
+            return mk_nominal_array(cx, rt->elem);
         return !strcmp(mb, "getor") && rt->field_count > 0 && rt->field_types
              ? rt->field_types[0] : NULL;
     }
@@ -3563,7 +3565,7 @@ static const Type *nominal_of(Ctx *cx, const Node *e, const Type *t, int depth) 
                              ? arm->children[2] : NULL;
             if (!body || body->kind == NODE_RETURN_STMT) continue;
             const Type *a = nominal_of(cx, body, body->rtype, depth + 1);
-            if (a && names_a_type(a, 0)) return a;
+            if (a && (names_a_type(a, 0) || (cx->settling && !shape_unknown(a, 0)))) return a;
         }
         return NULL;
     case NODE_BINARY_EXPR: {      /* a concatenation */
@@ -8970,7 +8972,7 @@ static int yields_binding(Ctx *cx, const Node *n, const Node *lb, const char *nm
     return 0;
 }
 /* The bindings already asked about: `a=b;b=a` ends, and each is read once. */
-typedef struct { const Node *b[32]; int n; } CopySeen;
+typedef struct { const Node **b; int n, cap; } CopySeen;   /* 127.769: any number */
 static int union_bind_consumed(Ctx *cx, const Node *lb, const char *nm, int nl, CopySeen *seen);
 /* 127.736: `n` binds or assigns another local to what `lb` holds; that local. */
 static const Node *copied_to(Ctx *cx, const Node *n, const Node *lb, const char *nm, int nl) {
@@ -9020,7 +9022,13 @@ static int union_bind_consumed_rec(Ctx *cx, const Node *n, const Node *lb,
 }
 static int union_bind_consumed(Ctx *cx, const Node *lb, const char *nm, int nl, CopySeen *seen) {
     for (int i = 0; i < seen->n; i++) if (seen->b[i] == lb) return 0;
-    if (seen->n == (int)(sizeof seen->b / sizeof seen->b[0])) return 0;
+    if (seen->n == seen->cap) {
+        int nc = seen->cap ? seen->cap * 2 : 32;
+        const Node **v = (const Node **)arena_alloc(cx->env->arena, nc * (int)sizeof *v);
+        if (!v) return 0;
+        if (seen->n) memcpy(v, seen->b, (size_t)seen->n * sizeof *v);
+        seen->b = v; seen->cap = nc;
+    }
     seen->b[seen->n++] = lb;
     return union_bind_consumed_rec(cx, cx->fn_node, lb, nm, nl,
                                    fn_node_returns_union(cx->fn_node), seen);
@@ -10068,6 +10076,32 @@ static int refuse_compound_compare(Ctx *cx, const Node *node, const Type *l, con
     }
     return 0;
 }
+/* `str + str`: the message and `fix` 127.140 settled (see its note below). */
+static void str_plus_str(Ctx *cx, const Node *n) {
+    if (!tc_can_emit(cx)) return;
+    diag_emit(DIAG_ERROR, E4031, n->start, n->line, n->col,
+              "'+' requires numeric operands: both sides are 'str', and toke "
+              "does not overload '+' for string concatenation",
+              "expected", "a numeric type", "got", "str",
+              "fix",
+              "`+` is numeric-only in toke. For string templates use "
+              "interpolation \"\\(a)\\(b)\"; for pairwise joining use "
+              "s.concat(a;b); for delimiter-joined collections use "
+              "s.join(sep;arr); for dynamic accumulation use "
+              "s.builder()/s.add()/s.build(). See ADR-0004.",
+              (const char *)NULL);
+}
+/* 127.765: `t`, beside `o`, is a type the operator `op` never takes. */
+static int no_operand(int op, const Type *t, const Type *o) {
+    switch (t ? t->kind : TY_UNKNOWN) {
+    case TY_STR: case TY_MAP: case TY_FUNC: return 1;
+    /* beside an operand nothing is known of, `crc&1==1` is accepted as before */
+    case TY_BOOL:   return op != TK_AND && op != TK_OR && o && o->kind != TY_UNKNOWN;
+    case TY_STRUCT: return !opaque_handle_type(t);
+    case TY_ARRAY:  return op != TK_PLUS || (o && o->kind != TY_UNKNOWN && o->kind != TY_ARRAY);
+    default:        return 0;
+    }
+}
 static void refuse_array_equality(Ctx *cx, const Node *node,
                                   const Type *l, const Type *r) {
     if (!l || !r) return;
@@ -10889,22 +10923,7 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
                  * The other three patterns in the `fix` were each executed
                  * before being kept: interpolation, s.concat and
                  * s.builder/s.add/s.build all produce "xy" for "x","y". */
-                if (tc_can_emit(cx)) {
-                    diag_emit(DIAG_ERROR, E4031, node->start, node->line,
-                              node->col,
-                              "'+' requires numeric operands: both sides are "
-                              "'str', and toke does not overload '+' for "
-                              "string concatenation",
-                              "expected", "a numeric type", "got", "str",
-                              "fix",
-                              "`+` is numeric-only in toke. For string "
-                              "templates use interpolation \"\\(a)\\(b)\"; for "
-                              "pairwise joining use s.concat(a;b); for "
-                              "delimiter-joined collections use "
-                              "s.join(sep;arr); for dynamic accumulation use "
-                              "s.builder()/s.add()/s.build(). See ADR-0004.",
-                              (const char *)NULL);
-                }
+                str_plus_str(cx,node);
                 return mk_type(A,TY_UNKNOWN);
             }
             /* Untyped integer literals adopt the other operand's integer type:
@@ -12258,7 +12277,7 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
             char an[256]; TOKSTR(an,cx->src,node->children[0]);
             int al=(int)strlen(an);
             const Node *alb=tk_binder_at(cx->fn_node,cx->src,node->children[0],an,al,NULL);
-            CopySeen seen; seen.n=0;
+            CopySeen seen; seen.b=NULL; seen.n=seen.cap=0;
             if (alb&&(alb->kind==NODE_MUT_BIND_STMT||alb->kind==NODE_LOOP_INIT)
                 &&!union_bind_consumed(cx,alb,an,al,&seen)) {
                 char wh[320];
@@ -14470,6 +14489,24 @@ static int is_element(Ctx *cx, const Node *n, int depth) {   /* 127.773 */
     }
     return 1;
 }
+/* 127.765: `let w=lib.ar().get(0);w+w` left infer() both sides unknown, so it
+ * stopped at codegen (E9002), or, with an integer beside it, added to the
+ * address.  By now the declarations have said what the operands are. */
+static void settled_operands(Ctx *cx, const Node *n) {
+    const Type *l = n->children[0]->rtype, *r = n->children[1]->rtype;
+    if (!n->rtype || n->rtype->kind != TY_UNKNOWN || !l || !r) return;
+    switch (n->op) {
+    case TK_LT: case TK_GT: case TK_LE: case TK_GE: case TK_EQ: case TK_NE: return;
+    default: break;
+    }
+    if (!no_operand(n->op, l, r) && !no_operand(n->op, r, l)) return;
+    if (n->op == TK_PLUS && l->kind == TY_STR && r->kind == TY_STR) { str_plus_str(cx, n); return; }
+    const int ints = n->op == TK_AMP || n->op == TK_PIPE || n->op == TK_CARET
+                  || n->op == TK_SHL || n->op == TK_SHR;
+    if (n->op == TK_AND || n->op == TK_OR)
+        emit_mm(cx, n, mk_type(cx->env->arena, TY_BOOL), (Type *)(no_operand(n->op, l, r) ? l : r), NULL);
+    else operand_kind_mm(cx, n, l, r, ints ? "integer" : "numeric");
+}
 static void settle_types(Ctx *cx, Node *n) {
     if (!n) return;
     /* the children that are names, not values */
@@ -14488,6 +14525,7 @@ static void settle_types(Ctx *cx, Node *n) {
     for (int i = from; i < to; i++) settle_types(cx, n->children[i]);
     if (n->kind == NODE_MATCH_STMT && n->child_count > 0)
         n->found = is_element(cx, n->children[0], 0);
+    if (n->kind == NODE_BINARY_EXPR && n->child_count > 1) settled_operands(cx, n);
     switch (n->kind) {
     case NODE_IDENT: case NODE_CALL_EXPR: case NODE_INDEX_EXPR: case NODE_FIELD_EXPR:
     case NODE_ARRAY_LIT: case NODE_MAP_LIT: case NODE_BINARY_EXPR: case NODE_IF_STMT:
@@ -14528,7 +14566,7 @@ int type_check(const Node *ast, const char *src,
         for (int i=0;i<ast->child_count;i++) {
             Node *d = ast->children[i];
             if (!d || d->kind != NODE_FUNC_DECL) continue;
-            cx.fn_node = d;
+            cx.fn_node = d; cx.fn_error_count = 0;
             settle_types(&cx, d);
             cx.fn_node = NULL;
         }

@@ -80,6 +80,7 @@ build on 3.3.0; stay on toke 3.2.0 until the matching ooke is out if you use ook
 | 54 | **`mt xs.get(i){$ok:v ..;$err:e ..}` on an array takes `$ok` for an element that is 0** (127.773, semantics.md 10). It took `$err` for `0` and `0.0`. An index past the end stops with RT003, as before. | 127.773 | If you relied on `$err` for a 0, test the number: `if(xs.get(i)==0)`. Test: C2801. |
 | 55 | **An interpolation holds exactly one expression** (127.708). `"\(k;x)"` printed `k` and dropped the rest, and `"\()"` printed nothing. Both are E2002. | 127.708 | Remove what follows the expression, or the empty `\()`. Test: C2802. |
 | 56 | **Arrays, maps, records and sums have no order, and maps no `==`** (127.698). `@(1;2)<@(1;3)` compared addresses and `==` of two equal maps was false. Each is E4031, as `==` on arrays and records already was. | 127.698 | Compare lengths, elements or fields. Test: C2802. |
+| 57 | **An arithmetic, bitwise or logical operand is judged by its declaration** (127.765). `let w=lib.ar().get(0);w+w` on a `str` passed `--check` and stopped the build with E9002, and `m.keys().get(0)+1` built and added to an address. Each is E4031, as it already was when the value was written in place. | 127.765 | Convert the value, or use interpolation for text. Test: C2803. |
 
 Measured before the flip with this checker against main `685aa852` (rows 127.319, 127.323
 and 127.462, batch Z211): 92 of 695 toke-tree sources and 15 of 509 documentation programs;

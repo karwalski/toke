@@ -250,6 +250,10 @@ For a binary expression `lhs op rhs`:
     requires numeric operands: the left side is '@(i64)'`; 127.671);
   - `-`, `*` or `/` on arrays, and `+` on maps (`'+' requires numeric
     operands`). Maps have no concatenation operator.
+  - any of these on a `str`, record, map or function that reaches the operator
+    through a binding, an element, a field or a match: the operand is judged by
+    what its declaration says, in this module or the one it came from
+    (127.765, `test/conform/C2803_settled_operands_copies_yaml_f64.sh`).
 - There is no compound assignment: `a += @(x)` is a parse error
   (`[errors.md E2002]`). Accumulate with a mutable binding,
   `let a = mut.@(); ... a = a + @(x)`. A self-update `x = x + @(e1; ...)`

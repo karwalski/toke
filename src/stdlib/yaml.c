@@ -1683,10 +1683,23 @@ I64YamlResult yaml_i64(Yaml y, const char *key) {
 
 /* A plain scalar as a core-schema number; one too large for an f64 is none. */
 static int ya_float(const TjSpan *v, double *out) {
-    int64_t n;
-    if (ya_int(v, &n)) { *out = (double)n; return 1; }
     if (v->kind != 'p') return 0;
     const char *p = v->s, *e = v->e;
+    /* 127.770: 0x and 0o of any size.  Past 60 bits the rest only scales n and,
+     * when not 0, sets its low bit, so the one rounding is the conversion's. */
+    if (e - p > 2 && p[0] == '0' && (p[1] == 'x' || p[1] == 'o')) {
+        const int bits = p[1] == 'x' ? 4 : 3;
+        uint64_t n = 0, rest = 0;
+        int scale = 0;
+        for (p += 2; p < e; p++) {
+            const int64_t d = hex_n(p, e, 1);
+            if (d < 0 || d >= (1 << bits)) return 0;
+            if (n >> 60) { rest |= (uint64_t)d; if (scale < 4096) scale += bits; }
+            else n = (n << bits) | (uint64_t)d;
+        }
+        *out = ldexp((double)(n | (rest != 0)), scale);
+        return *out < HUGE_VAL;
+    }
     const int neg = *p == '-';
     if (*p == '-' || *p == '+') p++;
     if (e - p == 4 && *p == '.' && tj_word(p + 1, 3, "inf")) {
