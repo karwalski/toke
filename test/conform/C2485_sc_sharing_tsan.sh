@@ -23,7 +23,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 TKC="${TKC:-${REPO_ROOT}/tkc}"
 STDLIB_DIR="${STDLIB_DIR:-${REPO_ROOT}/src/stdlib}"
-CC="${CC:-cc}"
+# 127.785: clang, not cc: this links tkc's .ll directly, and on Linux cc is gcc.
+CC="${CC:-$(command -v clang || echo cc)}"
 PASS=0; FAIL=0
 pass() { echo "  PASS: $1"; PASS=$((PASS + 1)); }
 fail() { echo "  FAIL: $1"; FAIL=$((FAIL + 1)); }
@@ -77,9 +78,12 @@ TOKE
 "${TKC}" --emit-deps p.tk >deps.out 2>&1
 sed 's/^attributes #0 = {/attributes #0 = { sanitize_thread/; s/^\(define .*\) nounwind {/\1 nounwind sanitize_thread {/' p.ll > pt.ll
 srcs="$(sed -n '1,/^---/p' deps.out | grep '\.c$' | tr '\n' ' ')"
+# 127.785: the link flags the program asks for, and tkc's own C settings; strptime
+# and others are hidden by glibc's headers without _GNU_SOURCE.
+libs="$(sed '1,/^---/d' deps.out | tr '\n' ' ')"
 # shellcheck disable=SC2086
-if ! "${CC}" -g -O1 -fsanitize=thread -w -Wno-override-module -I"${STDLIB_DIR}" -I/opt/homebrew/include \
-     pt.ll ${srcs} -o pt -L/opt/homebrew/lib -lm -lpthread >cc.out 2>&1; then
+if ! "${CC}" -std=c99 -D_GNU_SOURCE -g -O1 -fsanitize=thread -w -Wno-override-module -I"${STDLIB_DIR}" -I/opt/homebrew/include \
+     pt.ll ${srcs} -o pt -L/opt/homebrew/lib ${libs} -lm -lpthread >cc.out 2>&1; then
   fail "TSan build: $(head -c 200 ll.out) $(head -c 400 cc.out)"
 else
   for n in "" 3; do
