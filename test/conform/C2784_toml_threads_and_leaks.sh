@@ -23,13 +23,13 @@
 #      threads that free one document at the same moment exactly one succeeds.
 #      toml.free used to free the memory before it dropped the handle; malloc
 #      gave the address to another thread's new document, and the late drop
-#      took that document's handle.  Without the lock around the lookup and
-#      the drop, the loser of a pair could free that document outright.  No
+#      took that document's handle.  Unless the lookup and the drop
+#      are one step (127.772), the loser of a pair could free that document.  No
 #      access is unsynchronised, so part 1 cannot see either
-#   6  the same from a toke program, with std.task, at -O0 and -O2
+#   6  the same from a toke program, with `sc` tasks, at -O0 and -O2
 #
 # Negative control: with the drop after toml_free_root in tk_toml_free_w parts
-# 5 and 6 count wrong rounds; without g_toml_free_lock part 5 crashes; with the lock and unlock removed from
+# 5 and 6 count wrong rounds; with the lookup and the drop as two steps part 5 crashes; with the lock and unlock removed from
 # toml_options_once part 1 reports a data race; without the free(doc) in
 # toml_free_root part 3 counts it; comparing every pair of keys, part 4 counts
 # 256 million comparisons.
@@ -276,7 +276,7 @@ else
 fi
 
 cat > "${WORK}/k.tk" <<'EOT'
-m=main;i=io:std.io;i=toml:std.toml;i=task:std.task;
+m=main;i=io:std.io;i=toml:std.toml;
 f=round():i64{
   let d = mt toml.load("k = 7\n[t]\nz = 9\n") {$ok:v v;$err:e < 1};
   let k = mt toml.i64(d; "k") {$ok:v v;$err:e 0};
@@ -292,12 +292,12 @@ f=work():i64{
   <bad
 };
 f=main():i64{
-  let s = task.scope();
-  let hs = mut.@();
-  lp(let i=0;i<6;i=i+1){hs = hs.push(task.spawn(s; &work))};
-  let w = task.awaitall(s);
   let n = mut.0;
-  lp(let i=0;i<6;i=i+1){n = n + task.result(hs.get(i))};
+  sc{
+    let hs = mut.@(sc():i64);
+    lp(let i=0;i<6;i=i+1){hs = hs.append(sc work())};
+    lp(let i=0;i<6;i=i+1){n = n + hs.get(i)()};
+  };
   io.println("wrong \(n)");
   <0
 };
