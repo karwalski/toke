@@ -5713,7 +5713,8 @@ recent changes (diff-codegen 0; E2002 is a parse-stage v0.4-migration gap).
 | 132.168 | Row 11.4.2 claims a 63% saving against Python that the baseline contradicts | done | P3 | **New 2026-12-28.** From the 2026-12-27 handoff. metrics-baseline.md: toke costs 1.34x Python under cl100k_base (N = 60). Add a dated note to the row; leave the record as it was. **Done 2026-12-28:** note added to the row. |
 | 132.169 | The website's JSON-LD says softwareVersion 3.1.0 | review | P3 | **New 2026-12-28.** From the 2026-12-27 handoff. templates/base.tkt:29. Take it from the release, not by hand. **In review 2026-12-30.** (website, fix/132.169-jsonld-version). gen_llms.py writes the JSON-LD version from canonical.json, and check-llms, in CI, refuses a stale one. Not deployed. |
 | 132.170 | ooke's package_release.sh ships release-notes-3.0.0.md whatever the version | done | P3 | **New 2026-12-30.** 134.49 fixed the workflow and not the local packager. **In review 2026-12-30** (ooke, integrate/wave-iii-1228): it takes the notes VERSION names and stops when they are missing, which they are for 3.0.1. **Merged to ooke main as bafa93d (2026-12-30).** |
-| 132.171 | toke-spec docs/prior-art.md says 67 stdlib modules; it is 66 since std.task was withdrawn | review | P3 | **New 2026-12-30.** Fixed on toke-spec branch fix/132.171-module-count, not pushed. PENDING entry in scripts/check_metrics_claims.py: delete it when this lands. |
+| 132.171 | toke-spec docs/prior-art.md says 67 stdlib modules; it is 66 since std.task was withdrawn | review | P3 | **New 2026-12-30.** Fixed on toke-spec branch fix/132.171-module-count, not pushed. PENDING entry in scripts/check_metrics_claims.py: delete it when this lands. The same count is stale in two more public repositories, and there it fails toke's own CI (check-facts): toke-model docs/training-reset-128.md (67 modules, 1,229 cases), fixed on fix/132.171-counts, and two website templates, fixed on feature/141.4-soke-page. Neither is pushed. |
+| 132.172 | The website's pinned ooke (41c67da5) does not build on toke main: E4076, a std error re-raised as $configerr | review | P1 | **New 2026-12-30.** Found by the website's `make ci` against toke c173c858. OOKE_REF moved to ooke main bafa93d3 on website branch feature/141.4-soke-page, not pushed; until then the site cannot be built with current toke. 160 docs pages whose source did not change render the same. |
 
 
 ### Epic 133 — Competitive review + benchmarking: KERN / KERN-py vs toke (2026-09-18)
@@ -7013,3 +7014,11 @@ measurement means, and it is behind the Gate 2 compute hold).
 
 **Close with no work:** `123.10a` — **which is also a duplicate id**, sharing `123.10` with the fuzz row
 that `security-nightly.yml` itself calls "123.10a" — plus `124.6` and `124.8`.
+
+### Epic 141 — The oke family: soke and the principles charter (2026-12-26)
+
+| ID | Story | Status | Priority | Notes |
+|---|---|---|---|---|
+| 141.1 | Assign soke to stewardship and assurance; reserve yoke for agent coordination | done | P2 | Merged 2026-12-26 (82ec465a). Row added 2026-12-30; the epic had none. |
+| 141.3 | Show the draft woke charter at `/charter` on the website | done | P3 | Merged 2026-12-26 (website 55f6900). Row added 2026-12-30. The charter is a draft and is not adopted. |
+| 141.4 | Publish a page for soke, in development and not public yet | review | P3 | **New 2026-12-30.** Text prepared by the soke session. toke branch docs/141.4-soke-page (docs/about/soke.md, the ecosystem, repository and licence tables, the namespace spec) and website branch feature/141.4-soke-page (`/soke`, the ecosystem card, the docs copy). Pushing and deploying wait for the owner. The two go out together, because the toke pages link to `/soke`. |
