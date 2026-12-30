@@ -996,6 +996,12 @@ What programs lose is breaking row 60. What they gain:
   final component is a symlink is refused (AMB-07); it followed the link. No toke program can
   call this function.
 
+### Fixed — migrator
+
+- **`--migrate` ends a body that returns no value with `<0`** (127.762). An
+  old `f():void{..}` became `f():i64{..}` with no return, which is E4086 now.
+  A function that returns a value on some paths only is left to its author.
+
 ### Fixed — type checker
 
 - **`os.exit(..)` may end a function's body** (127.779), itself or as a match
