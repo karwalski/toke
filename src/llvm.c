@@ -15821,14 +15821,14 @@ static const char *find_capabilities_source(void) {
  *
  * The returned list is rooted at the stdlib directory found via
  * TKC_STDLIB_DIR (env var or compile-time macro), and also includes the
- * vendored cmark and tomlc99 sources found at <stdlib>/../../stdlib/vendor/
+ * vendored cmark and tomlc17 sources found at <stdlib>/../../stdlib/vendor/
  * which back src/stdlib/md.c and src/stdlib/toml.c respectively.
  *
  * Returns empty string if the stdlib directory cannot be found.
  *
  * Epic 57.12 — previous hardcoded list (str/encoding/env/http/ws/router/
- * log/tk_web_glue) was missing file/path/args/toml/md and the cmark +
- * tomlc99 vendor bundles, causing every `tkc --out` invocation to fail at
+ * log/tk_web_glue) was missing file/path/args/toml/md and the vendored
+ * cmark and TOML parser, causing every `tkc --out` invocation to fail at
  * the link step with undefined symbols (args_count, path_ext, toml_load,
  * file_read, md_render, …).
  */
@@ -15859,7 +15859,7 @@ static const char *find_stdlib_sources(void) {
 
     /* Derive vendor directory: <dir>/../../stdlib/vendor/.
      * TKC_STDLIB_DIR points at <repo>/src/stdlib, so two ..-hops reach
-     * <repo>, under which the vendored cmark + tomlc99 trees live. */
+     * <repo>, under which the vendored cmark + tomlc17 trees live. */
     char vendor[4096];
     snprintf(vendor, sizeof vendor, "%s/../../stdlib/vendor", dir);
 
@@ -15880,10 +15880,10 @@ static const char *find_stdlib_sources(void) {
         dir, dir,
         dir);
 
-    /* Vendored tomlc99 — backs src/stdlib/toml.c. */
+    /* Vendored tomlc17 — backs src/stdlib/toml.c. */
     if (n < 0 || (size_t)n >= sizeof buf) return NULL;   /* 138.14 */
     n += snprintf(buf + n, sizeof buf - (size_t)n,
-        " %s/tomlc99/toml.c", vendor);
+        " %s/tomlc17/tomlc17.c", vendor);
 
     /* Vendored cmark — backs src/stdlib/md.c.  Enumerate every .c file in
      * stdlib/vendor/cmark/src except main.c (which defines its own main()).
@@ -15905,8 +15905,9 @@ static const char *find_stdlib_sources(void) {
 
 /*
  * find_stdlib_vendor_includes — Build a space-separated list of -I flags
- * pointing at vendored header directories (cmark, tomlc99) so clang can
- * compile the vendor .c files returned by find_stdlib_sources().
+ * pointing at vendored header directories (cmark) so clang can compile the
+ * vendor .c files returned by find_stdlib_sources().  tomlc17 and miniz need
+ * none: each finds its header beside its source (127.743).
  *
  * Returns empty string if the stdlib directory cannot be found.
  */
@@ -15935,9 +15936,8 @@ static const char *find_stdlib_vendor_includes(void) {
      * cmark's documented pedantic noise when clang runs with -Wpedantic. */
     snprintf(buf, sizeof buf,
         "-I%s/../../stdlib/vendor/cmark/src "
-        "-I%s/../../stdlib/vendor/tomlc99 "
         "-Wno-pedantic",
-        dir, dir);
+        dir);
     return buf;
 }
 

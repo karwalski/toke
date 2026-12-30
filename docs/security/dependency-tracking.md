@@ -7,7 +7,7 @@
 
 ### Vendored C Libraries
 
-Vendored libraries (cmark, miniz, tomlc99) are checked manually. No automated dependency tracking is available for vendored C source.
+Vendored libraries (cmark, miniz, tomlc17) are checked manually. No automated dependency tracking is available for vendored C source.
 
 **Check schedule:** Before each Gate evaluation or release.
 
@@ -15,7 +15,7 @@ Vendored libraries (cmark, miniz, tomlc99) are checked manually. No automated de
 |---------|---------|----------|-----------|
 | cmark | 0.31.2 | github.com/commonmark/cmark/releases | Check for security advisories |
 | miniz | 3.0.2 | github.com/richgel999/miniz/releases | Check for security advisories |
-| tomlc99 | 1.0 | Obsoleted — migrate to tomlc17 when convenient | github.com/cktan/tomlc17/releases |
+| tomlc17 | R261116 (2026-11-16) | github.com/cktan/tomlc17/tags (compare by date, not by name) | Read the commits since the pinned one; it has no advisory feed |
 
 ### System Libraries
 
@@ -69,4 +69,4 @@ Dependabot is configured for pip.
 - SQLite 3.51.0: No known CVEs
 - cmark 0.31.2: not checked since 2026-04-19, when 0.31.1 had no known CVEs
 - miniz 3.0.2: not checked yet
-- tomlc99: Upstream obsoleted; no security patches expected
+- tomlc17 R261116: No known CVEs (as of 2026-12-26); fuzzed through `std.toml` for story 127.743

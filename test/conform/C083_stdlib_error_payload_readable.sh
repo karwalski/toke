@@ -81,10 +81,10 @@ f=main():i64{
 };
 EOF
 
-EXPECTED='toml direct: line 1: syntax error
-toml let: line 1: syntax error
+EXPECTED='toml direct: line 1: missing value
+toml let: line 1: missing key
 toml ok: ok
-toml via record: line 1: syntax error
+toml via record: line 1: missing value
 image direct: image_decode: not a PNG or TIFF file (bad signature)
 image let: image_decode: buffer too short to be a valid image
 tiffpages: image.tiffpages: not a TIFF file, or its IFD chain is malformed'

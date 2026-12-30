@@ -5,7 +5,8 @@
 /*
  * toml.h — C interface for the std.toml standard library module.
  *
- * The ok field of TomlResult is a toml_table_t * (opaque to callers).
+ * The ok field of TomlResult is a table of the parsed document (opaque to
+ * callers; toml.c says how it is held).
  * Use toml_get_* functions to extract values.
  * Call toml_free_table() (or toml_free_root()) when done with a top-level
  * TomlResult; on a sub-table view either is a no-op (113.B.4).
@@ -38,6 +39,6 @@ int            toml_has(void *tab, const char *key);       /* 121.68: 1 present,
 int            toml_free_root(void *tab);   /* 1 freed a document, 0 nothing to free */
 TomlArrResult  toml_get_arr(void *tab, const char *key, char kind);  /* s i d b t */
 int64_t        toml_count(void *tab);
-const char    *toml_key_at(void *tab, int64_t idx);
+void           toml_keys(void *tab, int64_t *slots);         /* toml_count(tab) slots, const char * each */
 
 #endif /* TK_STDLIB_TOML_H */

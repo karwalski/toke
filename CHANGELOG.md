@@ -75,13 +75,15 @@ build on 3.3.0; stay on toke 3.2.0 until the matching ooke is out if you use ook
 | 49 | **`file.read` refuses a file that holds a 0 byte** (127.744, design.md: no silent wrong answers). A str ends at its first 0 byte, so the text before it came back as `$ok`: a UTF-16 TOML file loaded as an empty document. It is `$fileerr.$invalid` now, and `toml.loadfile`, which reads through it, fails too. | 127.744 | Read a binary file with `file.readbytes`. Test: C007. |
 | 50 | **A function that declares a result must return one on every path** (127.762, design.md: no silent wrong answers). Reaching the end returned 0, and a null for a `str`. It is E4086. Of 4,121 toke programs in the project's repositories, one that compiled is refused: it always returns, through `if(a<60){..}` and later `if(!(a<60)){..}`, which the compiler does not relate. | 127.762 | End every path with `<`; `os.exit`, `if(true)` and a loop on `true` with no `br` also end one. Test: C2797. |
 | 51 | **A type cannot have the name of a built-in type** (127.760). `t=$u8{..}` compiled, and a field read of such a value crashed or printed an address. It is E3012. | 127.760 | Rename the type. Test: C2797. |
-| 52 | **An un-annotated `mut` begun with a number or bool cannot take a `str`, nor an integer one an `f64`** (127.759). `let r=mut.0;r=1.5` and `r="a"` compiled, as did an element of `str.split` or of another module's array, and an integer map's lookup in a `mut.false` or `mut.0.0`, and `"\(r)"` printed the bits or the address. It is E4031. A record, array or map may still follow `mut.0`. | 127.759 | Begin with `mut.""`, `mut.0.0` or `mut.0`. Test: C2797. |
+| 52 | **An un-annotated `mut` begun with a number or bool cannot take a `str`, nor an integer one an `f64`** (127.759). `let r=mut.0;r=1.5` and `r="a"` compiled, as did an element of `str.split` or of another module's array, an integer map's lookup in a `mut.false` or `mut.0.0`, and a fallible `f64` in a `mut.0`, and `"\(r)"` printed the bits or the address. It is E4031. A record, array or map may still follow `mut.0`. | 127.759 | Begin with `mut.""`, `mut.0.0` or `mut.0`. Test: C2797. |
 | 53 | **A `$ok`/`$err` match on a `mut` that only ever holds integers is refused** (127.768), as it already was on a `let` or a parameter. `let r=mut.0;mt r{$ok:v v;$err:e 0-77}` gave -77: the match took a plain 0 for a failure. It is E4031. A `mut` that is ever assigned a `T!E` call or a map lookup is matched as before. | 127.768 | Use the number, or `if(r==0)`. Test: C087. |
 | 54 | **`mt xs.get(i){$ok:v ..;$err:e ..}` on an array takes `$ok` for an element that is 0** (127.773, semantics.md 10). It took `$err` for `0` and `0.0`. An index past the end stops with RT003, as before. | 127.773 | If you relied on `$err` for a 0, test the number: `if(xs.get(i)==0)`. Test: C2801. |
 | 55 | **An interpolation holds exactly one expression** (127.708). `"\(k;x)"` printed `k` and dropped the rest, and `"\()"` printed nothing. Both are E2002. | 127.708 | Remove what follows the expression, or the empty `\()`. Test: C2802. |
 | 56 | **Arrays, maps, records and sums have no order, and maps no `==`** (127.698). `@(1;2)<@(1;3)` compared addresses and `==` of two equal maps was false. Each is E4031, as `==` on arrays and records already was. | 127.698 | Compare lengths, elements or fields. Test: C2802. |
 | 57 | **An arithmetic, bitwise or logical operand is judged by its declaration** (127.765). `let w=lib.ar().get(0);w+w` on a `str` passed `--check` and stopped the build with E9002, and `m.keys().get(0)+1` built and added to an address. Each is E4031, as it already was when the value was written in place. | 127.765 | Convert the value, or use interpolation for text. Test: C2803. |
 | 58 | **A guessed name or a piece of advice is no longer a `fix`** (127.707). E2030 and E4027 put the closest module or member there (`did you mean 'str.concat'?`), and E3011 a note on a foreign keyword (`use <expr; for return`). The message says it now, and `fix` is absent. | 127.707 | Read the message; apply only a `fix`. Tests: C038, C219, D089, D247. |
+| 59 | **`os.exit` and `process.exit` write out what the program printed first** (127.781, owner decision 2026-12-30, design.md: no silent wrong answers). `io.println("a");os.exit(5)` printed nothing when stdout was a pipe or a file. At-exit handlers still do not run. | 127.781 | None, unless a program relied on the text being dropped. Test: C2807. |
+| 60 | **`toml.load` and `toml.loadfile` refuse some documents they used to load** (the parser behind std.toml is now tomlc17; see "Changed — std.toml's parser" below). (a) *Documents that are not TOML*: the old parser kept a value it could not read, reported it only when the key was read, and never checked UTF-8, so `a=1.`, `b=yes`, `c=1__0`, `d=2024-13-01`, a control character in a comment, a `[table]` header that extends an inline table, or a Latin-1 file loaded. The whole document is now `$err`, with the line. (b) *Valid documents past a limit the old parser did not have*: more than 16384 elements in an array or `[[table]]`, more than 16384 keys in one table, a dotted key of more than 10 parts (a header always had that limit), arrays or inline tables nested more than 30 deep; each `msg` names the limit. Also a number, date or time written with more than 118 characters, underscores and a `0x`, `0o` or `0b` included (`number too long`, `timestamp too long`): before, the document loaded, and the number could be read if it had at most 99 characters without its underscores and that prefix. So a 64-bit `0b` integer with an underscore between all its digits (129 characters) was read and is now refused. (c) *Valid values that cannot be held*: an integer outside `i64` (`toml.f64` read it, rounded), a float outside `f64` (`1e400`, `1e-400`), the second `60` and the year `0000` refuse the document; before, the document loaded and only reading that key failed. (d) The text of a parse error differs (`line 1: missing value` for `line 1: syntax error`); the form `line N: reason` does not. A missing `}` of an inline table is reported at what follows it, often a line later, because TOML 1.1 allows a newline there. | 127.743 | Correct the document at the line in the message; for `missing comma`, `missing '='` or `missing key`, look for an inline table left open on a line before it. Split an array or table of more than 16384 entries over several keys or files, write a long dotted key as a `[table]` header plus a key, and write an out-of-range number, or a leap second as a string; write a number of more than 118 characters with fewer underscores or zeros, or as a string. Match on `$err`, not on the text of a parse error. |
 
 Measured before the flip with this checker against main `685aa852` (rows 127.319, 127.323
 and 127.462, batch Z211): 92 of 695 toke-tree sources and 15 of 509 documentation programs;
@@ -963,6 +965,36 @@ Tests: `C1860`–`C1866`, `D605`–`D608` (`6055e9ca`, `c79119a7`, `e5678505`, `
   --fmt parse to the same AST as the source, for every tracked `.tk`.
   Conformance: C2630 (--min), C2631 (--fmt), C2632 (E9037); F003 now compares
   `--min(fmt)` exactly; C2350 and C135 expect the kept `;`.
+
+### Changed — std.toml's parser is tomlc17, and it reads TOML 1.1 (127.743)
+
+The vendored TOML parser compiled into every program that imports `std.toml` was tomlc99,
+which its author has declared obsolete. It is replaced by its successor, **tomlc17** (CK Tan,
+MIT; release `R261116`, commit `bfc5b9cd`), vendored unmodified at `stdlib/vendor/tomlc17/`.
+The interface is unchanged: the same functions, types and accessor errors, `toml.keys` in the
+same order, `toml.section` and `toml.sectionarr` as views, `toml.free` safe on any handle.
+What programs lose is breaking row 60. What they gain:
+
+- **Valid documents the old parser refused now load**: a `\u` or `\U` escape with a lowercase
+  hex digit (`"\u00e9"`), a UTF-8 byte order mark, `\n` in a quoted key, a dotted key that
+  starts with a date-like part or has two of them (`2001-02-09.a`, `a.2001-02-09.2001-02-10`), and `'''` inside a `"..."` string. `\uFFFE` and `\uFFFF` can be
+  read; before, a string that held one was "not a string".
+- **`toml.f64` reads what it could not**: subnormal floats (`5e-324`) and integers written in
+  hex, octal or binary. So can a number of 100 to 118 characters that has no underscores or `0x`, `0o` or `0b` to leave out of the old parser's count of 99. `-0` is the integer 0 and reads as `0.0` (it read as `-0.0`).
+- **TOML 1.1**: newlines and comments in an inline table (a trailing comma already loaded), the escapes `\e` and `\xHH`, and times
+  without seconds (`07:32`).
+- **Hostile input**: 100,000 nested `[` ended the program with a stack overflow; it is an `$err`.
+- **`toml.free` is safe while other tasks load** (an older bug, not the parser's): it freed a
+  document before it dropped the handle, so a document that another task loaded at that moment
+  could lose its handle (`$err` "toml: null argument", `toml.free` false, the document leaked).
+  Two tasks that freed one document at the same moment could crash the program; exactly one
+  now gets `true`.
+- **`--emit-deps`** prints `stdlib/vendor/tomlc17/tomlc17.c` where it printed
+  `stdlib/vendor/tomlc99/toml.c`, and no `-I` directory is needed for it. A build that links what
+  `--emit-deps` names needs no change; one that names the old file fails with "no such file".
+- **C only: `config_load_toml`** (`hooks.c`) reads its file by std.file's rules, so a path whose
+  final component is a symlink is refused (AMB-07); it followed the link. No toke program can
+  call this function.
 
 ### Fixed — type checker
 

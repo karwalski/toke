@@ -44,7 +44,7 @@ for tk in "$DIR"/test_*.tk; do
   done
 
   clang -std=c99 -D_GNU_SOURCE -O1 -iquote "$STDLIB" \
-    -I "$VENDOR/cmark/src" -I "$VENDOR/tomlc99" \
+    -I "$VENDOR/cmark/src" \
     -x ir "$WORK/${name}.ll" \
     $DEP_ARGS \
     -o "$WORK/${name}_bin" -lm -lz 2>/dev/null

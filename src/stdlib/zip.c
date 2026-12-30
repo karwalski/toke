@@ -6,7 +6,7 @@
  * -----------------------------------------------------------------
  * The vendored sources are tracked in-tree exactly as story 127.85 requires
  * (stdlib/vendor/README.md), but miniz needs four compile-time -D switches
- * that cmark and tomlc99 do not, and there is no single place to put them:
+ * that cmark and tomlc17 do not, and there is no single place to put them:
  * `tkc --out` builds cflags in src/llvm.c while stdlib_deps.c contributes only
  * LINKER flags, and the `link_all` fallback path ignores per-module flags
  * altogether.  A define that is present on one path and absent on another is
@@ -14,7 +14,7 @@
  *
  * So miniz is compiled as part of THIS translation unit, with the switches set
  * right here where they cannot be lost.  The include path is relative to this
- * file, the same way toml.c reaches tomlc99, so it needs no -I either.  The
+ * file, the same way toml.c reaches tomlc17, so it needs no -I either.  The
  * net effect is that std.zip needs no command-line configuration at all: the
  * Makefile path, the tkc clang path and any future path compile it
  * identically.

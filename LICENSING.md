@@ -41,7 +41,7 @@ everything in it **except**:
 The standard library is MIT because `tkc` links it into every program it
 compiles: its terms travel into the user's binary, and MIT carries no NOTICE
 obligation. Vendored third-party code under `stdlib/vendor/` keeps its
-upstream licence (cmark BSD-2-Clause, tomlc99 MIT, miniz MIT); see
+upstream licence (cmark BSD-2-Clause, tomlc17 MIT, miniz MIT); see
 `stdlib/vendor/README.md`. The font tables in `src/stdlib/pdffont.c` are generated
 from data under BSD-3-Clause and Adobe's font-metrics terms. `NOTICE` lists
 all of these; pass it on with a program that contains them.

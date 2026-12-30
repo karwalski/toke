@@ -169,7 +169,7 @@ jobs:
       # portability fail the build. --enable=all also failed it on style
       # opinions ("can be const") and on missingIncludeSystem, which fires on
       # every system header, so no tree could pass; it never ran because
-      # make lint failed first. Vendored code (miniz, cmark, tomlc99) is not
+      # make lint failed first. Vendored code (miniz, cmark, tomlc17) is not
       # ours to change.
       - name: cppcheck
         run: |

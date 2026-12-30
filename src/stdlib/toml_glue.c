@@ -68,7 +68,7 @@ static int64_t toml_raise(const char *msg) {
  * freed document's token stays refused after malloc reuses its memory.  Any value std.toml did not hand out, and
  * a document or section after toml.free, is answered as the null table is
  * ($err "toml: null argument", has false, keys @(), len 0, free false); it
- * used to be read as a toml_table_t and the program died with SIGSEGV
+ * used to be read as a table and the program died with SIGSEGV
  * (toml.keys(5)), and a section read after its document was freed read freed
  * memory. */
 static int64_t toml_tab(int64_t v) { return (int64_t)(intptr_t)tk_handle_token(TK_HK_TOMLVAL, v); }
@@ -115,7 +115,7 @@ int64_t tk_toml_section_w(int64_t tab, int64_t key) {
     return tok;
 }
 
-/* 127.295: toml_get_str's result is tomlc99's malloc'd copy (caller-owned,
+/* 127.295: toml_get_str's result is a malloc'd copy (caller-owned,
  * toml.h); the str toke receives is a sealed copy made here, measured as a C
  * string, and the malloc'd original is freed -- handed over unsealed only if
  * the copy cannot be made. */
@@ -213,7 +213,7 @@ int64_t tk_toml_has_w(int64_t tab, int64_t key) {
  *   i64 slot per element -- a string pointer, the integer, the double's bit
  *   pattern (as @f64 is laid out), 0/1, or a section view).  f64arr waited
  *   on 127.297 (the checker now types a std `@f64!E` $ok binding as @f64, so
- *   `.get(i)` bitcasts the slot back to a double); it reads a decimal
+ *   `.get(i)` bitcasts the slot back to a double); it reads an
  *   integer element as the nearest double, as toml.f64 does.
  *   Same error protocol as the scalar accessors: the slot is the
  *   discriminant, never the returned handle.
@@ -261,11 +261,11 @@ int64_t tk_toml_keys_w(int64_t tab) {
     int64_t h = tk_arr_alloc(n, n);
     if (!h) return tk_arr_alloc(0, 0);
     int64_t *slots = (int64_t *)(intptr_t)h;
+    toml_keys((void *)(intptr_t)tab, slots);
     for (int64_t i = 0; i < n; i++) {
         /* 127.295: a sealed copy -- the table owns its keys and may be
          * freed while the program still holds the array. */
-        const char *k = toml_key_at((void *)(intptr_t)tab, i);
-        char *c = k ? tks_strdup(k) : NULL;
+        char *c = tks_strdup((const char *)(intptr_t)slots[i]);
         slots[i] = (int64_t)(intptr_t)(c ? c : "");
     }
     return h;

@@ -9,7 +9,7 @@
 |---------|---------|---------|--------|---------|---------|
 | cmark | 0.31.2 | BSD-2-Clause | github.com/commonmark/cmark | ooke, toke-website | CommonMark → HTML rendering for markdown content pages |
 | miniz | 3.0.2 | MIT | github.com/richgel999/miniz | std.zip, std.xlsx | Reading ZIP archives (inflate) |
-| tomlc99 | 1.0 (obsoleted by tomlc17) | MIT | github.com/cktan/tomlc99 | ooke, hooks.c | TOML configuration file parsing |
+| tomlc17 | R261116 (2026-11-16) | MIT | github.com/cktan/tomlc17 | std.toml (every program that imports it), ooke, hooks.c | TOML 1.1 parsing |
 
 ## System Libraries (dynamically linked)
 
@@ -40,7 +40,7 @@
 toke is dual-licensed under MIT and Apache-2.0. All vendored and linked libraries are compatible:
 - cmark: BSD-2-Clause (permissive, compatible)
 - miniz: MIT (compatible)
-- tomlc99: MIT (compatible)
+- tomlc17: MIT (compatible)
 - OpenSSL 3.x: Apache-2.0 (compatible)
 - SQLite: Public Domain (compatible)
 - zlib: zlib licence (permissive, compatible)
@@ -51,6 +51,6 @@ toke is dual-licensed under MIT and Apache-2.0. All vendored and linked librarie
 
 ## Notes
 
-- tomlc99 is marked obsolete upstream. Successor is tomlc17 (same author, same licence). Migration recommended when convenient.
+- tomlc17 replaced tomlc99 (same author, CK Tan; obsolete upstream) in story 127.743. Upstream releases often: check its tags by date, not by name (`R20260515` is older than `R261116`).
 - OpenSSL version should be monitored for CVEs (high-value target).
 - cmark version is from the commonmark/cmark repo; latest release should be checked periodically.

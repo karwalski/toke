@@ -786,14 +786,14 @@ copies (csv.c's fields stay malloc'd -- `test_csv.c` frees them); each
 cache, which `csv.close` frees under a `[str]` the program may still hold
 (on the base that read is a heap-use-after-free, C1670); `csv.raggedreport`
 lines and `csv.sniff`'s delimiter and quote are sealed copies; `toml.str`
-and each `toml.strarr` element are `seal_take()` copies of tomlc99's
+and each `toml.strarr` element are `seal_take()` copies of toml.c's
 caller-owned strings, and each `toml.keys` element a sealed copy of the
 table's own key; each `zip.entries` name is a sealed copy of the archive's;
 `df.tocsv` is a `seal_take()` copy of `df_tocsv`'s text.  Left malloc'd, on
 purpose: csv.c's fields, header cache and ragged messages (the reader's or
 the C caller's), `toon_arr`'s element raws (each `$toonval`'s own storage),
 the dataframe's names and cells (`df_strdup`, the frame's storage), zip
-names and tomlc99's keys (the archive's and the table's).  (Found on the
+names and std.toml's keys (the archive's and the table's).  (Found on the
 way and fixed separately, story 127.422: `csv.parse` and `csv.reader` kept
 the unpacked copy of their input, `csv.parse` and `csv.next` each row's
 pointer block, and `csv.flush` the text it packs into its `[byte]`; C1672.)  `test-stdlib-csv`, `-toon`, `-map` and
