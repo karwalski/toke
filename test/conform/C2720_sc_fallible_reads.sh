@@ -156,7 +156,7 @@ f=main():i64{
 };
 TOKE
 for i in 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19; do
-  printf 'P line 2: missing =\n[line 3: missing =]\nP line 1: syntax error\n'
+  printf "P line 2: expect '='\n[line 3: expect '=']\nP line 1: missing value\n"
 done > want
 judge "60 std.toml errors passed to sleeping tasks" b.tk
 
