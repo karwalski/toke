@@ -82,12 +82,13 @@ it stays: a plain value again|ok|f=a(n:i64):i64!$rec{let r=mut.0;r=bad(n);if(n>9
 L
 
 # Each use of a `mut` asks what its assignments hold; asked anew every time, a
-# thousand of them did not finish.  tk_run is the hang guard.
+# thousand of them did not finish; asked by a walk of the whole function, 1,200
+# took 85 s and 2,400 ran into the guard (127.786).  tk_run is the hang guard.
 python3 - > many.tk <<'EOP'
 print('m=many;f=q(n:i64):i64!$str{<n};f=main():i64!$str{let r=mut.0;'
-      + 'r=mt q(1){$ok:v v;$err:e r};' * 1200 + '<r};')
+      + 'r=mt q(1){$ok:v v;$err:e r};' * 2400 + '<r};')
 EOP
-expect "it stays: 1200 assignments that read it" \
+expect "it stays: 2400 assignments that read it" \
     "$(tk_run "${TKC}" --check many.tk > many.out 2>&1; echo "rc $?")" "rc 0"
 
 cat > run.tk <<'EOF'
