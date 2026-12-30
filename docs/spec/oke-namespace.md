@@ -86,7 +86,7 @@ Watches four things: the components toke is built with, links to or ships; toke 
 
 soke is made of agents, but it is not the ecosystem's general agent layer. It has one job, protecting toke, and it oversees the whole stack. See [How woke, soke, loke and yoke differ](#how-woke-soke-loke-and-yoke-differ).
 
-**Status:** assigned 2026-12-26 (story 141.1). Nothing is built yet. It will be worked on in its own repository, separate from toke, which had not been created publicly on that date. toke's rule that `*oke` projects are written in toke has not been settled for soke: its handoff proposes Python, and the owner decides.
+**Status:** assigned 2026-12-26 (story 141.1). In development since that date in its own repository, which is private for now. It is written in toke, with small Python and shell parts, as the owner decided on 2026-12-26. Nothing runs on a schedule and nothing has been posted to any project. See [soke](/docs/about/soke/).
 **Traditional stack equivalent:** Dependency assurance, security response, release auditing (Dependabot, OSS-Fuzz, OpenSSF Scorecard).
 
 **Meaning.** In English law a soke was a right of jurisdiction, and also the district it covered. The word comes through Middle English and Anglo-Latin *sōca* from Old English *sōcn*, "a seeking", which was also used for jurisdiction. It is related to *sēcan*, "to seek". It sounds like "soak". (Wiktionary; the 1911 *Encyclopaedia Britannica* through Wikipedia. The OED could not be opened.)
@@ -108,7 +108,7 @@ soke is made of agents, but it is not the ecosystem's general agent layer. It ha
 | Name | Status | What it does |
 |---|---|---|
 | woke | Assigned, charter not adopted | Says what toke stands for |
-| soke | Assigned, not built | Checks toke against that, and protects it |
+| soke | Assigned, in development | Checks toke against that, and protects it |
 | loke | Assigned, pre-release | Provides the private, controlled route to AI models. Agents could run through it, but it is not an agent system |
 | yoke | Reserved, not planned | Would coordinate agents for any purpose, if that is ever built |
 

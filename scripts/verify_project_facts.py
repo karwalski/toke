@@ -502,9 +502,10 @@ def repo_facts():
     # Repositories prepared but not yet created on GitHub. Empty since the
     # Homebrew tap was pushed on 2026-10-01 (story 132.120); it is now a public
     # repository in the inventory like any other.
-    unpublished = set()
+    unpublished = {"soke"}  # in development, not public yet
     names = [r[0] for r in grd.REPOS]
-    public = [n for n in names if n not in private and n not in archived]
+    public = [n for n in names if n not in private and n not in archived
+              and n not in unpublished]
     return {
         "repos_public": len(public),
         "repos_private": len(private),
