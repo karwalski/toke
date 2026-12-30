@@ -1459,7 +1459,7 @@ const TkXlsxCell *xlsx_cell_at(const TkXlsxSheet *sh, uint32_t r, uint32_t c)
 static TkXlsxBook *xlsx_from_zip(TkZipArchive *z)
 {
     if (!z) {
-        /* zip_lasterr() is already set and says which of its six rules fired;
+        /* zip_lasterr() is already set and says which of its rules fired;
          * restating it as "xlsx: bad archive" would throw that away. */
         g_xlsx_err = zip_lasterr();
         if (!g_xlsx_err || !*g_xlsx_err) g_xlsx_err = "xlsx: archive rejected";

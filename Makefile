@@ -2533,7 +2533,7 @@ FUZZ_TARGETS_120_22 = json yaml toml toon xml template multipart ws_frame
 # built it, by hand.  It joins the set here, so fuzz-120-22 builds it,
 # fuzz-smoke replays test/fuzz/seeds/image/ through it, and the nightly
 # fuzz-120-22-run fuzzes it.
-FUZZ_TARGETS = $(FUZZ_TARGETS_120_22) image lexer parser http_parse url_route
+FUZZ_TARGETS = $(FUZZ_TARGETS_120_22) image lexer parser http_parse url_route zip xlsx
 fuzz_have_libfuzzer = $(shell d=$$(mktemp -d "$${TMPDIR:-/tmp}/tkc_fuzzprobe.XXXXXX") && \
     printf 'int LLVMFuzzerTestOneInput(const unsigned char *d, unsigned long n){(void)d;(void)n;return 0;}\n' > "$$d/p.c" && \
     $(CC) -fsanitize=fuzzer -o "$$d/p" "$$d/p.c" >/dev/null 2>&1 && echo libfuzzer || echo standalone; \
@@ -2554,7 +2554,8 @@ define fuzz_build_rule
 endef
 
 .PHONY: fuzz-json fuzz-yaml fuzz-toml fuzz-toon fuzz-xml fuzz-template \
-	fuzz-multipart fuzz-ws-frame fuzz-image fuzz-120-22 fuzz-120-22-run fuzz-smoke
+	fuzz-multipart fuzz-ws-frame fuzz-image fuzz-zip fuzz-xlsx \
+	fuzz-120-22 fuzz-120-22-run fuzz-smoke
 
 fuzz-json:
 	$(call fuzz_build_rule,json,test/fuzz/fuzz_json.c src/stdlib/json.c,-DTK_STR_NO_HEAP)
@@ -2597,11 +2598,19 @@ fuzz-http-parse:
 fuzz-url-route:
 	$(call fuzz_build_rule,url_route,test/fuzz/fuzz_url_route.c src/stdlib/router.c src/stdlib/str.c src/stdlib/ws.c src/stdlib/capabilities.c,-lz)
 
+# 135.36: std.zip and std.xlsx, which read files from strangers.  miniz's CRC
+# comparison is compiled out: a mutated entry almost never matches its CRC.
+fuzz-zip:
+	$(call fuzz_build_rule,zip,test/fuzz/fuzz_zip.c src/stdlib/zip.c,-DTK_STR_NO_HEAP -DMINIZ_DISABLE_ZIP_READER_CRC32_CHECKS)
+fuzz-xlsx:
+	$(call fuzz_build_rule,xlsx,test/fuzz/fuzz_xlsx.c src/stdlib/xlsx.c src/stdlib/zip.c,-DTK_STR_NO_HEAP -DMINIZ_DISABLE_ZIP_READER_CRC32_CHECKS)
+
 # Build all of them (the name security-nightly.yml calls; image joined in
-# 122.13; lexer, parser, http_parse and url_route in 121.30).
+# 122.13; lexer, parser, http_parse and url_route in 121.30; zip and xlsx in
+# 135.36).
 fuzz-120-22: fuzz-json fuzz-yaml fuzz-toml fuzz-toon fuzz-xml fuzz-template \
 	fuzz-multipart fuzz-ws-frame fuzz-image \
-	fuzz-lexer fuzz-parser fuzz-http-parse fuzz-url-route
+	fuzz-lexer fuzz-parser fuzz-http-parse fuzz-url-route fuzz-zip fuzz-xlsx
 
 # Replay every seed and adversarial input through every harness, once.  Works
 # under either engine (libFuzzer's -runs=0 executes the given corpus and

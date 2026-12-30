@@ -2,7 +2,7 @@
 """
 zip_fixtures.py — build the std.zip fixture set for test/stdlib/zip.sh (135.1).
 
-One honest archive and seven that must be refused.  Each malicious fixture
+Honest archives, and others that must be refused.  Each malicious fixture
 targets exactly ONE of the rules in src/stdlib/zip.h, so the test can assert
 which rule fired rather than only that something failed.
 
@@ -25,6 +25,7 @@ import os
 import struct
 import sys
 import zipfile
+import zlib
 
 CEN_SIG = b"PK\x01\x02"
 CEN_COMP_OFS = 20      # compressed size,   4 bytes LE
@@ -68,6 +69,27 @@ def patch_uncompressed(path, value):
     return n
 
 
+def raw(path, entries):
+    """entries: (name bytes, method, data, crc, uncompressed, zip64 compressed).
+
+    Written by hand, since zipfile will not write one name twice or sizes that
+    contradict each other.  A zip64 compressed size that is not None goes in
+    the extra field, behind the 32-bit field's 0xFFFFFFFF marker.
+    """
+    body, cd = b"", b""
+    for name, method, data, crc, size, z64 in entries:
+        extra = b"" if z64 is None else struct.pack("<HHQ", 1, 8, z64)
+        csize = len(data) if z64 is None else 0xFFFFFFFF
+        fields = struct.pack("<HHHHHIII", 20, 0, method, 0x6000, 0x5C21, crc,
+                             csize, size)
+        cd += (CEN_SIG + struct.pack("<H", 20) + fields +
+               struct.pack("<HHHHHII", len(name), len(extra), 0, 0, 0, 0,
+                           len(body)) + name + extra)
+        body += b"PK\x03\x04" + fields + struct.pack("<HH", len(name), 0) + name + data
+    end = struct.pack("<HHHHIIH", 0, 0, len(entries), len(entries), len(cd), len(body), 0)
+    open(path, "wb").write(body + cd + b"PK\x05\x06" + end)
+
+
 def main():
     out = sys.argv[1]
     os.makedirs(out, exist_ok=True)
@@ -108,6 +130,24 @@ def main():
     write(p("manyentries.zip"),
           [("f%05d" % i, b"") for i in range(65537)],
           compress=zipfile.ZIP_STORED)
+
+    # ── Names that differ only in case, and one name twice (135.36) ──────
+    # The long entry was given the short one's five bytes and then whatever
+    # was in memory.
+    def stored(name, data):
+        return (name, 0, data, zlib.crc32(data), len(data), None)
+    raw(p("names.zip"), [stored(b"README", b"upper" * 8), stored(b"readme", b"lower"),
+                         stored(b"twice", b"first" * 8), stored(b"twice", b"again")])
+
+    # ── Rule 3: what a C string does not show of a name ──────────────────
+    raw(p("nulname.zip"), [stored(b"a\0b", b"x")])
+    raw(p("name511.zip"), [stored(b"n" * 511, b"x")])
+    raw(p("name512.zip"), [stored(b"n" * 512, b"x")])
+
+    # ── Rule 7: sizes that cannot be right ───────────────────────────────
+    raw(p("unwritten.zip"), [(b"a", 8, b"", 0, 4000, 0)])
+    raw(p("storedsize.zip"), [(b"a", 0, b"12345678", 0, 64, None)])
+    raw(p("pastend.zip"), [(b"a", 8, b"\x03\x00", 0, 64, (1 << 64) - 31)])
 
     # ── Not an archive at all ────────────────────────────────────────────
     open(p("notazip.zip"), "wb").write(b"this is not a zip file\n" * 8)

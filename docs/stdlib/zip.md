@@ -5,7 +5,7 @@ section: reference/stdlib
 order: 43
 ---
 
-**Status: Implemented** -- C runtime backing (story 135.1), over vendored miniz 3.0.2.
+**Status: Implemented** -- C runtime backing (story 135.1), over vendored miniz 3.1.2.
 
 `std.zip` reads zip containers. It is **read-only**: there is no writer, and the compressor is compiled out of the vendored library rather than merely left unused.
 
@@ -24,9 +24,12 @@ Every function here treats the archive as hostile, and the checks are part of th
 | Absolute name | `/x`, `C:\x` | `zip: absolute path in entry name`, `zip: drive-letter absolute path in entry name` |
 | Traversal | any `..` component | `zip: path traversal in entry name` |
 | Backslash in name | any | `zip: backslash in entry name` |
+| NUL byte in name | any | `zip: NUL byte in entry name` |
 | Name length | 511 bytes | `zip: entry name exceeds the name-length cap ...` |
 | Total uncompressed size | 64 MiB | `zip: uncompressed size cap exceeded` |
 | Compression ratio | 200:1 | `zip: compression ratio cap exceeded` |
+| Compressed size | the archive's own size | `zip: compressed size exceeds the archive` |
+| Sizes that contradict each other | a stored entry whose two sizes differ; contents declared with no compressed bytes | `zip: entry sizes contradict each other` |
 
 Four details worth knowing rather than rediscovering:
 
@@ -92,7 +95,7 @@ Every entry, in central-directory order. An archive with no entries yields a zer
 
 ### zip.read(a: $ziparchive; name: $str): @(byte)!$ziperr
 
-Decompresses one entry by name. The name is matched against the **validated** table, so a name that failed validation can never be reached.
+Decompresses one entry by name. The name is matched against the **validated** table, so a name that failed validation can never be reached. The match is exact, upper and lower case included; of two entries with one name, the first is read.
 
 An entry that is genuinely empty returns a zero-length array; a missing name and a directory record are errors. Those three outcomes stay distinct on purpose.
 

@@ -32,7 +32,15 @@
 #define MINIZ_NO_TIME                   /* entry timestamps are not exposed     */
 #define MINIZ_NO_DEFLATE_APIS           /* read-only: no compressor, no writer  */
 #define MINIZ_NO_ZLIB_COMPATIBLE_NAMES  /* toke links -lz; do not collide       */
+/* With the writer compiled out, two of miniz's static helpers have no caller. */
+#if defined(__GNUC__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wunused-function"
+#endif
 #include "../../stdlib/vendor/miniz/miniz.c"
+#if defined(__GNUC__)
+#pragma GCC diagnostic pop
+#endif
 
 #include "zip.h"
 #include "tk_strhdr.h"  /* 127.295: tk_strlen */
@@ -160,7 +168,7 @@ static const char *zip_name_reject(const char *name, size_t len)
 /* ── Central-directory validation ────────────────────────────────────── */
 
 /*
- * zip_validate — walk every central-directory record, apply checks 2-6 from
+ * zip_validate — walk every central-directory record, apply checks 2-7 from
  * zip.h, and build the entry table.  Returns 0 on success; on failure sets
  * the last-error and leaves the entry table released.
  */
@@ -186,8 +194,14 @@ static int zip_validate(TkZipArchive *a)
             goto fail;
         }
 
-        size_t nlen = tk_strlen(st.m_filename);
-        const char *why = zip_name_reject(st.m_filename, nlen);
+        /* The length the record gives, not strlen: miniz cuts the name it
+         * reports at 511 bytes, and at the first NUL as a C string, so
+         * neither the cap nor an embedded NUL could be seen in it. */
+        size_t nlen = (size_t)mz_zip_reader_get_filename(&a->mz, i, NULL, 0) - 1;
+        const char *why =
+            nlen <= TK_ZIP_MAX_NAME && memchr(st.m_filename, '\0', nlen)
+                ? "zip: NUL byte in entry name"
+                : zip_name_reject(st.m_filename, nlen);
         if (why) { zip_fail(ZIP_E_BADENTRY, why); goto fail; }
 
         if (st.m_is_encrypted) {
@@ -204,6 +218,14 @@ static int zip_validate(TkZipArchive *a)
         }
         if (!st.m_is_supported) {
             zip_fail(ZIP_E_UNSUPPORTED, "zip: entry uses a feature this reader does not support");
+            goto fail;
+        }
+
+        /* The compressed bytes lie inside the archive, so no size may exceed
+         * it.  miniz checks the 32-bit field; a zip64 one it adds to an
+         * offset without looking for a carry. */
+        if (st.m_comp_size > a->len) {
+            zip_fail(ZIP_E_BADARCHIVE, "zip: compressed size exceeds the archive");
             goto fail;
         }
 
@@ -226,6 +248,18 @@ static int zip_validate(TkZipArchive *a)
             }
         }
 
+        /* Check 7 — the two sizes agree.  Store keeps the bytes as they are,
+         * and no Deflate stream is empty.  miniz answers "done" for an entry
+         * with no compressed bytes and writes nothing to the buffer. */
+        if (!st.m_is_directory &&
+            (st.m_method == 0 ? st.m_comp_size != st.m_uncomp_size
+                              : !st.m_comp_size && st.m_uncomp_size)) {
+            zip_fail(ZIP_E_BADENTRY, "zip: entry sizes contradict each other");
+            goto fail;
+        }
+
+        /* Every record passes or the archive is refused, so entry i of this
+         * table is record i of miniz's: zip_read_entry relies on it. */
         {
             TkZipEntry *e = &a->entries[a->count];
             e->name = (char *)malloc(nlen + 1);
@@ -348,8 +382,9 @@ uint8_t *zip_read_entry(TkZipArchive *a, const char *name, uint64_t *out_len)
     /* Resolve against OUR validated table, not miniz's, so a name that failed
      * validation can never be reached even if miniz would locate it. */
     const TkZipEntry *e = NULL;
-    for (uint32_t i = 0; i < a->count; i++) {
-        if (strcmp(a->entries[i].name, name) == 0) { e = &a->entries[i]; break; }
+    uint32_t idx = 0;
+    for (; idx < a->count; idx++) {
+        if (strcmp(a->entries[idx].name, name) == 0) { e = &a->entries[idx]; break; }
     }
     if (!e) return (uint8_t *)zip_fail(ZIP_E_NOTFOUND, "zip: no such entry");
     if (e->is_dir) return (uint8_t *)zip_fail(ZIP_E_BADENTRY, "zip: entry is a directory");
@@ -360,9 +395,6 @@ uint8_t *zip_read_entry(TkZipArchive *a, const char *name, uint64_t *out_len)
     if (e->size > TK_ZIP_MAX_UNCOMPRESSED)
         return (uint8_t *)zip_fail(ZIP_E_TOOLARGE, "zip: uncompressed size cap exceeded");
 
-    int idx = mz_zip_reader_locate_file(&a->mz, name, NULL, 0);
-    if (idx < 0) return (uint8_t *)zip_fail(ZIP_E_NOTFOUND, "zip: no such entry");
-
     if (e->size == 0) {
         uint8_t *empty = (uint8_t *)malloc(1);
         if (!empty) return (uint8_t *)zip_fail(ZIP_E_IO, "zip: out of memory");
@@ -371,12 +403,16 @@ uint8_t *zip_read_entry(TkZipArchive *a, const char *name, uint64_t *out_len)
         return empty;
     }
 
-    uint8_t *buf = (uint8_t *)malloc((size_t)e->size);
+    /* Zeroed: whatever miniz leaves unwritten is never another block's data. */
+    uint8_t *buf = (uint8_t *)calloc(1, (size_t)e->size);
     if (!buf) return (uint8_t *)zip_fail(ZIP_E_IO, "zip: out of memory");
 
     /* The buffer is exactly the DECLARED size, so an entry whose real
      * contents are larger than its central-directory record claims fails here
-     * instead of overflowing.  miniz also verifies the CRC-32 by default. */
+     * instead of overflowing.  miniz also verifies the CRC-32 by default.
+     * The record is the one `e` was made from, by its index: looking the name
+     * up in miniz again ignores case, and could find another entry, whose
+     * contents then filled only part of a buffer of this one's size. */
     if (!mz_zip_reader_extract_to_mem(&a->mz, (mz_uint)idx, buf,
                                       (size_t)e->size, 0)) {
         free(buf);

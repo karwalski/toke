@@ -3,7 +3,7 @@
  * zip.h — C interface for the std.zip standard library module.
  *
  * Read-only access to zip containers, backed by the vendored miniz
- * (stdlib/vendor/miniz/, MIT, pinned at upstream tag 3.0.2).  Store (method 0)
+ * (stdlib/vendor/miniz/, MIT, pinned at upstream tag 3.1.2).  Store (method 0)
  * and Deflate (method 8) are the only compression methods accepted; every
  * other method, and every encrypted entry, is rejected at open.
  *
@@ -22,12 +22,14 @@
  *   1. archive byte length      <= TK_ZIP_MAX_ARCHIVE_BYTES
  *   2. entry count              <= TK_ZIP_MAX_ENTRIES
  *   3. per entry: name is not absolute, contains no ".." component, no
- *      backslash, no embedded NUL, is non-empty and shorter than
+ *      backslash, no embedded NUL, is non-empty and no longer than
  *      TK_ZIP_MAX_NAME (which is also miniz's own truncation point, so a name
  *      that MIGHT have been truncated is refused rather than trusted)
  *   4. per entry: method is Store or Deflate, and the entry is not encrypted
  *   5. RUNNING TOTAL of declared uncompressed sizes <= TK_ZIP_MAX_UNCOMPRESSED
  *   6. per entry: declared compression ratio <= TK_ZIP_MAX_RATIO
+ *   7. per entry: the compressed size fits in the archive and does not
+ *      contradict the uncompressed one
  *
  * Checks 5 and 6 are what make a zip bomb fail rather than exhaust memory, and
  * they are deliberately in that order: an entry that is over the size cap is
@@ -86,8 +88,8 @@
 #define TK_ZIP_RATIO_FLOOR         4096ULL
 
 /* Maximum entry-name length in bytes.  This is also miniz's own
- * MZ_ZIP_MAX_ARCHIVE_FILENAME_SIZE - 1: at that length the name it reports
- * MAY have been truncated, and a truncated name must never be validated and
+ * MZ_ZIP_MAX_ARCHIVE_FILENAME_SIZE - 1: a longer name is reported
+ * truncated, and a truncated name must never be validated and
  * then used. */
 #define TK_ZIP_MAX_NAME            511u
 
@@ -134,6 +136,9 @@ const TkZipEntry *zip_entry_at(const TkZipArchive *a, uint32_t i);
 
 /*
  * zip_read_entry — decompress one entry by name.
+ *
+ * The name is matched exactly, case included; of two entries with one name,
+ * the first is read.
  *
  * Returns a freshly malloc'd buffer of *out_len bytes (caller frees), or NULL
  * on any failure — unknown name, a directory record, a size that no longer

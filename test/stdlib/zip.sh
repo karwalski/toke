@@ -18,7 +18,7 @@
 #      decompressed bytes of a text entry and a non-UTF-8 binary entry. Every
 #      declared $zipentry field is read, because a .tki/glue slot mismatch
 #      still compiles and then returns whatever sits at the offset (127.86).
-#   3. REJECTIONS — seven archives, each refused BY NAME. "It returned an
+#   3. REJECTIONS — the hostile archives, each refused BY NAME. "It returned an
 #      error" is not asserted anywhere; the rule that fired is.
 #
 # Exit 0 = pass, 1 = fail.
@@ -134,6 +134,15 @@ expect "read-empty"     "$(line "$OUT" read-empty.txt)" "0|"
 expect "read-absent"    "$(line "$OUT" read-absent.txt)" "ERR|notfound|zip: no such entry"
 expect "read-dir"       "$(line "$OUT" read-nested/)"    "ERR|badentry|zip: entry is a directory"
 
+# An entry's own bytes, whatever the case of another's name; the first of two
+# entries with one name (135.36).
+bytes_of() { printf '%s' "$1" | od -An -v -tu1 | tr -s ' \n' ',' | sed 's/^,//; s/,$//'; }
+rep8() { printf '%s%s%s%s%s%s%s%s' "$1" "$1" "$1" "$1" "$1" "$1" "$1" "$1"; }
+expect "read-upper-case" "$(line "$OUT" read-README)" "40|$(bytes_of "$(rep8 upper)")"
+expect "read-lower-case" "$(line "$OUT" read-readme)" "5|$(bytes_of lower)"
+expect "read-other-case" "$(line "$OUT" read-Readme)" "ERR|notfound|zip: no such entry"
+expect "read-same-name"  "$(line "$OUT" read-twice)"  "40|$(bytes_of "$(rep8 first)")"
+
 # ── 3. Each security rule, rejected by name ──────────────────────────────
 expect "reject-traversal" "$(line "$OUT" reject-traversal)" \
        "badentry|zip: path traversal in entry name"
@@ -147,6 +156,17 @@ expect "reject-ratiocap"  "$(line "$OUT" reject-ratio)" \
        "toolarge|zip: compression ratio cap exceeded"
 expect "reject-countcap"  "$(line "$OUT" reject-count)" \
        "toolarge|zip: entry count cap exceeded"
+expect "reject-longname"  "$(line "$OUT" reject-name512)" \
+       "badentry|zip: entry name exceeds the name-length cap (it may have been truncated, so it is not trusted)"
+expect "longest-name"     "$(line "$OUT" opens-name511)" "ok"
+expect "reject-nulname"   "$(line "$OUT" reject-nulname)" \
+       "badentry|zip: NUL byte in entry name"
+expect "reject-unwritten" "$(line "$OUT" reject-unwritten)" \
+       "badentry|zip: entry sizes contradict each other"
+expect "reject-storedsize" "$(line "$OUT" reject-storedsize)" \
+       "badentry|zip: entry sizes contradict each other"
+expect "reject-pastend"   "$(line "$OUT" reject-pastend)" \
+       "badarchive|zip: compressed size exceeds the archive"
 expect "reject-notazip"   "$(line "$OUT" reject-notzip)" \
        "badarchive|zip: not a zip archive, or its central directory is corrupt"
 

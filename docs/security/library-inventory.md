@@ -8,7 +8,7 @@
 | Library | Version | Licence | Source | Used by | Purpose |
 |---------|---------|---------|--------|---------|---------|
 | cmark | 0.31.2 | BSD-2-Clause | github.com/commonmark/cmark | ooke, toke-website | CommonMark → HTML rendering for markdown content pages |
-| miniz | 3.0.2 | MIT | github.com/richgel999/miniz | std.zip, std.xlsx | Reading ZIP archives (inflate) |
+| miniz | 3.1.2 | MIT | github.com/richgel999/miniz | std.zip, std.xlsx | Reading ZIP archives (inflate) |
 | tomlc17 | R261116 (2026-11-16) | MIT | github.com/cktan/tomlc17 | std.toml (every program that imports it), ooke, hooks.c | TOML 1.1 parsing |
 
 ## System Libraries (dynamically linked)
