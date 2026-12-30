@@ -936,6 +936,13 @@ Tests: `C1860`–`C1866`, `D605`–`D608` (`6055e9ca`, `c79119a7`, `e5678505`, `
   the build is E9036. See `docs/runtime-abi.md` §8.1.
 - `std.task` and `spawn` are withdrawn (breaking change 40).
 
+### Changed — a program no longer carries runtime code it cannot reach (127.787)
+
+- The link drops unreachable runtime and stdlib code (`-dead_strip` for macOS,
+  `--gc-sections` for Linux). On an M2 Pro an empty program went from 232 KB to
+  71 KB and from 82 imported system functions to 46, which saves about 1.2M
+  instructions at every start. A `-g` build keeps everything, as before.
+
 ### Fixed — `tkc --min` and `tkc --fmt` keep the program (131.157)
 
 - **`--min` never writes two tokens together that the lexer reads as one.** It

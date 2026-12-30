@@ -16326,6 +16326,29 @@ int compile_binary_multi(const char *const *lls, int nll, const char *out_bin,
         /* 127.439: the baked linker, for a host link only (a --target build
          * needs that target's linker, which clang chooses). */
         else if (g_ld_opt[0]) argv[argc++] = g_ld_opt;
+        /* 127.787: drop the runtime and stdlib code the program cannot reach.
+         * On macOS every libSystem function a binary imports costs about 60k
+         * instructions to bind at launch, and an empty program imported 82.
+         * A -g build keeps everything; an unknown target gets no flag. */
+        if (!dbg_flag[0]) {
+            int strip_macho = 0, strip_elf = 0;
+            if (target && target[0]) {
+                strip_macho = strstr(target, "apple") != NULL;
+                strip_elf = strstr(target, "linux") != NULL;
+            } else {
+#if defined(__APPLE__)
+                strip_macho = 1;
+#elif defined(__linux__)
+                strip_elf = 1;
+#endif
+            }
+            if (strip_macho) argv[argc++] = "-Wl,-dead_strip";
+            if (strip_elf) {
+                argv[argc++] = "-ffunction-sections";
+                argv[argc++] = "-fdata-sections";
+                argv[argc++] = "-Wl,--gc-sections";
+            }
+        }
         argv[argc++] = "-o";
         argv[argc++] = (char *)out_bin;
         /* 127.76: one argv element per module, never a joined string. */
