@@ -50,6 +50,7 @@ extern TkiCacheEntry g_tki_cache[TKI_CACHE_MAX];
 extern int g_tki_cache_count;
 extern int g_tki_cache_overflow;
 void ensure_tki_cache_loaded(void);
+int tki_symbol_possible(const char *sym);             /* 127.784 */
 void tki_base_return_type(const char *toke_ret, char *out, int out_sz);
 const char *tki_lookup_return_type(const char *wrapper_name);
 int is_void_err_union_wrapper(const char *name);
