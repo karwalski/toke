@@ -708,6 +708,7 @@ typedef struct { TypeEnv *env; const char *src;
                  int bind_count;
                  int fn_error_count;           /* errors in current function (story 84.1.9) */
                  struct HeldCache *held;       /* 127.725: held_union's lookups */
+                 struct BindMemo *bmemo;       /* 127.786: name lookups already answered */
                  int bind_infer_depth;         /* 127.40: recursion guard for binding-init inference */
                  const Node *root;             /* 127.14: NODE_PROGRAM, for import-alias lookup */
                  /* 136.36: nodes already reported on.  infer() has no memo —
@@ -1385,9 +1386,77 @@ static int is_param_at(const Ctx *cx, const char *name, int nlen, const Node *us
     return !b || b->kind == NODE_PARAM;
 }
 
+/* 127.786: which binding a name means at a use is a walk of the whole function,
+ * and the same question is asked again for every assignment that is judged: the
+ * check of n assignments to one `mut` took time in n^3 (85 s for 1,200).  Each
+ * answer is kept, by what was asked: the tree does not change while it is
+ * checked.  An interpolation's sub-parse is not in the tree and is asked anew. */
+enum { BM_LOCAL = 1, BM_BINDING, BM_BEFORE };
+typedef struct { const Node *root, *use, *ans; const char *name; int nlen, what; } BindAns;
+struct BindMemo { BindAns *a; int n, cap; };
+static size_t bind_hash(const Node *root, const Node *use, const char *name, int nlen, int what) {
+    size_t h = ((size_t)use >> 4) * 31 + ((size_t)root >> 4) + (size_t)what;
+    for (int i = 0; i < nlen; i++) h = h * 31 + (unsigned char)name[i];
+    return h * 2654435761u;
+}
+/* The slot that holds the answer, or a free one (ans unset, use NULL); NULL when
+ * nothing can be kept. */
+static BindAns *bind_slot(const Ctx *cx, const Node *root, const Node *use,
+                          const char *name, int nlen, int what) {
+    struct BindMemo *m = cx->bmemo;
+    if (!m || !use || cx->interp_host) return NULL;
+    if (m->n * 2 >= m->cap) {
+        int cap = m->cap ? m->cap * 2 : 256;
+        if (cap > (1 << 24)) return NULL;
+        BindAns *a = (BindAns *)arena_alloc(cx->env->arena, cap * (int)sizeof *a);
+        if (!a) return NULL;
+        memset(a, 0, (size_t)cap * sizeof *a);
+        for (int i = 0; i < m->cap; i++) {
+            const BindAns *o = &m->a[i];
+            if (!o->use) continue;
+            size_t j = bind_hash(o->root, o->use, o->name, o->nlen, o->what) % (size_t)cap;
+            while (a[j].use) j = (j + 1) % (size_t)cap;
+            a[j] = *o;
+        }
+        m->a = a; m->cap = cap;
+    }
+    size_t i = bind_hash(root, use, name, nlen, what) % (size_t)m->cap;
+    for (; m->a[i].use; i = (i + 1) % (size_t)m->cap) {
+        const BindAns *o = &m->a[i];
+        if (o->use == use && o->root == root && o->what == what && o->nlen == nlen
+            && memcmp(o->name, name, (size_t)nlen) == 0) break;
+    }
+    return &m->a[i];
+}
+static const Node *bind_keep(const Ctx *cx, BindAns *x, const Node *root, const Node *use,
+                             const char *name, int nlen, int what, const Node *ans) {
+    char *nm = x ? (char *)arena_alloc(cx->env->arena, nlen + 1) : NULL;
+    if (nm) {
+        memcpy(nm, name, (size_t)nlen); nm[nlen] = 0;
+        x->root = root; x->use = use; x->ans = ans; x->name = nm; x->nlen = nlen; x->what = what;
+        cx->bmemo->n++;
+    }
+    return ans;
+}
+static const Node *binding_before(const Ctx *cx, const char *name, int nlen, const Node *use) {
+    BindAns *x = bind_slot(cx, cx->fn_node, use, name, nlen, BM_BEFORE);
+    if (x && x->use) return x->ans;
+    return bind_keep(cx, x, cx->fn_node, use, name, nlen, BM_BEFORE,
+                     find_binding_before(cx->fn_node, cx->src, name, nlen, use));
+}
+
+static const Node *local_in_force_walk(const Ctx *cx, const char *name, int nlen,
+                                       const Node *use);
 static const Node *local_in_force(const Ctx *cx, const char *name, int nlen,
                                   const Node *use) {
     if (!cx->fn_node || !use) return NULL;
+    BindAns *x = bind_slot(cx, cx->fn_node, use, name, nlen, BM_LOCAL);
+    if (x && x->use) return x->ans;
+    return bind_keep(cx, x, cx->fn_node, use, name, nlen, BM_LOCAL,
+                     local_in_force_walk(cx, name, nlen, use));
+}
+static const Node *local_in_force_walk(const Ctx *cx, const char *name, int nlen,
+                                       const Node *use) {
     use = in_tree_use(cx, use);
     const Node *b = tk_binder_at(cx->fn_node, cx->src, use, name, nlen, NULL);
     if (b && (b->kind == NODE_BIND_STMT || b->kind == NODE_MUT_BIND_STMT
@@ -2192,8 +2261,15 @@ static const Node *fnval_bind_rec(const Node *a, const char *src, const Node *us
     return lex_binder_rec(a, src, use, nm, nl, found);
 }
 static const Node *in_tree_use(const Ctx *cx, const Node *use);
-static const Node *fnval_binding(Ctx *cx, const Node *ident) {
+static const Node *fnval_binding_walk(Ctx *cx, const Node *ident);
+static const Node *fnval_binding(Ctx *cx, const Node *ident) {       /* 127.786: kept */
     if (!ident || ident->kind != NODE_IDENT) return NULL;
+    const Node *root = cx->fn_node ? cx->fn_node : cx->root;
+    BindAns *x = bind_slot(cx, root, ident, "", 0, BM_BINDING);
+    if (x && x->use) return x->ans;
+    return bind_keep(cx, x, root, ident, "", 0, BM_BINDING, fnval_binding_walk(cx, ident));
+}
+static const Node *fnval_binding_walk(Ctx *cx, const Node *ident) {
     char nb[128]; TOKSTR(nb, cx->src, ident);
     int found = 0;
     const Node *use = in_tree_use(cx, ident);
@@ -10640,7 +10716,7 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
         /* If not found at module scope, check current function's local binds. */
         if (((!d||!d->def_node)&&cx->fn_node)||shadow) {
             /* Search the function body for local bindings with type annotations. */
-            const Node *bn=shadow?shadow:find_binding_before(cx->fn_node,cx->src,nb,nlen,node);
+            const Node *bn=shadow?shadow:binding_before(cx,nb,nlen,node);
             /* 127.625: a closure parameter in force here (find_binding_before
              * hands it back) is of its declared type. */
             if (bn && bn->kind==NODE_PARAM)
@@ -14674,6 +14750,8 @@ int type_check(const Node *ast, const char *src,
     cx.armb_count=0; cx.mt_discard=NULL; cx.resolving_n=0;   /* 138.13 */
     cx.if_discard=NULL; cx.valued_block=NULL;               /* 127.252 (2) */
     cx.held=NULL;                                           /* 127.725 */
+    cx.bmemo=(struct BindMemo *)arena_alloc(out->arena,(int)sizeof *cx.bmemo);   /* 127.786 */
+    if (cx.bmemo) memset(cx.bmemo,0,sizeof *cx.bmemo);
     cx.interp_host=NULL;                                    /* 127.476 */
     cx.nominal=0; cx.nominal_scan=0; cx.nominal_steps=0; cx.settling=0;
     cx.nom_store=NULL; cx.nom_store_n=cx.nom_store_cap=0;                                           /* 127.714 */
