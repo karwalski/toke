@@ -35,7 +35,8 @@ WORK="$(mktemp -d "${TMPDIR:-/tmp}/tkc_c2723_XXXXXX")"
 trap 'rm -rf "${WORK}"' EXIT
 cd "${WORK}" || exit 1
 STDLIB_DIR="${STDLIB_DIR:-${REPO_ROOT}/src/stdlib}"
-CC="${CC:-cc}"
+# 127.785: clang, not cc: the ASan part links tkc's .ll directly, and on Linux cc is gcc.
+CC="${CC:-$(command -v clang || echo cc)}"
 export ASAN_OPTIONS="detect_leaks=0:abort_on_error=0:exitcode=66"
 
 echo "C2723: calling the function value a task yielded (127.571, 127.713)"
@@ -113,7 +114,7 @@ asan_build() {
   "${TKC}" --allow-all --emit-deps "$1" >deps.out 2>&1
   sed 's/^attributes #0 = {/attributes #0 = { sanitize_address/; s/^\(define .*\) nounwind {/\1 nounwind sanitize_address {/' as.ll > as2.ll
   # shellcheck disable=SC2046
-  "${CC}" -g -O1 -fsanitize=address -w -Wno-override-module -I"${STDLIB_DIR}" -I/opt/homebrew/include \
+  "${CC}" -std=c99 -D_GNU_SOURCE -g -O1 -fsanitize=address -w -Wno-override-module -I"${STDLIB_DIR}" -I/opt/homebrew/include \
     as2.ll $(sed -n '1,/^---/p' deps.out | grep '\.c$') -o "$2" -L/opt/homebrew/lib -lm -lpthread >cc.out 2>&1
 }
 cat > ctl.c <<'CEOF'
