@@ -141,8 +141,9 @@ The process id.
 
 ### os.exit(status: i64): i64
 
-Ends the process at once with `status` (\_exit(2): `atexit` handlers and
-buffered stdout are **not** flushed -- write with `os.write` or flush first).
+Ends the process at once with `status`. What the program printed is written
+out first (127.781; up to v3.2.0 it was lost when stdout was a pipe or a file);
+`atexit` handlers do not run (\_exit(2)).
 `os.exit(0)` after a recorded failure, such as a failed test assertion,
 exits `1` instead, and so does any status whose low 8 bits are 0, such as
 `256` (127.536). `process.exit` follows the same rule (127.532). Does not

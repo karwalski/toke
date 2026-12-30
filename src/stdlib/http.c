@@ -2338,6 +2338,13 @@ void http_router_free(TkHttpRouter *r)
     free(r);
 }
 
+/* fork() for a worker.  What the parent has printed is written out first: a
+ * worker that ended in os.exit would write its copy of it again (127.781). */
+static pid_t http_fork(void) {
+    fflush(stdout);
+    return fork();
+}
+
 /* g_worker_pids — written before any fork(), read-only in parent after. */
 #define TK_MAX_WORKERS 256
 
@@ -2607,7 +2614,7 @@ TkHttpErr http_serve_workers(TkHttpRouter *r, const char *host,
     RespawnSlot rs[TK_MAX_WORKERS];                     /* 121.29 REL-07 */
     memset(rs, 0, sizeof rs);
     for (uint64_t i = 0; i < nworkers; i++) {
-        pid_t pid = fork();
+        pid_t pid = http_fork();
         if (pid < 0) {
             for (uint64_t j = 0; j < i; j++)
                 kill(g_worker_pids[j], SIGTERM);
@@ -2689,7 +2696,7 @@ TkHttpErr http_serve_workers(TkHttpRouter *r, const char *host,
                 long now = http_now_ms();
                 rs[i].streak = 0;
                 respawn_started(&rs[i], now);
-                pid_t pid = fork();
+                pid_t pid = http_fork();
                 if (pid < 0) {
                     g_worker_pids[i] = -1;
                     respawn_fork_failed(&rs[i], i, now);
@@ -2754,7 +2761,7 @@ TkHttpErr http_serve_workers(TkHttpRouter *r, const char *host,
             for (uint64_t i = 0; i < nworkers; i++) {
                 if (!rs[i].respawn_at_ms || g_worker_pids[i] > 0 ||
                     now < rs[i].respawn_at_ms) continue;
-                pid_t pid = fork();
+                pid_t pid = http_fork();
                 if (pid < 0) {
                     respawn_fork_failed(&rs[i], i, now);
                     continue;
@@ -2789,7 +2796,7 @@ TkHttpErr http_serve_workers(TkHttpRouter *r, const char *host,
             long d = respawn_delay(&rs[slot], now);
             g_worker_pids[slot] = -1;
             if (d > 0) { respawn_schedule(&rs[slot], slot, now, d); continue; }
-            pid_t pid = fork();
+            pid_t pid = http_fork();
             if (pid < 0) {
                 respawn_fork_failed(&rs[slot], slot, now);
                 continue;
@@ -7049,7 +7056,7 @@ TkHttpErr http_serve_tls_workers(TkHttpRouter *r, const char *host,
     RespawnSlot rs[TK_MAX_WORKERS];                     /* 121.29 REL-07 */
     memset(rs, 0, sizeof rs);
     for (uint64_t i = 0; i < nworkers; i++) {
-        pid_t pid = fork();
+        pid_t pid = http_fork();
         if (pid < 0) {
             for (uint64_t j = 0; j < i; j++) kill(tls_pids[j], SIGTERM);
             close(srv);
@@ -7135,7 +7142,7 @@ TkHttpErr http_serve_tls_workers(TkHttpRouter *r, const char *host,
             for (uint64_t i = 0; i < nworkers; i++) {
                 if (!rs[i].respawn_at_ms || tls_pids[i] > 0 ||
                     now < rs[i].respawn_at_ms) continue;
-                pid_t pid = fork();
+                pid_t pid = http_fork();
                 if (pid < 0) {
                     respawn_fork_failed(&rs[i], i, now);
                     continue;
@@ -7168,7 +7175,7 @@ TkHttpErr http_serve_tls_workers(TkHttpRouter *r, const char *host,
             long d = respawn_delay(&rs[slot], now);
             tls_pids[slot] = -1;
             if (d > 0) { respawn_schedule(&rs[slot], slot, now, d); continue; }
-            pid_t pid = fork();
+            pid_t pid = http_fork();
             if (pid < 0) {
                 respawn_fork_failed(&rs[slot], slot, now);
                 continue;
