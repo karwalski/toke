@@ -332,6 +332,17 @@ programs only, never a recommendation, a `--fix` rule or a diagnostic `fix`.
 
 ### Security fixes
 
+- **`zip.read` gives an entry its own bytes, and never memory nobody wrote**
+  (135.36). An entry was looked up a second time inside miniz, which ignores
+  case: in an archive with `README` and `readme`, or one name twice, a read
+  could decompress the other entry into a buffer of this one's size and return
+  the rest as it was in memory. An entry declaring contents but holding no
+  compressed bytes came back as a whole buffer of such memory. `zip.open` now
+  also refuses an entry whose sizes contradict each other or exceed the
+  archive, a NUL byte in a name, and a name over 511 bytes, which was
+  documented but never triggered. The vendored miniz is 3.1.2 (was 3.0.2).
+  Programs using `std.zip` or `std.xlsx` need recompiling. Tests:
+  `make test-stdlib-zip`, `make fuzz-zip`, `make fuzz-xlsx`.
 - **`sse.emit` refuses a CR, LF or NUL in `id` and `event`, and splits `data`
   at CR as well as LF** (127.684). A value from a user could put fields, or a
   whole second event, on the stream: `id:"1\ndata: forged\n\ndata: second"`

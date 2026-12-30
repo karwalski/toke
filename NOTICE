@@ -52,7 +52,7 @@ notices to accompany copies of the software, including binary copies.
    Licence:  MIT; full text in stdlib/vendor/tomlc17/LICENSE
      Copyright (c) 2024-2026, CK Tan
 
-3. miniz 3.0.2 — backs std.zip
+3. miniz 3.1.2 — backs std.zip
    Location: stdlib/vendor/miniz/
    Upstream: https://github.com/richgel999/miniz
    Licence:  MIT; full text in stdlib/vendor/miniz/LICENSE

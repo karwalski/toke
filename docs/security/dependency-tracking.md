@@ -14,7 +14,7 @@ Vendored libraries (cmark, miniz, tomlc17) are checked manually. No automated de
 | Library | Current | Upstream | Check URL |
 |---------|---------|----------|-----------|
 | cmark | 0.31.2 | github.com/commonmark/cmark/releases | Check for security advisories |
-| miniz | 3.0.2 | github.com/richgel999/miniz/releases | Check for security advisories |
+| miniz | 3.1.2 | github.com/richgel999/miniz/releases | Check for security advisories |
 | tomlc17 | R261116 (2026-11-16) | github.com/cktan/tomlc17/tags (compare by date, not by name) | Read the commits since the pinned one; it has no advisory feed |
 
 ### System Libraries
@@ -68,5 +68,5 @@ Dependabot is configured for pip.
 - OpenSSL 3.6.2: No known CVEs (as of 2026-04-19)
 - SQLite 3.51.0: No known CVEs
 - cmark 0.31.2: not checked since 2026-04-19, when 0.31.1 had no known CVEs
-- miniz 3.0.2: not checked yet
+- miniz 3.1.2 (2026-07-01): updated 2026-12-31, and the open upstream reports in the code toke compiles reviewed; none needs a local patch. Fuzzed through `std.zip` and `std.xlsx` for story 135.36
 - tomlc17 R261116: No known CVEs (as of 2026-12-26); fuzzed through `std.toml` for story 127.743

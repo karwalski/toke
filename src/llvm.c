@@ -1661,6 +1661,7 @@ static int is_f64_returning_wrapper(const char *name) {
      * its i64-ABI result bitcast back to double. Previously only the hardcoded
      * str list did, so f64 math results were mis-typed as i64 and corrupted
      * when used in arithmetic (printed the raw IEEE-754 bit pattern). */
+    if (!tki_symbol_possible(name)) return 0;   /* 127.784 */
     ensure_tki_cache_loaded();
     for (int i = 0; i < g_tki_cache_count; i++) {
         if (!strcmp(g_tki_cache[i].wrapper_name, name)) {

@@ -300,7 +300,7 @@ jobs:
       - name: Every test source is built by something
         run: make check-test-orphans
 
-      # 123.10 — every harness in test/fuzz/ (thirteen since 121.30) builds
+      # 123.10 — every harness in test/fuzz/ (fifteen since 135.36) builds
       # and replays its seed and adversarial corpora clean under ASAN+UBSAN.
       # A replay, not a fuzz run (that is security-nightly.yml); `auto` picks
       # libFuzzer here.

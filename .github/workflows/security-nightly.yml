@@ -20,8 +20,8 @@ name: Security nightly
 # ci-security.md named harnesses -- fuzz_md.c, fuzz_security.c -- that do not
 # exist either.)  The targets now build every harness in test/fuzz/ (json,
 # multipart, template, toml, toon, ws_frame, xml, yaml; image joined in
-# 122.13; lexer, parser, http_parse and url_route in 121.30) in libFuzzer
-# mode on this Linux runner, fuzz each for FUZZ_SECONDS from the tracked seeds
+# 122.13; lexer, parser, http_parse and url_route in 121.30; zip and xlsx in
+# 135.36) in libFuzzer mode on this Linux runner, fuzz each for FUZZ_SECONDS from the tracked seeds
 # in test/fuzz/seeds/<target>/, and minimise what they found into
 # build/fuzz/corpus-min/, uploaded below.  The job asserts the engine really
 # is libFuzzer: on a runner without it the Makefile would fall back to a

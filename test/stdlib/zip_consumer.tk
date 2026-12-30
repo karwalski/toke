@@ -109,8 +109,43 @@ f=happybody(z:$ziparchive):i64{
   <0
 };
 
+(* 135.36: names that differ only in case, and one name twice. *)
+f=names():i64{
+  let a=zip.openfile(fix("names.zip"));
+  mt a {
+    $ok:z namesbody(z);
+    $err:e io.println(s.concat("open-names=ERR|";why(e)))
+  };
+  <0
+};
+
+f=namesbody(z:$ziparchive):i64{
+  readentry(z;"README");
+  readentry(z;"readme");
+  readentry(z;"Readme");
+  readentry(z;"twice");
+  zip.close(z);
+  <0
+};
+
+f=opens(label:str;file:str):i64{
+  let a=zip.openfile(fix(file));
+  mt a {
+    $ok:z io.println(s.concat(s.concat("opens-";label);"=ok"));
+    $err:e io.println(s.concat(s.concat(s.concat("opens-";label);"=");why(e)))
+  };
+  <0
+};
+
 f=main():i64{
   happy();
+  names();
+  opens("name511";"name511.zip");
+  mustreject("name512";"name512.zip");
+  mustreject("nulname";"nulname.zip");
+  mustreject("unwritten";"unwritten.zip");
+  mustreject("storedsize";"storedsize.zip");
+  mustreject("pastend";"pastend.zip");
   mustreject("traversal";"traversal.zip");
   mustreject("absolute";"absolute.zip");
   mustreject("backslash";"backslash.zip");

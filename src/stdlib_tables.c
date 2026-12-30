@@ -49,6 +49,12 @@ void tki_base_return_type(const char *toke_ret, char *out, int out_sz) {
     }
 }
 
+/* The string value of the record's own key `key`; 0 when it has none. */
+static int tki_rec_str(const char *rec, const char *end, const char *key,
+                       char *out, int outsz) {
+    return tki_str_value(tki_obj_key(rec, end, key), end, out, outsz);
+}
+
 /*
  * load_stdlib_tki — Load a single stdlib .tki file into the global cache.
  */
@@ -73,25 +79,18 @@ static void load_stdlib_tki(const char *module) {
     /* 127.134a: records by structure, not by the next "kind" substring. */
     const char *tcur = NULL, *trec = NULL, *trend = NULL; char tkind[32];
     while (tki_next_record(buf, &tcur, &trec, &trend, tkind, (int)sizeof tkind)) {
-        char *p = (char *)trec;
-        char *next_kind = (char *)trend;
         /* Accept both "func" and "extern_c" kinds (Story 76.1.2b) */
         int is_func = !strcmp(tkind, "func");
         int is_extern_c = !strcmp(tkind, "extern_c");
         if (!is_func && !is_extern_c) continue;
         if (g_tki_cache_count >= TKI_CACHE_MAX) { g_tki_cache_overflow = 1; break; }
 
-        char *nk = tki_keypos(p, next_kind, "name");
-        if (!nk || (next_kind && nk > next_kind)) { continue; }
-        char *nq1 = strchr(nk + 6, '"');
-        if (!nq1) break;
-        char *nq2 = strchr(nq1 + 1, '"');
-        if (!nq2) break;
+        /* 127.784: every field is read from the record's own keys.  A
+         * strstr() for an optional one ran to the end of the FILE for each
+         * record without it, so a load took time in the square of a file's
+         * size. */
         char fname[128];
-        int nlen = (int)(nq2 - nq1 - 1);
-        if (nlen >= (int)sizeof(fname)) nlen = (int)sizeof(fname) - 1;
-        memcpy(fname, nq1 + 1, (size_t)nlen);
-        fname[nlen] = '\0';
+        if (!tki_rec_str(trec, trend, "name", fname, (int)sizeof fname)) continue;
 
         char *dot = strchr(fname, '.');
         if (!dot) { continue; }
@@ -103,20 +102,9 @@ static void load_stdlib_tki(const char *module) {
         strncpy(meth_part, dot + 1, sizeof(meth_part) - 1);
         meth_part[sizeof(meth_part) - 1] = '\0';
 
-        char *rk = strstr(nk, "\"return\"");
-        char toke_ret[64] = "void";
-        if (rk && (!next_kind || rk < next_kind)) {
-            char *rq1 = strchr(rk + 8, '"');
-            if (rq1) {
-                char *rq2 = strchr(rq1 + 1, '"');
-                if (rq2) {
-                    int rlen = (int)(rq2 - rq1 - 1);
-                    if (rlen >= (int)sizeof(toke_ret)) rlen = (int)sizeof(toke_ret) - 1;
-                    memcpy(toke_ret, rq1 + 1, (size_t)rlen);
-                    toke_ret[rlen] = '\0';
-                }
-            }
-        }
+        char toke_ret[64];
+        if (!tki_rec_str(trec, trend, "return", toke_ret, (int)sizeof toke_ret))
+            snprintf(toke_ret, sizeof toke_ret, "void");
 
         TkiCacheEntry *e = &g_tki_cache[g_tki_cache_count];
         /* 127.439: snprintf terminates every field (strncpy left three of
@@ -127,40 +115,14 @@ static void load_stdlib_tki(const char *module) {
         snprintf(e->toke_ret, sizeof e->toke_ret, "%s", toke_ret);
         snprintf(e->file_module, sizeof e->file_module, "%s", module);
         e->c_name[0] = '\0';
-        e->ownership[0] = '\0';
-
-        /* Story 76.1.2c: parse optional "ownership" annotation */
-        {
-            char *ok = strstr(p, "\"ownership\"");
-            if (ok && (!next_kind || ok < next_kind)) {
-                char *oq1 = strchr(ok + 11, '"');
-                if (oq1) {
-                    char *oq2 = strchr(oq1 + 1, '"');
-                    if (oq2) {
-                        int olen = (int)(oq2 - oq1 - 1);
-                        if (olen >= (int)sizeof(e->ownership)) olen = (int)sizeof(e->ownership) - 1;
-                        memcpy(e->ownership, oq1 + 1, (size_t)olen);
-                        e->ownership[olen] = '\0';
-                    }
-                }
-            }
-        }
+        /* Story 76.1.2c: optional "ownership" annotation */
+        if (!tki_rec_str(trec, trend, "ownership", e->ownership, (int)sizeof e->ownership))
+            e->ownership[0] = '\0';
 
         if (is_extern_c) {
-            /* extern_c: extract "c_name" and use it as the wrapper name */
-            char *ck = strstr(p, "\"c_name\"");
-            if (ck && (!next_kind || ck < next_kind)) {
-                char *cq1 = strchr(ck + 8, '"');
-                if (cq1) {
-                    char *cq2 = strchr(cq1 + 1, '"');
-                    if (cq2) {
-                        int clen = (int)(cq2 - cq1 - 1);
-                        if (clen >= (int)sizeof(e->c_name)) clen = (int)sizeof(e->c_name) - 1;
-                        memcpy(e->c_name, cq1 + 1, (size_t)clen);
-                        e->c_name[clen] = '\0';
-                    }
-                }
-            }
+            /* extern_c: "c_name" is the wrapper name */
+            if (!tki_rec_str(trec, trend, "c_name", e->c_name, (int)sizeof e->c_name))
+                e->c_name[0] = '\0';
             /* Use c_name directly as wrapper_name so resolve hits it */
             if (e->c_name[0]) {
                 strncpy(e->wrapper_name, e->c_name, sizeof(e->wrapper_name) - 1);
@@ -235,11 +197,27 @@ void ensure_tki_cache_loaded(void) {
 }
 
 /*
+ * tki_symbol_possible (127.784) — 0 when `sym` cannot be a stdlib symbol, told
+ * without reading an interface file.
+ *
+ * The emitter asks the lookups below about every callee, the program's own
+ * functions included, so one `f=fib(...)` made tkc open and parse every .tki
+ * there is.  A stdlib symbol starts with `tk_` unless a .tki gave it another
+ * name in "c_name", and the one place that hands such a name out
+ * (stdlib_symbol_for) loads the cache first.  So until the cache is loaded, a
+ * name without the prefix is not one.
+ */
+int tki_symbol_possible(const char *sym) {
+    return sym && (g_tki_cache_loaded || !strncmp(sym, "tk_", 3));
+}
+
+/*
  * tki_lookup_return_type — Look up the LLVM return type for a resolved
  * stdlib wrapper function name from the .tki cache.
  * Returns the LLVM type string or NULL if not found.
  */
 const char *tki_lookup_return_type(const char *wrapper_name) {
+    if (!tki_symbol_possible(wrapper_name)) return NULL;
     ensure_tki_cache_loaded();
     for (int i = 0; i < g_tki_cache_count; i++) {
         if (!strcmp(g_tki_cache[i].wrapper_name, wrapper_name))
@@ -260,7 +238,7 @@ const char *tki_lookup_return_type(const char *wrapper_name) {
  * list costs.
  */
 int is_void_err_union_wrapper(const char *name) {
-    if (!name) return 0;
+    if (!tki_symbol_possible(name)) return 0;
     ensure_tki_cache_loaded();
     for (int i = 0; i < g_tki_cache_count; i++) {
         if (strcmp(g_tki_cache[i].wrapper_name, name)) continue;
@@ -1125,7 +1103,7 @@ int is_err_slot_bare_glue(const char *name) {
  * tk_dataframe_columnstr_w) whenever the interface file publishes a
  * sub-namespace; both spellings are the same export. */
 const TkiCacheEntry *tki_entry_for_symbol(const char *sym) {
-    if (!sym) return NULL;
+    if (!tki_symbol_possible(sym)) return NULL;
     ensure_tki_cache_loaded();
     for (int i = 0; i < g_tki_cache_count; i++)
         if (!strcmp(g_tki_cache[i].wrapper_name, sym)) return &g_tki_cache[i];

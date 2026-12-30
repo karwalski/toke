@@ -35,7 +35,7 @@ price worth paying to make `git clone && make` sufficient.
 |---|---|---|---|
 | `cmark/` | https://github.com/commonmark/cmark | `64efa3b3b3d35f2ffb604b57a8a9c89047cb420b` (2026-03-01, version 0.31.2) | `src/stdlib/md.c` → `std.md` |
 | `tomlc17/` | https://github.com/cktan/tomlc17 | `bfc5b9cd953daa07d095dc7e893954b2115ee8e0` (tag `R261116`, 2026-11-16) | `src/stdlib/toml.c` → `std.toml` |
-| `miniz/` | https://github.com/richgel999/miniz | `293d4db1b7d0ffee9756d035b9ac6f7431ef8492` (tag `3.0.2`, 2023-01-15) | `src/stdlib/zip.c` → `std.zip` |
+| `miniz/` | https://github.com/richgel999/miniz | `77d0dce8627735138c51770d1799a1ef48f2117d` (tag `3.1.2`, 2026-07-01) | `src/stdlib/zip.c` → `std.zip` |
 
 Licences: cmark is BSD-2-Clause (`cmark/COPYING`), tomlc17 is MIT
 (`tomlc17/LICENSE`), miniz is MIT (`miniz/LICENSE`). All three are reproduced
@@ -46,7 +46,7 @@ verbatim and tracked.
 > so: the banner at the top of `miniz.h` reads "public domain" and `miniz.c`
 > still ends with the Unlicense text. But upstream has shipped an MIT
 > `LICENSE` since 2.0.0 (verified at tags 2.0.0, 2.1.0 and 2.2.0 as well as
-> the 3.0.2 pinned here), naming RAD Game Tools, Valve Software, Rich
+> the 3.1.2 pinned here), naming RAD Game Tools, Valve Software, Rich
 > Geldreich and Tenacious Software. Attribution is therefore required:
 > `miniz/LICENSE` is tracked and the top-level `NOTICE` carries it alongside
 > cmark and tomlc17 (story 132.35).
@@ -63,7 +63,9 @@ Tracked files, and only these (enforced by the whitelist block in the top-level
   `LICENSE` `f949d0976f85076c96fc5122f0632b5a1b806d8b2badbe968c42c97230e6e79e`.
 - `miniz/LICENSE`, `miniz/miniz.c`, `miniz/miniz.h` — the **amalgamated**
   release artefact, not the split sources in the upstream repository tree (see
-  the miniz note under *Updating* below).
+  the miniz note under *Updating* below), unmodified.
+  sha256: `miniz.c` `e2c1aeb66eef9191d8c3feb164db2def2335a61d039bf04ed849f6b042433b30`,
+  `miniz.h` `b53b62ed122e559b8f679e3cb787a0b0035fe87a58f909da0e44931678f4e85f`.
 
 ### How each one reaches the compiler
 
@@ -122,6 +124,8 @@ cmark can be compiled by a plain `clang` invocation with no CMake run:
    then copy `miniz.c`, `miniz.h` and `LICENSE` into `stdlib/vendor/miniz/`.
    Record the commit the tag points at (`gh api repos/richgel999/miniz/git/ref/tags/<tag>`)
    in the table above, since the release asset itself is not in the tree.
+   Then `make fuzz-smoke test-stdlib-zip`, and read the upstream reports that
+   are still open: a release does not mean there are none.
 2b. **tomlc17 only:** choose the tag by its date, not its name (`R20260515` is
    older than `R261116`), and read the commits since the pinned one. Its limits
    (16384 entries per array and table, 10 key parts, 30 levels) and the texts
