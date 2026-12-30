@@ -21,6 +21,7 @@ directory differs it is given in brackets. The project's repository map is
 | `toke-mcp` | MIT | MCP server, language server, VS Code extension |
 | `ooke` (local `toke-ooke`) | MIT | Web framework and static site generator, written in toke |
 | `loke` | Apache 2.0 | Local intelligence layer, written in toke |
+| `soke` | Apache 2.0 WITH LLVM-exception | Stewardship and assurance for toke; in development, not public yet |
 | `toke-web` (local `toke-website`) | MIT | Website source |
 | `toke-ocr` | MIT | Optical character recognition, written in toke |
 | `toke-test-programs` | Apache 2.0 | Test program corpus |
