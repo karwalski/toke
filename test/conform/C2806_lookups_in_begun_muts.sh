@@ -31,7 +31,7 @@ f=xs():@(i64){<@(3;4)};
 f=bs():@(bool){<@(true;false)};
 f=one():i64{<1};
 TOKE
-HEAD='m=p;i=io:std.io;i=lib:lib;t=$r{q:i64};t=$w{z:i64;q:i64};f=ap(g:():i64):i64{<g()};'
+HEAD='m=p;i=io:std.io;i=lib:lib;t=$r{q:i64};t=$w{z:i64;q:i64};t=$u{one:i64};f=ap(g:():i64):i64{<g()};'
 build() { printf '%s\n%s\nf=main():i64{%s;<0};\n' "${HEAD}" "${2:-}" "$1" > p.tk; "${TKC}" lib.tk p.tk --out p.bin > p.log 2>&1; }
 runs() {
     local got
@@ -63,6 +63,15 @@ runs "or before"                      '7|' "${R}r=\$r{q:1};r=d.get(\"k\");${Q}"
 refused "an integer out of a map match" E4031 "got 'i64'" "let d=@(\"k\":0);let r=mut.0;r=mt d.get(\"k\"){\$ok:v v;\$err:e 1};${N}"
 refused "a field out of a map match"    E4031 "got 'i64'" "${R}r=mt d.get(\"k\"){\$ok:v v.q;\$err:e 1};${N}"
 refused "asked before it was assigned"  E4031 "got 'i64'" "let xs=@(0;2);let r=mut.0;${N};r=if(1<2){r}el{xs.get(0)};${N}"
+
+# third review: an arm's name beside a 0 filler is not an integer for that
+U='let d=@("k":$u{one:7});let r=mut.0;'; O='io.println("\(mt r{$ok:v v.one;$err:e 0-1})")'
+runs "a record out of a lookup, or 0"  '7|' "${U}r=mt d.get(\"k\"){\$ok:v v;\$err:e 0};${O}"
+runs "an array out of one"             '2|' 'let d=@("k":@(5;6));let r=mut.0;r=mt d.get("k"){$ok:v v;$err:e 0};io.println("\(mt r{$ok:v v.len;$err:e 0-1})")'
+runs "kept from a loop"                '7|' "${U}lp(let i=0;i<2;i=i+1){if(i==0){r=mt d.get(\"k\"){\$ok:v v;\$err:e 0}}};${O}"
+refused "an f64 lookup in a mut begun with 0" E4031 "got 'f64'" 'let d=@("k":2.5);let r=mut.0;r=d.get("k");io.println("\(mt r{$ok:v v;$err:e 0.5})")'
+refused "& of a local"                 E3011 "'q' is not a function of this module" 'let q=3;io.println("\(ap(&q))")'
+refused "& of a type"                  E3011 "'r' is not a function of this module" 'io.println("\(ap(&r))")'
 
 refused "an f64 of nested sums"         E4031 "got 'f64'" 'let a=mut.1.5;let r=mut.0;r=(a+a)*(a+a);io.println("\(r)")'
 refused "another module's i64 in an f64" E4031 "got 'i64'" 'let r=mut.0.0;r=lib.xs().get(0);io.println("\(r)")'

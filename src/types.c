@@ -5462,12 +5462,12 @@ static int holds_unions_of(Ctx *cx, const Node *id, const Type *el) {
 static int arm_enter(Ctx *cx, const Node *m, const Node *a);
 /* Every branch counts: in `b=if(c){a}el{1}` the 1 says nothing of an `a` that
  * holds a union.  An arm that returns gives no value. */
-enum { INT_NO, INT_YES, INT_BESIDE };   /* BESIDE: no union; the other branches say what */
+enum { INT_NO, INT_YES, INT_NONE };   /* NONE: every branch returns */
 static int yields_integer(Ctx *cx, const Node *n, int depth) {
     if (!n || depth > 8) return INT_NO;
     if (n->kind == NODE_IF_STMT) {
         if (n->child_count < 3) return INT_NO;
-        int some = INT_BESIDE;
+        int some = INT_NONE;
         for (int i = 1; i < 3; i++) {
             const Node *b = n->children[i];
             int y = yields_integer(cx, b && b->kind == NODE_IF_STMT ? b : if_branch_tail_expr(b), depth + 1);
@@ -5477,7 +5477,7 @@ static int yields_integer(Ctx *cx, const Node *n, int depth) {
         return some;
     }
     if (n->kind == NODE_MATCH_STMT) {
-        int some = INT_BESIDE;
+        int some = INT_NONE;
         for (int i = 1; i < n->child_count; i++) {
             const Node *a = n->children[i];
             const Node *b = a && a->kind == NODE_MATCH_ARM && a->child_count > 2 ? a->children[2] : NULL;
@@ -5493,10 +5493,12 @@ static int yields_integer(Ctx *cx, const Node *n, int depth) {
     }
     const Type *t = untyped_value(cx, n, depth);
     if (t) return is_integer(t) ? INT_YES : INT_NO;
-    /* what an arm binds, or a field, is no union, typed or not */
-    if (n->kind == NODE_FIELD_EXPR) return INT_BESIDE;
+    /* what an arm binds, or a field: the declarations say.  Beside `$err:e 0`
+     * it may be a record or an array, for which the 0 stands (a null). */
     const Node *b = n->kind == NODE_IDENT ? fnval_binding(cx, n) : NULL;
-    return b && b->kind == NODE_MATCH_ARM ? INT_BESIDE : INT_NO;
+    if (n->kind != NODE_FIELD_EXPR && !(b && b->kind == NODE_MATCH_ARM)) return INT_NO;
+    t = nominal_of(cx, n, n->rtype, 0);
+    return t && is_integer(t) ? INT_YES : INT_NO;
 }
 static int stores_integer(Ctx *cx, const HeldAsg *x) {
     const Node *v = x->a->children[1];
@@ -14612,12 +14614,14 @@ static void settle_types(Ctx *cx, Node *n) {
         && n->children[0]->kind == NODE_IDENT;
     const Type *un = begun ? n->children[1]->rtype : NULL;
     if (begun && !(un && un->kind == TY_ERROR_TYPE)) un = held_union(cx, n->children[1]);
-    /* a `mut.0` may hold any union; begun with a bool or an f64 it holds a
-     * union of those, and printed another's bits */
+    /* a `mut.0` may hold any union but one of an f64, whose value was read as
+     * its bits; begun with a bool or an f64 it holds a union of those */
     if (begun && (un || is_map_lookup(cx, n->children[1], 0))) {
         const Node *b = fnval_binding(cx, n->children[0]);
         const Node *v = b && b->child_count == 2 ? b->children[1] : NULL;
-        begun = v && (v->kind == NODE_BOOL_LIT || v->kind == NODE_FLOAT_LIT);
+        const Type *el = un && un->elem ? un->elem : nominal_of(cx, n->children[1], NULL, 0);
+        begun = v && (v->kind == NODE_BOOL_LIT || v->kind == NODE_FLOAT_LIT
+                      || (el && el->kind == TY_F64));
     }
     /* the children that are names, not values */
     int from = 0, to = n->child_count;

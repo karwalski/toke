@@ -2758,8 +2758,18 @@ static int resolve_node(const Node *node, const char *src,
                               "fix", (const char *)NULL);
                 *had_error = 1;
             }
-        } else if (node->tok_len > 0 && !scope_lookup(scope, src + node->tok_start, node->tok_len)) {
-            resolve_ident(node, src, scope, had_error);        /* `&nosuch` reached the linker */
+        } else if (node->tok_len > 0 && node->tok_len < 128) {     /* these reached the linker */
+            const Decl *d = scope_lookup(scope, src + node->tok_start, node->tok_len);
+            if (!d) resolve_ident(node, src, scope, had_error);
+            else if (d->kind != DECL_FUNC && d->kind != DECL_PREDEFINED) {
+                char msg[256];
+                snprintf(msg, sizeof msg, "'%.*s' is not a function of this module: '&' refers to one",
+                         node->tok_len, src + node->tok_start);
+                if (++s_name_error_count <= MAX_NAME_ERRORS)
+                    diag_emit(DIAG_ERROR, E3011, node->start, node->line, node->col, msg,
+                              "fix", (const char *)NULL);
+                *had_error = 1;
+            }
         }
         break;
 
