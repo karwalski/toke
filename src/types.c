@@ -2810,7 +2810,7 @@ static const Type *begun_scalar(Ctx *cx, const Node *id, const Type *jr, const T
     return dflt;
 }
 
-static int only_unions(Ctx *cx, const Node *id);
+static int holds_unions_of(Ctx *cx, const Node *id, const Type *el);
 static void check_tail_expr(Ctx *cx, const Node *tail, Type *tail_ty) {
     if (!cx->fn_ret || cx->fn_ret->kind==TY_VOID || cx->fn_ret->kind==TY_UNKNOWN)
         return;
@@ -4550,13 +4550,12 @@ typedef struct {
     int rlo, rhi;       /* of the innermost block around it that always returns; rlo<0 */
     int bi;             /* b's place in HeldCache.ints */
 } HeldAsg;
-/* holds_integers, for one binding: yes; still taken for one while deciding; the
- * assignment (its index + 1) that last said no. */
-typedef struct { const Node *b; int yes, may, no; } HeldInt;
+/* holds_integers, for one binding: yes; still taken for one while deciding. */
+typedef struct { const Node *b; int yes, may; } HeldInt;
 struct HeldCache {
     const Node *root;
     HeldAsg *asg; int n, cap;
-    HeldInt *ints; int nints, deciding;
+    HeldInt *ints; int nints, deciding, decided;
     const Node **key, **val; int nk, kcap;                 /* name -> binder, open hash */
 };
 static void node_span(const Node *n, int *lo, int *hi) {
@@ -5440,10 +5439,10 @@ static int arm_value_recv(Ctx *cx, const Node *call, char member[128]) {
 static Type *untyped_value(Ctx *cx, const Node *n, int depth);
 /* Does the assignment `x` store an integer, taking every `mut` not yet ruled out
  * (HeldInt.may) for one?  A union is not, in whichever branch it stands. */
-/* 127.780: is `id` a `mut.0` that is only ever given unions?  The type judged
- * for it is then what one of them holds: `r=d.get("k")` over records was
- * "expected 'r', got 'r!$err'". */
-static int only_unions(Ctx *cx, const Node *id) {
+/* 127.780: is every value given to `id`, a `mut.0`, an `el` or a union of one?
+ * The type judged for it is then what one of them holds: `r=d.get("k")` over
+ * records was "expected 'r', got 'r!$err'". */
+static int holds_unions_of(Ctx *cx, const Node *id, const Type *el) {
     const Node *b = id && id->kind == NODE_IDENT ? fnval_binding(cx, id) : NULL;
     struct HeldCache *h = held_cache(cx);
     if (!h || !b || b->kind != NODE_MUT_BIND_STMT || b->child_count != 2
@@ -5452,46 +5451,56 @@ static int only_unions(Ctx *cx, const Node *id) {
         if (h->asg[i].b != b) continue;
         const Node *v = h->asg[i].a->children[1];
         const Type *t = v ? v->rtype : NULL;
+        if (!v || !t) continue;                    /* compared when it is inferred */
         HeldSeen seen; seen.n = 0; seen.when = HELD_HERE;
-        if (!(t && t->kind == TY_ERROR_TYPE) && !(v && held_union_rec(cx, v, &seen))
-            && !(t == NULL && v && may_yield_union(v))) return 0;
+        const Type *u = t->kind == TY_ERROR_TYPE ? t : held_union_rec(cx, v, &seen);
+        t = u ? u->elem : judged(cx, v, t);
+        if (!t || t->kind == TY_UNKNOWN || !types_compat((Type *)t, (Type *)el)) return 0;
     }
     return 1;
 }
 static int arm_enter(Ctx *cx, const Node *m, const Node *a);
 /* Every branch counts: in `b=if(c){a}el{1}` the 1 says nothing of an `a` that
  * holds a union.  An arm that returns gives no value. */
+enum { INT_NO, INT_YES, INT_BESIDE };   /* BESIDE: no union; the other branches say what */
 static int yields_integer(Ctx *cx, const Node *n, int depth) {
-    if (!n || depth > 8) return 0;
+    if (!n || depth > 8) return INT_NO;
     if (n->kind == NODE_IF_STMT) {
-        if (n->child_count < 3) return 0;
+        if (n->child_count < 3) return INT_NO;
+        int some = INT_BESIDE;
         for (int i = 1; i < 3; i++) {
             const Node *b = n->children[i];
-            if (!yields_integer(cx, b && b->kind == NODE_IF_STMT ? b : if_branch_tail_expr(b), depth + 1)) return 0;
+            int y = yields_integer(cx, b && b->kind == NODE_IF_STMT ? b : if_branch_tail_expr(b), depth + 1);
+            if (y == INT_NO) return y;
+            if (y == INT_YES) some = y;
         }
-        return 1;
+        return some;
     }
     if (n->kind == NODE_MATCH_STMT) {
-        int some = 0;
+        int some = INT_BESIDE;
         for (int i = 1; i < n->child_count; i++) {
             const Node *a = n->children[i];
             const Node *b = a && a->kind == NODE_MATCH_ARM && a->child_count > 2 ? a->children[2] : NULL;
-            if (!b) return 0;
+            if (!b) return INT_NO;
             if (b->kind == NODE_RETURN_STMT) continue;
             int pushed = arm_enter(cx, n, a);
-            int ok = yields_integer(cx, b, depth + 1);
+            int y = yields_integer(cx, b, depth + 1);
             cx->armb_count -= pushed;
-            if (!ok) return 0;
-            some = 1;
+            if (y == INT_NO) return y;
+            if (y == INT_YES) some = y;
         }
         return some;
     }
     const Type *t = untyped_value(cx, n, depth);
-    return t && is_integer(t);
+    if (t) return is_integer(t) ? INT_YES : INT_NO;
+    /* what an arm binds, or a field, is no union, typed or not */
+    if (n->kind == NODE_FIELD_EXPR) return INT_BESIDE;
+    const Node *b = n->kind == NODE_IDENT ? fnval_binding(cx, n) : NULL;
+    return b && b->kind == NODE_MATCH_ARM ? INT_BESIDE : INT_NO;
 }
 static int stores_integer(Ctx *cx, const HeldAsg *x) {
     const Node *v = x->a->children[1];
-    if (!yields_integer(cx, v, 1)) return 0;
+    if (!v || yields_integer(cx, v, 1) != INT_YES) return 0;
     HeldSeen seen; seen.n = 0; seen.when = HELD_HERE;
     return !may_yield_union(v) || !held_union_rec(cx, v, &seen);
 }
@@ -5502,8 +5511,7 @@ static int stores_integer(Ctx *cx, const HeldAsg *x) {
  * Decided for the function's `mut`s together: each is taken for an integer
  * until an assignment says otherwise, and that is repeated until nothing
  * changes.  Asked binding by binding, a few `mut`s copied to one another took
- * minutes.  A yes is kept.  A no may only mean "not inferred yet", so the
- * assignments that gave the noes are asked again first. */
+ * minutes.  A yes is kept; a no may only mean "not inferred yet". */
 static int holds_integers(Ctx *cx, const Node *b) {
     struct HeldCache *h = held_cache(cx);
     if (!h) return 0;
@@ -5528,21 +5536,15 @@ static int holds_integers(Ctx *cx, const Node *b) {
         h->ints[i].may = m && m->child_count == 2 && m->children[1]
                       && m->children[1]->kind == NODE_INT_LIT;
     }
-    /* An earlier no stands while each no still has its reason: with those taken
-     * as they were, none of the assignments that gave them says otherwise. */
-    int redo = !h->ints[k].no;
-    if (!redo) {
-        for (int i = 0; i < h->nints; i++) if (h->ints[i].no) h->ints[i].may = 0;
-        for (int i = 0; i < h->nints && !redo; i++)
-            redo = h->ints[i].no && stores_integer(cx, &h->asg[h->ints[i].no - 1]);
-        for (int i = 0; i < h->nints && redo; i++) {
-            const Node *m = h->ints[i].b;
-            h->ints[i].may = m && m->child_count == 2 && m->children[1]
-                          && m->children[1]->kind == NODE_INT_LIT;
-            h->ints[i].no = 0;
-        }
+    /* A no stands until more of the assigned values has been inferred: only
+     * that can change it. */
+    int seen = 0;
+    for (int i = 0; i < h->n; i++) {
+        const Node *v = h->asg[i].a->children[1];
+        seen += v && v->rtype != NULL;
     }
-    if (redo) {
+    if (!h->decided || seen != h->decided - 1) {
+        h->decided = seen + 1;
         /* 127.771: up and down in turn, so that `a=b;b=c;..` in either order
          * is ruled out in one pass and not one name a pass */
         for (int again = 1, down = 0; again; down = !down) {
@@ -5551,7 +5553,7 @@ static int holds_integers(Ctx *cx, const Node *b) {
                 int i = down ? h->n - 1 - j : j;
                 HeldInt *y = &h->ints[h->asg[i].bi];
                 if (!y->may || y->yes || stores_integer(cx, &h->asg[i])) continue;
-                y->may = 0; y->no = i + 1; again = 1;
+                y->may = 0; again = 1;
             }
         }
         for (int i = 0; i < h->nints; i++) if (h->ints[i].may) h->ints[i].yes = 1;
@@ -12372,7 +12374,7 @@ static Type *infer_impl(Ctx *cx, const Node *node) {
             /* 127.759: an un-annotated `mut` begun with a number or bool. */
             if (jl->kind==TY_UNKNOWN) jl=begun_scalar(cx,node->children[0],jr,jl);
             else if (lhs->kind==TY_UNKNOWN&&jr->kind==TY_ERROR_TYPE&&jl->kind!=TY_ERROR_TYPE
-                     &&only_unions(cx,node->children[0])) jl=lhs;
+                     &&holds_unions_of(cx,node->children[0],jr->elem)) jl=lhs;
         }
         if (jl->kind!=TY_UNKNOWN&&jr->kind!=TY_UNKNOWN&&!types_compat(jr,jl)
             &&!lit_narrows(cx->src,node->children[1],jl)) {        /* 127.230 (4) */
@@ -14570,11 +14572,19 @@ static int is_element(Ctx *cx, const Node *n, int depth) {   /* 127.773 */
 static void settled_operands(Ctx *cx, const Node *n) {
     const Type *l = n->children[0]->rtype, *r = n->children[1]->rtype;
     if (!n->rtype || n->rtype->kind != TY_UNKNOWN || !l || !r) return;
+    /* a bool, like an integer, is not settled on the node */
+    const Type *jl = l->kind == TY_UNKNOWN ? nominal_of(cx, n->children[0], l, 0) : NULL;
+    const Type *jr = r->kind == TY_UNKNOWN ? nominal_of(cx, n->children[1], r, 0) : NULL;
+    if (jl) l = jl;
+    if (jr) r = jr;
     switch (n->op) {
     case TK_LT: case TK_GT: case TK_LE: case TK_GE: case TK_EQ: case TK_NE: return;
     default: break;
     }
     if (!no_operand(n->op, l, r) && !no_operand(n->op, r, l)) return;
+    /* `crc&1==1` is `crc&(1==1)`: accepted where infer() did not know crc */
+    if ((n->op == TK_AMP || n->op == TK_PIPE || n->op == TK_CARET)
+        && (l->kind == TY_BOOL ? is_integer(r) : r->kind == TY_BOOL && is_integer(l))) return;
     if (n->op == TK_PLUS && l->kind == TY_STR && r->kind == TY_STR) { str_plus_str(cx, n); return; }
     const int ints = n->op == TK_AMP || n->op == TK_PIPE || n->op == TK_CARET
                   || n->op == TK_SHL || n->op == TK_SHR;
@@ -14582,8 +14592,33 @@ static void settled_operands(Ctx *cx, const Node *n) {
         emit_mm(cx, n, mk_type(cx->env->arena, TY_BOOL), (Type *)(no_operand(n->op, l, r) ? l : r), NULL);
     else operand_kind_mm(cx, n, l, r, ints ? "integer" : "numeric");
 }
+/* The type a stored value has, for begun_scalar: the settled one, the declared
+ * one of an integer (settling leaves those unsaid), or the f64 of `(a+a)*b`. */
+static const Type *stored_type(Ctx *cx, const Node *v, int depth) {
+    if (!v || depth > 32) return NULL;
+    if (v->rtype && v->rtype->kind != TY_UNKNOWN) return v->rtype;
+    if (v->kind != NODE_BINARY_EXPR) return nominal_of(cx, v, v->rtype, 0);
+    if (v->op != TK_PLUS && v->op != TK_MINUS && v->op != TK_STAR && v->op != TK_SLASH) return NULL;
+    for (int i = 0; i < v->child_count; i++) {
+        const Type *t = stored_type(cx, v->children[i], depth + 1);
+        if (t && (t->kind == TY_F64 || t->kind == TY_F32)) return t;
+    }
+    return NULL;
+}
 static void settle_types(Ctx *cx, Node *n) {
     if (!n) return;
+    /* asked before the value is settled: a lookup then says only what it holds */
+    int begun = node_assigns(n) && n->child_count == 2 && n->children[0] && n->children[1]
+        && n->children[0]->kind == NODE_IDENT;
+    const Type *un = begun ? n->children[1]->rtype : NULL;
+    if (begun && !(un && un->kind == TY_ERROR_TYPE)) un = held_union(cx, n->children[1]);
+    /* a `mut.0` may hold any union; begun with a bool or an f64 it holds a
+     * union of those, and printed another's bits */
+    if (begun && (un || is_map_lookup(cx, n->children[1], 0))) {
+        const Node *b = fnval_binding(cx, n->children[0]);
+        const Node *v = b && b->child_count == 2 ? b->children[1] : NULL;
+        begun = v && (v->kind == NODE_BOOL_LIT || v->kind == NODE_FLOAT_LIT);
+    }
     /* the children that are names, not values */
     int from = 0, to = n->child_count;
     switch (n->kind) {
@@ -14603,15 +14638,8 @@ static void settle_types(Ctx *cx, Node *n) {
     if (n->kind == NODE_BINARY_EXPR && n->child_count > 1) settled_operands(cx, n);
     /* 127.759 again, now that `r=p.get(1)` over a split, or another module's
      * array, has a type */
-    if (node_assigns(n) && n->child_count == 2 && n->children[0] && n->children[1]
-        && n->children[0]->kind == NODE_IDENT) {
-        const Node *v = n->children[1];
-        const Type *jr = v->rtype;
-        if (jr && jr->kind == TY_UNKNOWN && v->kind == NODE_BINARY_EXPR)     /* `a+1.0` */
-            for (int i = 0; i < v->child_count; i++)
-                if (v->children[i] && v->children[i]->rtype && is_numeric(v->children[i]->rtype)
-                    && !is_integer(v->children[i]->rtype) && v->op != TK_LT && v->op != TK_GT && v->op != TK_LE
-                    && v->op != TK_GE && v->op != TK_EQ && v->op != TK_NE) jr = v->children[i]->rtype;
+    if (begun) {
+        const Type *jr = un && un->elem ? un->elem : stored_type(cx, n->children[1], 0);
         const Type *want = jr && jr->kind != TY_UNKNOWN ? begun_scalar(cx, n->children[0], jr, NULL) : NULL;
         if (want) emit_mm(cx, n, want, jr, NULL);
     }

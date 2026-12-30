@@ -411,6 +411,7 @@ int tk_edit_distance(const char *a, const char *b) {
 }
 
 static const char *find_closest_module(const char *seg) {
+    if (strlen(seg) < 3) return NULL;      /* two edits relate any two short names */
     const char *best = NULL;
     int best_dist = 3;
     for (int i = 0; s_known_modules[i] != NULL; i++) {
@@ -2744,13 +2745,21 @@ static int resolve_node(const Node *node, const char *src,
             if (!d) resolve_ident(node, src, scope, had_error);
             else if (d->kind != DECL_IMPORT_ALIAS) {
                 char msg[256];
-                snprintf(msg, sizeof msg, "'%s' is not an imported module: '&%s.f' refers to a "
-                         "function of one", ab, ab);
+                const Decl *im = NULL;
+                for (const Scope *s = scope; s && !im; s = s->parent)
+                    for (const Decl *q = s->head; q && !im; q = q->next)
+                        if (q->kind == DECL_IMPORT_ALIAS && q->name_len == al && !memcmp(q->name, ab, (size_t)al)) im = q;
+                if (im) snprintf(msg, sizeof msg, "'%s' here is a local name that shadows the import "
+                                 "alias '%s'; rename one of them", ab, ab);
+                else snprintf(msg, sizeof msg, "'%s' is not an imported module: '&%s.f' refers to a "
+                              "function of one", ab, ab);
                 if (++s_name_error_count <= MAX_NAME_ERRORS)
                     diag_emit(DIAG_ERROR, E3011, node->start, node->line, node->col, msg,
                               "fix", (const char *)NULL);
                 *had_error = 1;
             }
+        } else if (node->tok_len > 0 && !scope_lookup(scope, src + node->tok_start, node->tok_len)) {
+            resolve_ident(node, src, scope, had_error);        /* `&nosuch` reached the linker */
         }
         break;
 
