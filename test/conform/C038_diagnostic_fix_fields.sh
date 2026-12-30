@@ -374,7 +374,7 @@ f=main():i64{
 };'
 
 emits   "D1 E4027 still fires for a misspelled member" E4027 4 - "${D_SRC}"
-fixsays "D2 and now names the candidate" E4027 "did you mean 'str.concat'?" "${D_SRC}"
+fixlacks "D2 the candidate is a guess: in the message, not the fix (127.707)" E4027 '"fix":' "${D_SRC}"
 
 # D3 — the guard.  A member that is not close to any real one gets no guess:
 # AGENTS.md §3.1 forbids a `fix` that is a guess, and 131.78 is the case

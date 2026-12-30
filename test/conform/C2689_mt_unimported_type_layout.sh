@@ -15,7 +15,7 @@
 # the nested-match control fail.  "a nested arm binds the same name" is red
 # (E4034) on d33336ae, which took the inner binder for a use.
 #
-# Story: 139.15
+# Story: 139.15, 127.763
 
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -40,6 +40,7 @@ f=rk(v:i64):$rk{if(v>3){<$rk{$err:v}};<$rk{$ok:v}};
 f=scx(v:i64):$scx{<$scx{$i64:v}};
 f=sh(v:i64):$sh{<$sh{$ci:v}};
 f=many(v:i64):@$rk{<@($rk{$err:v})};
+f=mp(v:i64):@(i64:$rk){<@(1:$rk{$err:v})};
 f=opt(v:i64):i64!$pt{if(v>3){<$pt{x:v;y:v}};<v};
 f=okp(v:i64):$pt!i64{<$pt{x:v;y:v}};
 f=es(v:i64):i64!$es{if(v>3){<$es{$bb:v}};<v};
@@ -75,6 +76,22 @@ expect "control: a nested match on the payload once" "$(build without '<mt mk.es
 expect "control: a nested arm binds the same name" "$(build without '<mt mk.opt(9) {$ok:v v;$err:e (mt mk.ec(5) {$ok:q 1;$err:e e})}')" "rc 10"
 expect "control: so does a closure's parameter" "$(build without '<mt mk.opt(9) {$ok:v v;$err:e (fn(e:i64):i64{<e+1})(5)}')" "rc 6"
 expect "a nested arm that does use it" "$(build without '<mt mk.opt(9) {$ok:v v;$err:e (mt mk.ec(5) {$ok:q 1;$err:z mk.usep(e)})}')" "E4034 "
+
+# 127.763: an element of an array built here is judged as one a call returned
+# (it answered $ok for a stored $err); a map's lookup needs no layout at all.
+both "a sum in an array literal" 'let d=@(mk.rk(8));<mt d.get(0) {$ok:v 1;$err:v 5}' 5
+both "a sum pushed onto an array" 'let d=mut.@();d=d.push(mk.rk(8));<mt d.get(0) {$ok:v 1;$err:v 5}' 5
+both "a let-bound element" 'let d=@(mk.rk(8));let e=d.get(0);<mt e {$ok:v 1;$err:v 5}' 5
+same() {   # LABEL BODY RC
+    expect "$1, with the import" "$(build with "$2")" "rc $3"
+    expect "$1, without" "$(build without "$2")" "rc $3"
+}
+same "a lookup in a map literal" 'let d=@(1:mk.rk(8));<mt d.get(1) {$ok:v 1;$err:v 5}' 1
+same "a miss in a map literal" 'let d=@(1:mk.rk(8));<mt d.get(2) {$ok:v 1;$err:v 5}' 5
+same "a lookup in a map a call returned" '<mt mk.mp(8).get(1) {$ok:v 1;$err:v 5}' 1
+same "a let-bound lookup" 'let d=mk.mp(8);let e=d.get(1);<mt e {$ok:v 1;$err:v 5}' 1
+same "a lookup through an if" 'let d=mk.mp(8);let e=if(d.len>0){d.get(7)}el{d.get(1)};<mt e {$ok:v 1;$err:v 5}' 5
+expect "the found sum is matched: needs the import" "$(build without 'let d=mk.mp(8);<mt d.get(1) {$ok:v (mt v{$ok:a 1;$err:b b});$err:v 5}')" "E4034 "
 
 echo "C2689: ${PASS} passed, ${FAIL} failed"
 [ "${FAIL}" -eq 0 ]

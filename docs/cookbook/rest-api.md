@@ -13,7 +13,7 @@ A self-contained HTTP service that loads a notes collection from a JSON file at 
 - Reading a JSON file from disk and decoding it at startup
 - Building response strings with `str.concat`
 - Registering multiple static routes before calling `http.serveworkers`
-- Error propagation with `!$err` and the `|` match expression
+- Turning a library error into the program's own with an `$err` arm
 
 ## The program
 
@@ -29,8 +29,8 @@ i=str:std.str;
 t=$err{code:i64};
 
 f=loadnotes(path:$str):$str!$err{
-  let raw=file.read(path)!$err;
-  let notes=json.dec(raw)!$err;
+  let raw=mt file.read(path){$ok:v v;$err:e <$err{code:1}};
+  let notes=mt json.dec(raw){$ok:v v;$err:e <$err{code:2}};
   < json.enc(notes)
 };
 
@@ -67,7 +67,7 @@ f=main():i64!$err{
 
 **Module and imports** — `m=notes;` declares the module name. Each `i=` line imports a stdlib module and binds it to a short alias. All four modules are needed: `file` to read from disk, `json` to decode and re-encode, `http` to serve, `log` to emit structured startup messages.
 
-**`f=loadnotes`** — Reads the raw file bytes as a string, decodes the JSON value, then re-encodes it. Re-encoding normalises whitespace so the HTTP response is compact. Both `file.read` and `json.dec` return error unions; the `!$err` suffix propagates any failure to the caller.
+**`f=loadnotes`** — Reads the raw file bytes as a string, decodes the JSON value, then re-encodes it. Re-encoding normalises whitespace so the HTTP response is compact. Both `file.read` and `json.dec` return error unions; each `$err` arm returns the program's own `$err` to the caller.
 
 **`f=healthbody`** — Builds a literal JSON object string using `str.concat`. Because toke has no string interpolation, nested concats chain the parts together. The health response is static and never changes, so it is computed once here.
 

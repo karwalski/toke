@@ -9,8 +9,8 @@ i=str:std.str;
 t=$err{code:i64};
 
 f=loadnotes(path:$str):$str!$err{
-  let raw=file.read(path)!$err;
-  let notes=json.dec(raw)!$err;
+  let raw=mt file.read(path){$ok:v v;$err:e <$err{code:1}};
+  let notes=mt json.dec(raw){$ok:v v;$err:e <$err{code:2}};
   < json.serialize(notes)
 };
 

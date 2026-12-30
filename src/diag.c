@@ -364,6 +364,9 @@ phase_for_code(int code, DiagSeverity sev)
      * stage at the wrong pass.  The code is stable; only its stage is fixed.
      * The number is shared with E1001 (a lexer error), hence the severity. */
     if (code == 1001 && sev == DIAG_WARNING) return "type_check";
+    /* 127.572: E2038 (the withdrawn std.task / `spawn`) is raised by the type
+     * checker, which alone knows the operand types its `fix` depends on. */
+    if (code == 2038 && sev == DIAG_ERROR) return "type_check";
     if (code >= 1000 && code <= 1999) return "lex";
     if (code >= 2000 && code <= 2999) return "parse";
     if (code >= 3000 && code <= 3999) return "name_resolution";
@@ -583,6 +586,12 @@ buffer_sarif(DiagSeverity sev, int code,
     }
 }
 
+/* The spelling a reader is shown for a diagnostic's text (diag_set_show). */
+static char *(*s_show)(const char *) = NULL;
+void diag_set_show(char *(*fn)(const char *)) { s_show = fn; }
+static const char *show(const char *s) { return s && s_show ? s_show(s) : s; }
+static void show_done(const char *shown, const char *s) { if (shown != s) free((void *)shown); }
+
 void
 diag_emit(DiagSeverity sev, int code,
           int byte_offset, int line, int col,
@@ -597,14 +606,23 @@ diag_emit(DiagSeverity sev, int code,
     rebase_pos(&byte_offset, &line, &col);
     if (s_keep && !s_keep(sev, code, byte_offset, s_keep_ctx)) return;
     update_counters(sev, byte_offset);
+    /* 127.714: a type two modules declare is told apart by an internal
+     * spelling; a reader is shown `module.name` (s_show). */
+    const DiagFields raw = fields;
+    const char *shown = show(message);
+    fields.fix = show(raw.fix); fields.expected = show(raw.expected); fields.got = show(raw.got);
     if (s_sink)
-        s_sink(sev, code, byte_offset, line, col, message, fields.fix, s_sink_ctx);
+        s_sink(sev, code, byte_offset, line, col, shown, fields.fix, s_sink_ctx);
     else if (s_int_mode == DIAG_INT_TEXT)
-        emit_text(sev, code, byte_offset, line, col, 0, message, &fields);
+        emit_text(sev, code, byte_offset, line, col, 0, shown, &fields);
     else if (s_int_mode == DIAG_INT_SARIF)
-        buffer_sarif(sev, code, byte_offset, line, col, -1, -1, message, fields.fix);
+        buffer_sarif(sev, code, byte_offset, line, col, -1, -1, shown, fields.fix);
     else
-        emit_json(sev, code, byte_offset, line, col, -1, -1, message, &fields);
+        emit_json(sev, code, byte_offset, line, col, -1, -1, shown, &fields);
+    show_done(shown, message);
+    show_done(fields.fix, raw.fix);
+    show_done(fields.expected, raw.expected);
+    show_done(fields.got, raw.got);
 }
 
 void

@@ -402,7 +402,7 @@ The module path in an `i=` declaration does not resolve to any `.tki` interface 
 
 A `std.*` path is checked the same way (story 127.42): a standard-library module is real only when it is registered in the compiler's native-glue registry or ships a `.tki` interface. Before that check, any `std.<anything>` was accepted and the generic `tk_<mod>_<m>_w` call rule fabricated symbols for it, so a typo surfaced only as a link failure — or, under `--check`, not at all.
 
-**Fix:** Check the module path spelling and ensure the dependency is available. For a `std.*` import whose module name is within edit distance 2 of exactly one known module, the diagnostic carries a `did you mean 'std.<module>'?` fix; otherwise no fix is offered, because the intended module is not determined. A user-module path (one not under `std.`) never carries the fix (story 127.309): a missing user module is not a misspelt stdlib module, so `i=lib:lib` is not rewritten to `std.log`.
+**Fix:** Check the module path spelling and ensure the dependency is available. For a `std.*` import whose module name is within edit distance 2 of exactly one known module, the message names it (`; the closest one is 'std.<module>'`). It is a guess, so there is no `fix` (story 127.707). For a user-module path (one not under `std.`) nothing is named (story 127.309): a missing user module is not a misspelt stdlib module, so `i=lib:lib` is not rewritten to `std.log`.
 
 ---
 
@@ -468,6 +468,63 @@ Reserved. Interface files were found but none match the requested version constr
 Two import declarations reference the same module path with different major versions. toke does not support diamond-dependency version conflicts within a single compilation unit.
 
 **Fix:** Align all imports of the same module to the same major version.
+
+### E2038
+
+**Withdrawn concurrency surface: `std.task` or `spawn`**
+
+| Field    | Value |
+|----------|-------|
+| Severity | error |
+| Stage    | type_check |
+
+`sc` is the one concurrency construct (ADR-0017). The `std.task` module and the
+`spawn` form it needed are withdrawn (127.572). One E2038 is reported at the
+import, at each `task.*` call and at each `spawn X`, all in one run, and each
+names its replacement:
+
+| Withdrawn | Write |
+|---|---|
+| `i=task:std.task;` | nothing: `sc` needs no import |
+| `task.scope()` | a block, `sc{..}` |
+| `task.spawn(s;&f)`, `spawn &f` | `let h=sc f();` inside the block; `f` may take arguments |
+| `task.awaitall(s)` | nothing: every way out of the block joins its tasks |
+| `task.result(h)` | `h()` inside the block; the result has `f`'s own type |
+| `task.cancel(s)` | no replacement: every task started runs to its end |
+
+**Fix:** `spawn X` carries `sc name()` when `X` is `&name`, and `sc X()` when
+`X` is a name, a closure literal, a call or an element (`spawn mk(4)` becomes
+`sc mk(4)()`), where that function takes no parameters,
+cannot fail, and the task is legal where the `spawn` stands: a statement of its
+own, or a `let` with no annotation whose uses can read a handle, directly in an
+`sc` block of the same function body. There is no `fix` anywhere else, or for
+any other operand, the import or a `task.*` call: a fallible task's result has
+to be read ([E4084](#e4084)), a closure needs an `sc` block of its own
+([E4082](#e4082)), an `{arena}` block has to hold the whole `sc` block, and the
+rest needs arguments or moves statements into a block.
+
+<!-- skip-check -->
+```text
+m=test;
+f=w():i64{<42};
+f=main():i64{
+  let r=mut.0;
+  sc{let h=spawn &w;r=1};
+  <r
+};
+```
+
+The same program with `sc`:
+
+```toke
+m=test;
+f=w():i64{<42};
+f=main():i64{
+  let r=mut.0;
+  sc{let h=sc w();r=h()};
+  <r
+};
+```
 
 ---
 
@@ -558,6 +615,10 @@ the import alias 'json' (i=json:std.json)") or says the name is a
 sub-namespace; there is no `fix`, because renaming either side can be the
 intended repair (127.285).
 
+A type may not take the name of a built-in type (`str`, `bool`, `byte`, `void`,
+`i64`, `u8`, `f64`, ...): `t=$u8{..}` is E3012 (story 127.760). `$u8` spells the
+built-in type, so the record could never be used as declared.
+
 `let` and `let mut` are **excluded**: story 75.1.7 chose "allow same-scope
 and cross-scope shadowing", and §11.8.1 of the spec publishes
 `let x = 1; let x = x + 1;` as a valid program that yields 2. A re-binding
@@ -572,6 +633,31 @@ t=box{m: i64};
 Triggers E3012 on the second `t=box`.
 
 **Fix:** Use a different name for the second declaration, or remove the duplicate.
+
+---
+
+### E3014
+
+**Type name declared by more than one import**
+
+| Field    | Value           |
+|----------|-----------------|
+| Severity | error           |
+| Stage    | name_resolution |
+
+A type is identified by its module and its name, so two imported modules may
+each declare `$res`. A bare `$res` in a module that does not declare one
+itself then has no one meaning (story 127.714). A module's own `$res` takes
+precedence over its imports' and draws nothing.
+<!-- skip-check -->
+```text
+m=test;
+i=p:shop.item;
+i=q:shop.order;
+f=total(r:$res):i64{<r.code};
+```
+
+**Fix:** Name the module: `f=total(r:p.$res):i64{<r.code};`.
 
 ---
 
@@ -609,6 +695,10 @@ f=bad(): i64 { < mt true {$true:v 1} };
 ```
 
 Triggers E4010 (non-exhaustive match: missing arm for `false`).
+
+A match on a fallible result whose arms name only error variants has no arm for
+success and is E4010, used or not (story 127.721):
+`mt load(p) {$notfound:m ..;$io:m ..}`.
 
 A result match whose value is used must have both an `$ok` arm and an
 error arm (`$err`, or the variants of the error sum); without one, that side
@@ -659,6 +749,15 @@ holds for the two branches of an expression-`if` whose value is used
 (`let v=if(c){ n }el{ "s" }`): the message then reads
 `if branches have inconsistent types: '<T1>' vs '<T2>'`.
 
+The binding of an `$err:e` arm has the matched call's error type (story
+127.702), so `let q=mt f() {$ok:v v;$err:e e}` is E4011 when the ok value is
+of another type. Yield a value of the ok type, or leave the function with
+`$err:e <e`. An arm that is a call is compared too (story 127.724):
+`let s=mt g() {$ok:v v;$err:e failed(e)}` with `failed` returning a `bool` and
+`v` a `str` is E4011, and so are `m.getor(k;1)` and `s.toint(x)!$e`; write
+`$err:e <failed(e)` to leave with it. The arms of a
+match standing as a statement are not compared.
+
 **Fix:** Ensure all arms (or both `if` branches) yield the same type, using explicit casts if needed.
 
 ---
@@ -688,6 +787,10 @@ A field access expression (`expr.field`) references a field name that does not e
 | Stage    | type_check |
 
 The workhorse type error. Emitted for mismatched operands in binary expressions, mismatched function arguments, mismatched binding annotations, mismatched assignment sides, and mismatched return values.
+
+A call of a value that is not a function value is E4031 with no `fix` (story 127.713): `let x=3;x(2)` and `n(1)(2)`, where `n` returns an i64. `expected` is `a function value`. A call's result that is one may be called where it stands: `mk(2)(5)`. Until 127.713 these answered the argument.
+
+An un-annotated `mut` begun with a number or bool literal takes a later value of its own kind, or a record, array or map, for which `mut.0` is a placeholder (story 127.759). A `str` assigned to it, an `f64` assigned to one begun with `0`, or an integer to one begun with `0.0` or `false`, is E4031: begin with `mut.""`, `mut.0.0` or `mut.0`. Until 127.759 `let r=mut.0;r=xs.get(1);` over strings compiled and `"\(r)"` printed an address.
 
 A `json.parse` result -- the call, or a name an un-annotated `let` bound to one -- passed as the document argument of a `std.json` member that reads a `$jsonval` (`json.str`, `json.getstr`, `json.keys`, `json.has`, ...) is E4031 with no `fix`: `json.parse` returns a str, number, bool or array, never a document; decode object text with `json.decode` or `json.dec` (story 138.9, loke T-17).
 
@@ -849,13 +952,13 @@ type named like its own alias — the most natural alias a user would pick.
 died at the linker, while the identical program aliased `cv` was diagnosed
 correctly.
 
-**The `fix` names a candidate when there is one** (127.122). When the misspelled
+**The message names a candidate when there is one** (127.122; it was the
+`fix` until 127.707). When the misspelled
 member is within edit distance 2 of a real export of that same alias, and
-exactly one export is that close, the fix reads `did you mean 'str.concat'?`
-instead of the generic text. All four guards matter and are deliberate: the
+exactly one export is that close, the message ends `; the closest one is 'str.concat'`. All four guards matter and are deliberate: the
 candidate is always a recorded export rather than a name invented from the
 spelling; a tie between two equally close exports means the compiler does not
-know which was meant and keeps the generic text; and names shorter than four
+know which was meant and names none; and names shorter than four
 characters are not scored at all. AGENTS.md §3.1 forbids a `fix` that is a
 guess.
 
@@ -1302,13 +1405,14 @@ value bound from one (`let r=toml.load(s); r!$serr`), is judged by the same
 rule, whether or not the program imports the module that declares the error
 type (`std.llmtool` raises `std.llm`'s `$llmerr`; the message names the module
 to import): a std record, a `str` error, or a variant of another sum cannot become
-one of a sum's variants, and a std record of another layout or a `str` error
-cannot become a record. Such an error used to be re-raised with no payload: a
+one of a sum's variants, and a sum's variant, a std record of another layout or
+a `str` error cannot become a record. Such an error used to be re-raised with no payload: a
 match on the sum trapped `RT012`, and a read of the record's field trapped
-`RT005`. A map lookup's miss (`m.get(k)!$s`) carries no error value, so into a
-sum it is E4076. Not judged yet are a std sum and a map lookup's miss into a
-record, which still propagate with no payload (story 127.696); nor are `!str`,
-`!$none`, and a type the checker cannot resolve. There is no `fix`, because
+`RT005`. A `str` or scalar error passes only into the same type: a record
+re-raised as a `str` arrived as an empty message. A map lookup's miss
+(`m.get(k)!$s`) and a `$none` error carry no error value, so they pass only
+into `$none` (story 127.696). `!$none` accepts any error, and a type the checker
+cannot resolve is not judged. There is no `fix`, because
 the repair is a choice: declare the function with the callee's error type,
 or match the error and return a value of this function's own type:
 `mt inner(n){$ok:v v;$err:e <$eb{$q:1}}`.
@@ -1333,6 +1437,11 @@ i=toml:std.toml;
 t=$serr{$bad:str;$worse:i64};
 f=viasum(s:str):i64!$serr{let v=toml.load(s)!$serr;<1};
 ```
+
+An error type of a module this file does not import is E4076 as well (story
+127.714): `let v=a.fail(n)!q.$bad;` where `a.fail` raises module `pr`'s
+`$bad` and `pr` is not imported. Its fields are not known here, so the
+payload cannot be carried. Conformance: C2700.
 
 ### E4077
 
@@ -1440,30 +1549,17 @@ f=main():i64{let m=mt $s{a:1;b:2} {$a:n n+10;$b:n n+20};<m};
 
 ### E4081
 
-**task.spawn / spawn operand is not a function value taking no parameters**
+**Retired: task.spawn / spawn operand is not a function value taking no parameters**
 
 | Field    | Value |
 |----------|-------|
 | Severity | error |
 | Stage    | type_check |
 
-`task.spawn(scope;f)` and `sc{ spawn f }` run the function value `f` on a
-pool thread, calling it with no arguments. `task.tki` declares the parameter
-`i64`, so until 127.549 any integer was accepted and called as code: a
-function with parameters read garbage for them, and `task.spawn(s;w())` or
-`spawn w()` called `w` at once, on the spawning thread, and spawned its
-result. The operand must be `&name`, a function name, a closure or another
-value of type `():T` (any return type: `task.result` gives a bool as 0/1, an
-f64 as its bits for `math.frombits`). There is no `fix`: whether `&w`, a
-closure, or a different function was meant is not decidable.
-
-<!-- skip-check -->
-```text
-m=test;
-i=task:std.task;
-f=w():i64{<42};
-f=main():i64{let s=task.scope();let h=task.spawn(s;w());<0};
-```
+Never emitted since 127.572, and its number is never reused. It judged what
+`task.spawn(scope;f)` and `sc{ spawn f }` ran; both are withdrawn, and every use
+of either is [E2038](#e2038). The operand of a task, `sc E`, must be a call:
+[E4085](#e4085).
 
 ### E4082
 
@@ -1569,6 +1665,33 @@ m=test;
 f=w():i64{<1};
 f=main():i64{sc{let h=sc &w;};<0};
 ```
+
+### E4086
+
+**A function with a declared result can reach its end without returning**
+
+| Field    | Value |
+|----------|-------|
+| Severity | error |
+| Stage    | type_check |
+
+A function that declares a result returns one with `<` on every path (story
+127.762). A path ends with a `<`, an `if` with an `el` whose branches both end,
+an `mt` whose arms all do, `os.exit(..)` or `process.exit(..)`, or a loop on
+`true` (or `1==1`) that no `br` leaves. `main` is no exception. A `void` or
+`void!$e` function may reach its end. `expected` is the declared result and
+`got` is `nothing`. There is no `fix`: what to return is not decidable. A body
+that ends in a value with its `<` left out is [E4071](#e4071).
+
+Until 127.762 the function returned 0, and a null for a `str`.
+
+<!-- skip-check -->
+```text
+m=test;
+f=sign(n:i64):str{if(n>0){<"pos"};if(n<0){<"neg"}};
+```
+
+**Fix:** End the last path with a return: `<"zero"`.
 
 ## Arena Errors (E5xxx)
 
@@ -1915,27 +2038,24 @@ rebuild `tkc`. No `fix`: the right path is not knowable from the diagnostic
 | Severity | error |
 | Stage    | codegen |
 
-The program uses a construct that the specification defines and the
-checker accepts, but that this compiler cannot yet compile. The program is
-not wrong; the compiler is behind the specification. `--check` judges the
-program as usual (since 127.570 the ADR-0017 forms have their own rules,
-E4082-E4085 and E5003); a build, `--emit-llvm` or `--emit-tkir` stops before
-lowering, so such a program is never compiled into wrong code. Today it is
-emitted for the ADR-0017 structured-concurrency forms, once per occurrence:
-the task expression `sc E` (`got` = `sc E`) and the task handle type
-`sc():T` (`got` = `sc():T`). The message names the story that lowers them,
-127.571; until it lands a concurrent program that must run uses `std.task`
-(semantics.md §7.1, status note). No `fix`: there is nothing to repair in
-the program. The code was added at the end of the E9xxx series rather than
+The program uses a construct that the specification defines but that this
+compiler cannot compile in the form it was given. The program is not wrong;
+the compiler is behind the specification.
+
+Today it is emitted for one case of the ADR-0017 task expression `sc E`: the
+result type of the call `E` is not known to the checker. The read `h()` is
+compiled from that type, so compiling it anyway would read the result as
+something it is not. It happens for a call of a stdlib function whose
+interface (`stdlib/*.tki`) states no result type. `got` is the handle type as
+far as it is known (`sc():?`). Put the call in a function of the module that
+declares its return type, and start that function as the task (127.571). `--check`
+reports it as a build does.
+
+Until 127.571 lowered the `sc` forms, every task expression and handle type
+stopped a build with this code. No `fix`: the type to declare is not known.
+The code was added at the end of the E9xxx series (127.569) rather than
 borrowing a type-checker code, because a type-checker code would report a
 valid program as ill-typed.
-
-<!-- skip-check -->
-```text
-m=test;
-f=w():i64{<1};
-f=main():i64{sc{let h=sc w();};<0};
-```
 
 ### E9037
 
@@ -1978,6 +2098,72 @@ offers as its `fix` (story 131.161). When the comment's text holds `(*` or
 first such comment, and exit **4** (`TKC_EXIT_DECLINED`) rather than lose the
 text. The playground's `tkc_format_source` returns the same record and no
 text. No `fix`: reword the comment, or write it as `(* *)` by hand.
+
+### E9039
+
+**`--compress` refused: the input is not JSON records**
+
+| Field    | Value |
+|----------|-------|
+| Severity | error |
+| Stage    | codegen |
+
+`tkc --compress` accepts one JSON array of flat objects that all have the same keys in
+the same order, and nothing else (story 131.168); the exact rule is in
+[Compressing JSON records](/docs/reference/cli/#compressing-json-records). The record is at
+the first byte that breaks the rule, and the message says what is wrong there: "a value is
+an object or an array, and records must be flat", "this is not the first record's key at
+this place", and so on. Nothing is written to standard output, and the exit code is 1. Until
+131.168 other input was rewritten or returned unchanged with exit 0. No `fix`: which JSON
+was meant is not `tkc`'s to guess. The input's text is not repeated in `source_line`.
+
+### E9040
+
+**`--decompress` refused: the input is not what `--compress` writes**
+
+| Field    | Value |
+|----------|-------|
+| Severity | error |
+| Stage    | codegen |
+
+`tkc --decompress` accepts exactly the texts `--compress` can write: `TK:JSON:` and the
+number of records, a line of keys, and a line of values per record, each line ending in a
+line break. Anything else, such as a text cut short, a line with too many or too few values,
+or a form of an earlier version (`TK:JSON:2 a,b`, `TK:CSV:`, `TK:RAW:`, `TK:P`), gets this
+record at the first byte that is wrong, nothing on standard output, and exit code 1. So does
+a text that stands for more JSON than `--compress` accepts, 2,147,483,640 bytes. No `fix`:
+compress the original again.
+
+### E9041
+
+**`--compress` / `--decompress`: these arguments do not go together**
+
+| Field    | Value |
+|----------|-------|
+| Severity | error |
+| Stage    | codegen |
+
+These modes read standard input and write standard output, so the only argument they take
+is `--diag-json` or `--diag-text`. Any other is refused, not ignored: both modes at once, a
+file, `--out` (no file would be written), `--diag-sarif` (it writes where the result goes),
+`--fmt`, `--config=`, an unknown flag. The message gives the number of the first argument
+that does not belong, counted from 1. `--help` or `--version` beside a mode answers as usual
+when no other argument is wrong. Nothing is read or written, and the exit code is 3.
+No `fix`.
+
+### E9042
+
+**`--compress` / `--decompress` could not read, write or allocate**
+
+| Field    | Value |
+|----------|-------|
+| Severity | error |
+| Stage    | codegen |
+
+Standard input could not be read, standard output could not be written (closed, or a full
+disk), or there was not enough memory; the message says which. Exit code 2. When writing
+failed, part of the result may already be out. Input of 2 GiB or more is
+[E9010](#e9010), exit code 1. No `fix`.
 
 ## Package Resolution (E9011--E9014, E9025, E9028--E9035, W9010, W9011)
 

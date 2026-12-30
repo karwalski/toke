@@ -138,7 +138,7 @@ sed 's/"([^"]*):[^"]*"/"("/g' "${WORK}/c1440.lib.tki" > "${WORK}/old/c1440.lib.t
 cp "${WORK}/n10.tk" "${WORK}/r3.tk" "${WORK}/old/"
 o17="$(cd "${WORK}/old" && "${TKC}" --check r3.tk >/dev/null 2>&1; echo "rc=$?")"
 o18="$(cd "${WORK}/old" && "${TKC}" --check n10.tk >/dev/null 2>&1; echo "rc=$?")"
-expect "17 old '(' spelling: loads, untyped" "$(grep -c '"):' "${WORK}/old/c1440.lib.tki") ${o17}" "0 rc=0"
+expect "17 old '(' spelling: loads, untyped, so its call is refused (127.726)" "$(grep -c '"):' "${WORK}/old/c1440.lib.tki") ${o17}" "0 rc=1"
 expect "18 old '(' spelling: argument not judged, as before" "${o18}" "rc=0"
 
 echo "C1440: ${PASS} passed, ${FAIL} failed"

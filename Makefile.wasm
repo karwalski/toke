@@ -32,7 +32,7 @@ CFLAGS  = -std=c99 -D_GNU_SOURCE -Wall -Wextra -Wpedantic -Werror \
 # `make -f Makefile.wasm print-srcs`) with the host compiler, -DTKC_WASM_BUILD
 # and these warning flags, links it, and drives the exported API.  It proves
 # the C is valid and the API works; it does not prove emcc accepts it.
-SRCS    = src/lexer.c src/parser.c src/names.c src/types.c \
+SRCS    = src/lexer.c src/parser.c src/names.c src/typeid.c src/types.c \
           src/arena.c src/diag.c src/config.c src/fmt.c \
           src/stdlib_tables.c src/stdlib_deps.c \
           src/stdlib/str.c src/stdlib/capabilities.c \

@@ -86,9 +86,8 @@ Both arms must produce the same type. The `$ok:` arm binds the inner success val
 ```toke
 m=errs;
 i=file:std.file;
-t=$err{msg:$str};
-f=firstline(path:$str):$str!$err{
-  let data=file.read(path)!$err;
+f=firstline(path:$str):$str!$fileerr{
+  let data=file.read(path)!$fileerr;
   < data
 };
 ```
@@ -109,14 +108,15 @@ expr!$errtype
 ```toke
 m=errs;
 i=file:std.file;
-t=$err{msg:$str};
-f=linecount(path:$str):i64!$err{
-  let data=file.read(path)!$err;
+f=linecount(path:$str):i64!$fileerr{
+  let data=file.read(path)!$fileerr;
   < data.len as i64
 };
 ```
 
-Here `file.read(path)!$err` means: if `file.read` returns an `$err`, propagate it immediately (the function returns that error); otherwise bind the file content to `data` and continue.
+Here `file.read(path)!$fileerr` means: if `file.read` fails, propagate its `$fileerr` immediately (the function returns that error); otherwise bind the file content to `data` and continue.
+
+**Constraint:** `!` does not convert. The function must declare the error type of the call, or a record of the same layout; into any other type it is [E4076](/docs/reference/errors/#e4076). Match the error and return one of your own instead, as Complete Example 1 does.
 
 **Constraint:** The `!` operator can only be used inside a function whose return type is also an error union. Using it elsewhere produces error [E3020](/docs/reference/errors/#e3020).
 
@@ -131,7 +131,7 @@ i=log:std.log;
 t=$err{msg:$str};
 
 f=processfile(path:$str):i64!$err{
-  let data=file.read(path)!$err;
+  let data=mt file.read(path){$ok:v v;$err:e <$err{msg:"cannot read \(path)"}};
   let size=data.len as i64;
   if(size==0){
     < $err{msg:"empty file"}
@@ -150,7 +150,7 @@ f=main():void{
 ```
 
 This example shows:
-- `!$err` propagation in `processfile`
+- A `$fileerr` turned into the program's own `$err` in `processfile`
 - Explicit error return with `< $err{...}`
 - Match in `main` to handle both outcomes without propagating further
 

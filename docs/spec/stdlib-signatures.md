@@ -187,10 +187,13 @@ f=f64(y:$yamlval;key:$str):f64!$yamlerr
 f=bool(y:$yamlval;key:$str):bool!$yamlerr
 f=arr(y:$yamlval;key:$str):@$yamlval!$yamlerr
 f=fromjson(s:$str):$str!$yamlerr
-f=tojson(s:$str):$str
+f=tojson(s:$str):$str!$yamlerr
 ```
 
 `$yamlerr` is `$parse`, `$type`, `$missing` or `$toolarge` (each `$str`).
+`dec` refuses with `$parse` what `tojson` cannot read; `str`, `i64`, `f64`, `bool`
+and `arr` read a key of the document's own mapping, never a nested one, and a
+value of another kind is `$type` (127.737).
 `fromjson` indents every element two columns per level of nesting; it returns
 `$toolarge`, never a truncated document, when the YAML would exceed 1 MiB + 64
 bytes per input byte or 256 MiB, whichever is smaller, or a value is nested
@@ -198,9 +201,16 @@ more than 256 levels deep (127.577; `docs/stdlib/yaml.md`).  `enc` writes a
 string by the same rule, and also quotes text that would not be safe inside a
 flow collection (127.703).  Every string and key reads back as itself: escapes
 are decoded, and text a YAML reader would take for something else is
-double-quoted (127.640).  One exception: a mapping key written in more than
-1,024 characters reads back only in `std.yaml`, because YAML does not allow one
-there (127.706).
+double-quoted (127.640).  A mapping key written in more than 1,024 characters,
+which YAML does not allow in `key: value`, is an explicit key: `? key`, then
+`: value` on the next line (127.706).
+
+`tojson` reads nested block collections, one-line flow collections and scalars,
+comments and explicit keys, with plain scalars typed by the YAML 1.2 core schema.
+Everything else (anchors, aliases, tags, block scalars, multi-line scalars, a
+second document, `.inf` and `.nan`) is `$parse` with the byte offset, never a
+guess, and more than 256 nested collections is `$toolarge` (127.704;
+`docs/stdlib/yaml.md`).
 
 ### std.i18n
 
@@ -1460,16 +1470,6 @@ f=datadir(a:$str):$str
 ```
 
 Not listed: 6 further `"gen":"abi"` exports of `stdlib/sys.tki`, whose types are ABI placeholders (only the arity is declared).
-
-### std.task (generated)
-
-```text
-f=awaitall(a:i64):i64
-f=cancel(a:i64):i64
-f=result(a:i64):i64
-f=scope():i64
-f=spawn(a:i64;b:i64):i64
-```
 
 ### std.template: exports not listed above (generated)
 

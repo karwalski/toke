@@ -1,0 +1,15 @@
+id: D884
+series: D
+description: "E2038: `spawn &bad` of a fallible function carries no fix: `sc bad()` unread is E4084 (127.572)"
+input: |
+  m=test;
+  t=$e{c:i64};
+  f=bad():i64!$e{<$e{c:1}};
+  f=main():i64{
+    sc{ let h=spawn &bad; };
+    <0
+  };
+expected_exit_code: 1
+expected_error_codes: ["E2038"]
+expected_absent_codes: ["E4081", "E4082", "E4084", "E5003"]
+expected_fix_absent: true

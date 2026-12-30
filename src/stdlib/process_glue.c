@@ -192,6 +192,7 @@ int64_t tk_process_exit_w(int64_t code) {
      * 127.536), it reports, prints the TK_MEM_STATS line, and exits 1. */
     tk_exitfail_before_exit((long long)code);
     if (tk_exit_report) tk_exit_report();   /* 127.529: TK_MEM_STATS */
+    fflush(stdout);   /* 127.781, as os.exit */
     _exit((int)code);
     return 0;
 }

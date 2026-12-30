@@ -182,7 +182,8 @@ int64_t tk_zip_read_w(int64_t handle, int64_t name)
 /* zip.close(a:$ziparchive) -> void — releases the archive and its names. */
 int64_t tk_zip_close_w(int64_t handle)
 {
-    TkZipArchive *a = zip_in(handle);   /* 138.45: closed once; a second close is refused */
-    if (a) { tk_handle_drop(a); zip_close(a); }
+    /* 138.45, 127.746: closed once; a second close is refused */
+    TkZipArchive *a = (TkZipArchive *)tk_handle_take(TK_HK_ZIPARCHIVE, handle);
+    if (a) zip_close(a);
     return 0;
 }

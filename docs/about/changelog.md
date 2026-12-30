@@ -26,6 +26,8 @@ Not tagged. `CHANGELOG.md` § Unreleased lists each breaking change with its mig
   interpolation, a stdlib or receiver-method argument, an `as` cast, each operand of a
   comparison, and an assignment to a `mut` binding that is not consumed as a union
   (127.323). `docs/spec/semantics.md` 5.1 lists what is judged and what is not.
+- `tkc --compress` takes JSON records only and is lossless; anything else is refused with
+  a diagnostic, and `--decompress` restores the JSON. `--compress-stream` is gone (131.168).
 
 ## 3.2.0 — released 2026-11-15
 

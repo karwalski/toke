@@ -52,7 +52,7 @@ echo "--------------------------------------"
 # file.c dependency broke it at merge.  -DTK_TEST_REAL_RUNTIME retires the
 # test's own runtime stand-ins in favour of the real tk_runtime.c.
 # 127.270: the stdlib set is linked as cached objects built with these flags.
-CF=(-std=c99 -D_GNU_SOURCE -Wall -Wextra -Wpedantic -Werror -Wno-misleading-indentation -g -DTK_TEST_REAL_RUNTIME -I"${REPO_ROOT}/stdlib/vendor/tomlc99")
+CF=(-std=c99 -D_GNU_SOURCE -Wall -Wextra -Wpedantic -Werror -Wno-misleading-indentation -g -DTK_TEST_REAL_RUNTIME)
 LINKSET="$("${REPO_ROOT}/scripts/stdlib_link_set.sh" --tkc "${TKC}" --stdlib "${REPO_ROOT}/src/stdlib" --cc "${CC}" --objects toml -- "${CF[@]}")" \
     || { echo "  FAIL: stdlib link set (see above)"; echo "Results: 0 passed, 1 failed"; exit 1; }
 LINK=(); while IFS= read -r l; do LINK+=("$l"); done <<< "${LINKSET}"

@@ -2,7 +2,7 @@
 # C750_toml_arrays_keys_free.sh — std.toml gains array accessors, keys/len and
 # free, and every accessor's error says which failure it is (story 113.B.4).
 #
-# THE GAPS.  (1) tomlc99 parses arrays, but std.toml exposed none: a config
+# THE GAPS.  (1) the vendored parser reads arrays, but std.toml exposed none: a config
 # list (`plugins = ["a", "b"]`, `[[route]]`) could not be read at all.  (2) A
 # table's keys could not be listed or counted.  (3) docs/stdlib/toml.md told
 # callers to release a document, and there was no function to do it.  (4)

@@ -1,0 +1,11 @@
+id: D881
+series: D
+description: "E2038: importing std.task is withdrawn and carries no fix: a block has no one rewrite (127.572, ADR-0017 D7.1)"
+input: |
+  m=test;
+  i=task:std.task;
+  f=main():i64{<0};
+expected_exit_code: 1
+expected_error_codes: ["E2038"]
+expected_absent_codes: ["E4081", "E3011", "E9036"]
+expected_fix_absent: true

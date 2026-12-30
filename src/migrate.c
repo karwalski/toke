@@ -1369,7 +1369,8 @@ static int node_name_eq(const Node *a, const Node *b, const char *src)
  * via their declared type. When every classifiable return agrees on bool,
  * str or f64 the declared type is rewritten; a bare `<` in a function that
  * stays `i64` becomes `<0` (E4031 "got 'void'"). Mixed or unknown returns
- * leave the declaration alone. */
+ * leave the declaration alone. A body that returns no value and can reach its
+ * end gets a last `<0`, which is what reaching the end gave (E4086, 127.762). */
 enum { RK_UNK = 0, RK_I64 = 1, RK_BOOL = 2, RK_STR = 4, RK_F64 = 8, RK_OTHER = 16 };
 
 static int kind_of_type_node(const Node *t, const char *src)
@@ -1570,6 +1571,25 @@ static void collect_returns(const Node *n, const Node *fn, const Node *prog, con
         collect_returns(n->children[i], fn, prog, src, mask, bare, nbare);
 }
 
+/* Add `<0` at the end of `fn`'s body, unless its last statement is a return. */
+static int end_with_zero(const Node *rt, const Node *body, const Token *t, MigEdit *ed)
+{
+    const Node *last = body->child_count > 0 ? body->children[body->child_count - 1] : NULL;
+    if (last && last->kind == NODE_RETURN_STMT) return 0;
+    while (t->kind != TK_EOF && t->start < rt->tok_start) t++;
+    while (t->kind != TK_EOF && t->kind != TK_LBRACE) t++;
+    for (int depth = 0; t->kind != TK_EOF; t++) {
+        if (t->kind == TK_LBRACE) depth++;
+        if (t->kind != TK_RBRACE || --depth > 0) continue;
+        const Token *b = t - 1;                       /* before the body's `}` */
+        ed->off = b->start + b->len; ed->del = 0;
+        snprintf(ed->ins, sizeof ed->ins, "%s",
+                 b->kind == TK_LBRACE || b->kind == TK_SEMICOLON ? "<0" : ";<0");
+        return 1;
+    }
+    return 0;
+}
+
 #define RET_MAX_PASSES 3
 
 static void postpass_return_types(char **bufp, int *blen_p)
@@ -1579,7 +1599,7 @@ static void postpass_return_types(char **bufp, int *blen_p)
         if (!mig_parse(*bufp, *blen_p, &mp)) return;
         const char *src = *bufp;
         MigEdit *ed = calloc(MIG_MAX_EDITS, sizeof(MigEdit));
-        int ne = 0, retyped = 0, bares = 0;
+        int ne = 0, retyped = 0, bares = 0, ends = 0;
         const Node *prog = mp.ast;
         for (int i = 0; ed && i < prog->child_count; i++) {
             const Node *fn = prog->children[i];
@@ -1605,13 +1625,14 @@ static void postpass_return_types(char **bufp, int *blen_p)
                 ed[ne].off = bare[b] + 1; ed[ne].del = 0;
                 snprintf(ed[ne].ins, sizeof ed[ne].ins, "%s", bare_lit); ne++; bares++;
             }
+            if (mask == 0 && ne < MIG_MAX_EDITS && end_with_zero(rt, body, mp.toks, &ed[ne])) { ne++; ends++; }
         }
         mig_parse_free(&mp);
         int done = ed ? mig_apply_edits(bufp, blen_p, ed, ne) : 0;
         free(ed);
         if (done == 0) return;
-        fprintf(stderr, "migrate: note: %d return type(s) inferred, %d bare `<` given a value (pass %d)\n",
-                retyped, bares, pass + 1);
+        fprintf(stderr, "migrate: note: %d return type(s) inferred, %d bare `<` given a value, "
+                "%d body(s) ended with `<0` (pass %d)\n", retyped, bares, ends, pass + 1);
     }
 }
 

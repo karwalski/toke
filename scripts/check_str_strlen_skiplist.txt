@@ -52,5 +52,6 @@ src/stdlib/mlx.c 2            # never-toke: strdup_mlx copies literals and bridg
 src/stdlib/str.c 1            # by-design: tks_verify_fail's own strlen -- the verify switch must not trust the header it is checking (127.295)
 src/stdlib/strbuf.h 1         # by-design: strbuf_append copies the bytes it measures (O(len) either way); a header-only helper, so tk_strlen here would make every includer link the string heap (test-stdlib-mlx does not)
 src/stdlib/tk_regex.h 1       # by-design: one strlen per pattern compile, which then scans the whole pattern; the header is also compiled into tkc's regex_check.c
+src/stdlib/toml.c 1            # by-design (127.743): the document text, once per load, which the parser then scans
 src/stdlib/webview.c 3        # never-toke: std.webview is withdrawn (136.2: no .tki, no glue, unbuilt) -- C-registered handler names, the escaper's own output, and eval_js text from C
 src/stdlib/tk_gzip_type.h 1   # never-toke: content-coding literals ("gzip", "br", ...) from the C callers

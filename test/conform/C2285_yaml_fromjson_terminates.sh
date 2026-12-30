@@ -31,6 +31,12 @@
 # (127.640: the tj lengths of the two inputs that hold a `"` grew by one byte
 # per quote and backslash: yaml.tojson now escapes them, where the 45 and 18
 # bytes pinned before -- `{"{"b"":"[1,2@]}"}` -- were not JSON.)
+# 127.704: yaml.tojson is $str!$yamlerr.  `{"b":[1,2@]}` and `[1@]` are YAML,
+# if not JSON: `2@` is a plain scalar, so they are {"b":[1,"2@"]} (14) and
+# ["1@"] (6).  The other three are refused (tj=-1): the artifact and the 60 KiB
+# sequence, whose last element starts with '@', are not YAML, and the 400-deep
+# one is past the 256 levels.  The lengths pinned until then (53, 2, 20, 2, 2)
+# were of documents made up from the text.
 #
 # WHAT IS ASSERTED (toke programs, each under tk_run's hang guard,
 # TK_CONFORM_RUN_SECS, 127.559; builds under tk_build's, 127.561):
@@ -99,9 +105,9 @@ f=main():i64{
   let path=mt args.get(1) {$ok:v v;$err:e ""};
   let s=mt file.read(path) {$ok:v v;$err:e ""};
   let fj=mt yaml.fromjson(s) {$ok:y y.len;$err:e 0-1};
-  let tj=yaml.tojson(s);
+  let tj=mt yaml.tojson(s) {$ok:j j.len;$err:e 0-1};
   let k=mt yaml.dec(s) {$ok:y mt yaml.str(y;"k") {$ok:v v.len;$err:x 0-1};$err:x 0-2};
-  io.println("in=\(s.len) fj=\(fj) tj=\(tj.len) k=\(k)");
+  io.println("in=\(s.len) fj=\(fj) tj=\(tj) k=\(k)");
   <0
 };
 TOKE
@@ -128,15 +134,16 @@ run() {
     fi
 }
 
+# 127.737: k=-2 is yaml.dec refusing the text, as yaml.tojson (tj=-1) does.
 # ── 1. inputs that never returned ───────────────────────────────────────────
-run "fuzz artifact crash-yaml-oom-bcd1502b (35 bytes)" "${ART}" "in=35 fj=-1 tj=53 k=-1"
-run "sequence nested 400 deep (past the depth cap)" "${DEEP}" "in=801 fj=-1 tj=2 k=-1"
+run "fuzz artifact crash-yaml-oom-bcd1502b (35 bytes)" "${ART}" "in=35 fj=-1 tj=-1 k=-2"
+run "sequence nested 400 deep (past the depth cap)" "${DEEP}" "in=801 fj=-1 tj=-1 k=-2"
 printf '{"b":[1,2@]}' > obj.json
-run "{\"b\":[1,2@]}" obj.json "in=12 fj=-1 tj=20 k=-1"
+run "{\"b\":[1,2@]}" obj.json "in=12 fj=-1 tj=14 k=-1"
 printf '[1@]' > seq.json
-run "[1@]" seq.json "in=4 fj=-1 tj=2 k=-1"
+run "[1@]" seq.json "in=4 fj=-1 tj=6 k=-1"
 python3 -c "import sys; sys.stdout.write('[' + '1,' * 30000 + '@]')" > big.json
-run "60 KiB sequence ending in '@'" big.json "in=60003 fj=-1 tj=2 k=-1"
+run "60 KiB sequence ending in '@'" big.json "in=60003 fj=-1 tj=-1 k=-2"
 
 # ── 2. controls: well-formed JSON converts exactly as before ────────────────
 cat > c.tk <<'TOKE'

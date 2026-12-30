@@ -13,5 +13,5 @@ f=main():i64{
   s.print(greet(a));
   s.print(label($rec{name:"r"}));
   s.print(b);
-  s.print(both)
+  s.print(both);<0
 };

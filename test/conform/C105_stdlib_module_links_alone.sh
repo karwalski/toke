@@ -58,10 +58,6 @@ python3 - "${TKC}" "${REPO_ROOT}" "${WORK}" > "${WORK}/reach.log" 2>&1 <<'PY'
 import json, os, pathlib, re, subprocess, sys
 tkc, root, work = sys.argv[1], pathlib.Path(sys.argv[2]), pathlib.Path(sys.argv[3])
 stdlib = root / "src" / "stdlib"
-# std.task calls lower straight to the tk_task_* core (llvm.c), so its _w
-# wrappers are never referenced and cannot fail to link.
-NEVER_CALLED = {"tk_task_scope_w", "tk_task_spawn_w", "tk_task_awaitall_w",
-                "tk_task_result_w", "tk_task_cancel_w"}
 DEF = re.compile(r"^[A-Za-z_][\w \t*]*?\b(tk_\w+_w)\s*\([^;{]*\)\s*\{", re.M)
 defs = {}
 for f in stdlib.glob("*.c"):
@@ -87,7 +83,7 @@ for t in sorted((root / "stdlib").glob("*.tki")):
             continue
         sym = "tk_%s_%s_w" % (mod, e["name"].split(".")[-1])
         where = defs.get(sym)
-        if not where or sym in NEVER_CALLED:
+        if not where:
             continue
         checked += 1
         if not where & linked:

@@ -68,7 +68,7 @@ Every tool in the toke ecosystem uses a single letter followed by `oke`. Four ch
 | Human experience | aoke | Reserved | UX, design systems, accessibility |
 | Intelligence | loke | Pre-release | Privacy, token optimisation, routing |
 | Web | ooke | **Production** | Static site gen, web framework (builds tokelang.dev; std.http serves it); 3.0.0, released 2026-11-15 |
-| Language | toke | **Production** | Compiler, spec, stdlib (67 modules) |
+| Language | toke | **Production** | Compiler, spec, stdlib (66 modules) |
 | Data/demo | moke | **Active** | Analysis demo (in loke) |
 | Assurance (all layers) | soke | Planned | Watches toke, its components, obligations and purpose |
 | Principles (all layers) | woke | Draft | Principles charter; not software, not adopted |

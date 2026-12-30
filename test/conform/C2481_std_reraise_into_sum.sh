@@ -126,7 +126,7 @@ for o in -O0 -O2; do
         got="$(tk_run ./b 2>/dev/null | tr '\n' '|') rc=$?"
     else got="build-failed"; fi
     expect "8 control: the repair (match, return a variant) builds and runs ${o}" "${got}" \
-        "bad: line 1: syntax error| rc=0"
+        "bad: line 1: missing value| rc=0"
 done
 
 echo "C2481: ${PASS} passed, ${FAIL} failed"

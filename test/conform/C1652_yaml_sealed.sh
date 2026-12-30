@@ -166,7 +166,7 @@ f=main():i64{
   };
   let fj=mt yaml.fromjson("{\"a\":1,\"b\":\"two\"}") {$ok:v v;$err:e "ERR"};
   io.println("fj=\(fj.len)");
-  let tj=yaml.tojson("a: 1\nb: two\n");
+  let tj=mt yaml.tojson("a: 1\nb: two\n") {$ok:v v;$err:e "ERR"};
   io.println("tj=\(tj) \(tj.len)");
   <0
 };

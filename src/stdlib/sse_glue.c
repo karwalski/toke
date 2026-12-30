@@ -13,10 +13,15 @@
  * `$ssectx{id:u64; open:bool}` and `$sseevent{id;event;data;retry}` are
  * ordinary toke structs, so each crosses as a pointer to a block of i64
  * slots in field order — the same convention df_shape_impl and ml_glue.c use.
- * The C side wants a TkSseCtx*, which is opaque and carries the open/closed
- * flag, so a small process-local registry maps ctx id -> TkSseCtx*, created
- * on first use. Ids are connection identifiers, not pointers, so a toke
- * program that rebuilds `$ssectx{id:1;open:true}` twice addresses one stream.
+ *
+ * There is no state here (127.705).  Until then a process-wide table of 64
+ * entries mapped an id to a TkSseCtx holding a closed flag, and nothing took
+ * an entry out: an id is a descriptor, which the OS reuses, so a new
+ * connection on a closed one's number was refused, the 65th id was refused for
+ * the life of the process, and two tasks opening streams at once raced on the
+ * table.  The flag is `open` in the toke value, which is the one place it is
+ * kept: sse.close clears it, and a program that builds a new $ssectx for a new
+ * connection starts open.
  *
  * Formatted blocks are written to the file descriptor named by ctx.id, which
  * is what "SSE connection identifier" means for a server holding the socket;
@@ -26,6 +31,7 @@
 #include "sse.h"
 #include "tk_strhdr.h"   /* 127.295: tk_strlen */
 #include "tk_nosigpipe.h" /* 127.576: one event, one unit */
+#include <limits.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -54,24 +60,6 @@
 #define SSEEV_DATA   2
 #define SSEEV_RETRY  3
 
-#define TK_SSE_MAX 64
-
-typedef struct { int64_t id; TkSseCtx *ctx; } TkSseSlot;
-static TkSseSlot g_sse[TK_SSE_MAX];
-static int       g_sse_count = 0;
-
-static TkSseCtx *ctx_for(int64_t id) {
-    for (int i = 0; i < g_sse_count; i++)
-        if (g_sse[i].id == id) return g_sse[i].ctx;
-    if (g_sse_count >= TK_SSE_MAX) return NULL;
-    TkSseCtx *c = sse_new();
-    if (!c) return NULL;
-    g_sse[g_sse_count].id  = id;
-    g_sse[g_sse_count].ctx = c;
-    g_sse_count++;
-    return c;
-}
-
 /* 127.588: a `void!E` failure raises a real {msg} box (E is a one-field
  * record), so `$err:e` binds and `e.msg` says why.  The arm is still chosen
  * on the status word (-1 = $err, 0 = $ok; 127.95), but the payload is read
@@ -90,8 +78,11 @@ static int64_t sse_raise(const char *msg) {
  * tk_ws_send_w. */
 static int64_t sse_write(int64_t id, const char *block) {
     if (!block) return sse_raise("sse: out of memory");
-    int fd = (int)id;
-    if (fd <= 0) fd = 1;              /* 0 = stdout for standalone programs */
+    if (id < 0 || id > INT_MAX) {     /* no descriptor: it was cut to 32 bits */
+        free((void *)block);
+        return sse_raise(tk_err_msg("sse: id %llu is not a connection", (unsigned long long)id));
+    }
+    int fd = id == 0 ? 1 : (int)id;   /* 0 = stdout for standalone programs */
     size_t len = tk_strlen(block);   /* a malloc'd event: strlen fallback */
     /* 127.576: this was ONE write(2), and a short write was a failure with
      * part of the event already on the stream -- which another task's event
@@ -116,8 +107,6 @@ int64_t tk_sse_emit_w(int64_t ctx_h, int64_t ev_h) {
     int64_t *c = (int64_t *)(intptr_t)ctx_h;
     int64_t *e = (int64_t *)(intptr_t)ev_h;
     if (!c[SSECTX_OPEN]) return sse_raise("sse.emit: context is closed");
-    TkSseCtx *ctx = ctx_for(c[SSECTX_ID]);
-    if (!ctx) return sse_raise("sse.emit: too many connections");
 
     TkSseEvent ev;
     /* 127.666: toke has no null $str, so "" is how a program says "no id" or
@@ -136,16 +125,16 @@ int64_t tk_sse_emit_w(int64_t ctx_h, int64_t ev_h) {
     const char *why = sse_event_error(&ev);
     if (why) return sse_raise(tk_err_msg("sse.emit: %s", why));
 
-    return sse_write(c[SSECTX_ID], sse_emit(ctx, ev));
+    TkSseCtx ctx = { 0 };           /* open: checked above */
+    return sse_write(c[SSECTX_ID], sse_emit(&ctx, ev));
 }
 
 int64_t tk_sse_emitdata_w(int64_t ctx_h, int64_t data) {
     if (!ctx_h || !data) return sse_raise("sse.emitdata: null context or data");
     int64_t *c = (int64_t *)(intptr_t)ctx_h;
     if (!c[SSECTX_OPEN]) return sse_raise("sse.emitdata: context is closed");
-    TkSseCtx *ctx = ctx_for(c[SSECTX_ID]);
-    if (!ctx) return sse_raise("sse.emitdata: too many connections");
-    return sse_write(c[SSECTX_ID], sse_emitdata(ctx, (const char *)(intptr_t)data));
+    TkSseCtx ctx = { 0 };           /* open: checked above */
+    return sse_write(c[SSECTX_ID], sse_emitdata(&ctx, (const char *)(intptr_t)data));
 }
 
 /*
@@ -161,17 +150,14 @@ int64_t tk_sse_keepalive_w(int64_t ctx_h, int64_t intervalms) {
     if (!ctx_h) return 0;
     int64_t *c = (int64_t *)(intptr_t)ctx_h;
     if (!c[SSECTX_OPEN]) return 0;
-    TkSseCtx *ctx = ctx_for(c[SSECTX_ID]);
-    if (!ctx) return 0;
-    sse_write(c[SSECTX_ID], sse_keepalive(ctx));
+    TkSseCtx ctx = { 0 };           /* open: checked above */
+    sse_write(c[SSECTX_ID], sse_keepalive(&ctx));
     return 0;
 }
 
 int64_t tk_sse_close_w(int64_t ctx_h) {
     if (!ctx_h) return 0;
     int64_t *c = (int64_t *)(intptr_t)ctx_h;
-    TkSseCtx *ctx = ctx_for(c[SSECTX_ID]);
-    if (ctx) sse_close(ctx);          /* marks closed; always returns NULL */
     c[SSECTX_OPEN] = 0;
     return 0;
 }

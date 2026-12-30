@@ -97,13 +97,35 @@ signatures. Use of `*T` in a function with a body is a compile error
 | `func`      | Function | First-class function reference (internal)  |
 
 **Struct.** Declared via `t=$name{field1:$type1; field2:$type2; ...}`.
-Two struct types are equal if and only if they have the same name (nominal
-typing). Field access is via dot notation: `expr.field`. Accessing a
+Two struct types are equal if and only if they are the same declaration: the
+same name in the same module (nominal typing; "Type names across modules"
+below). Field access is via dot notation: `expr.field`. Accessing a
 non-existent field is a compile error `[errors.md E4025]`.
 A struct literal `$name{f1:v1; f2:v2; ...}` gives every declared field exactly
 once, in any order; fields have no default value. Leaving a field out is
 `[errors.md E4077]` and giving one twice is `[errors.md E4078]` (127.365,
 127.366). A sum-type literal names one variant and is not subject to this rule.
+
+**Type names across modules (127.714).** A type is identified by its module and
+its name, so two modules may each declare `$res` and the two are different
+types: a value of one is never a value of the other, whatever their fields. In a type position `$name` means this module's
+own declaration of the name; failing that, the one an imported module
+declares. `alias.$name` means the type `name` of the module imported as
+`alias`, always. A bare `$name` that this module does not declare and two or
+more of its imports do is ambiguous, `[errors.md E3014]`; `alias.$name` where
+that module exports no such type is `[errors.md E3011]`. A value of one where
+the other is required is `[errors.md E4031]`, and this holds for a value whose
+type's module is not imported here, for the elements of an array or map, for
+the function a receiver method such as `.map` calls on them, and for the
+arguments of a call through a function value. A field of a record whose module
+is not imported is `[errors.md E4034]`, whatever expression yields the record.
+The one conversion is `!`, which re-raises an error record of one type as
+another when their fields have the same types in the same order; any other
+re-raise is `[errors.md E4076]`, including one of a type whose module is not
+imported, because its fields are not known here. The two std modules that state one shared
+record (`$encodingerr`, `std.str` and `std.encoding`) state one type. A
+variant's name is not a type's: `t=$b{..}` beside a sum with a variant `$b` is
+its own type wherever a type is written (127.697).
 
 **Task handle.** The type `sc():T` is the type of a task expression `sc E`
 whose call `E` has type `T` (ADR-0017 D4.1). `T` is any type, including
@@ -114,8 +136,7 @@ that one task (Section 7.1). A handle type may be written only in a local
 (Section 7.1.6). A handle is not a `():T` function value, and neither
 converts to the other. The result is written as a function's is, so a
 fallible task's handle is `sc():$doc!$ioerr`. *Parsed since 127.569 and
-typed since 127.570; until 127.571 lowers it, a build stops at a handle type
-with `[errors.md E9036]` (Section 7.1, status note).*
+typed since 127.570; compiled since 127.571.*
 
 ### 1.4 The Unknown Type
 
@@ -229,6 +250,10 @@ For a binary expression `lhs op rhs`:
     requires numeric operands: the left side is '@(i64)'`; 127.671);
   - `-`, `*` or `/` on arrays, and `+` on maps (`'+' requires numeric
     operands`). Maps have no concatenation operator.
+  - any of these on a `str`, record, map or function that reaches the operator
+    through a binding, an element, a field or a match: the operand is judged by
+    what its declaration says, in this module or the one it came from
+    (127.765, `test/conform/C2803_settled_operands_copies_yaml_f64.sh`).
 - There is no compound assignment: `a += @(x)` is a parse error
   (`[errors.md E2002]`). Accumulate with a mutable binding,
   `let a = mut.@(); ... a = a + @(x)`. A self-update `x = x + @(e1; ...)`
@@ -250,12 +275,17 @@ For a binary expression `lhs op rhs`:
   when that operand's type is `unknown` (§3.3 suppresses mismatches between
   two operands; an array compares with nothing).
   Test an array for emptiness with `x.len==0`; compare elements in a loop.
-  Pinned by `test/conform/C249_no_equality_on_struct_or_sum.sh` and
-  `test/conform/C1810_no_equality_on_arrays.sh`.
+  Maps have no equality either, and arrays, maps, structs and sums no order:
+  `<`, `<=`, `>`, `>=` with one on either side is `[errors.md E4031]` (127.698).
+  Pinned by `test/conform/C249_no_equality_on_struct_or_sum.sh`,
+  `test/conform/C1810_no_equality_on_arrays.sh` and
+  `test/conform/C2802_one_expression_order_and_refs.sh`.
 
 **String building** (canonical patterns; see `decisions/ADR-0004.md`):
 - **Interpolation** `"text \(expr) more text"` — primary form for templates
-  with embedded values. Lexed by `\(`; the interpolated expression must
+  with embedded values. A segment holds exactly one expression: an empty one,
+  and one followed by anything else (`\(k;x)`), is `[errors.md E2002]`
+  (127.708). Lexed by `\(`; the interpolated expression must
   evaluate to `$str` (use `s.fromint(n)` / `s.format(f; "%.4f")` / `n as $str`
   for non-string values). Lowered to a single `tk_str_join_n` call regardless
   of segment count, over the NON-EMPTY segments only: a literal that is one
@@ -347,6 +377,11 @@ For `< expr` (return):
 - The expression type must equal the enclosing function's declared return type.
   Violation: `[errors.md E4031]`.
 - If the function has no return type annotation, the expected return type is `void`.
+- A function whose return type is neither `void` nor `void!$e` returns on every
+  path: control that can reach the end of its body is `[errors.md E4086]`
+  (127.762). A path does not reach the end past a `<`, an `if` / `el` or `mt`
+  all of whose branches return, a call of `os.exit` or `process.exit`, or a
+  loop on `true` or `1==1` that no `br` leaves.
 
 ---
 
@@ -359,7 +394,7 @@ Two types are *equal* according to the following rules:
 1. **Identity:** A type is equal to itself.
 2. **Primitives:** Two primitive types are equal iff they have the same kind
    (e.g., `i64 == i64`, `i64 != u64`).
-3. **Structs:** Two struct types are equal iff they have the same name
+3. **Structs:** Two struct types are equal iff they have the same module and name
    (nominal equality).
 4. **Pointers:** `*T == *U` iff `T == U`.
 5. **Arrays:** `@$t == @$u` iff `T == U`, or if either element type is `unknown`.
@@ -454,10 +489,8 @@ identifier is never valid otherwise, so the parser recognises that spelling
 alone. `spawn&x` is the bitwise and of `spawn` and `x` whenever a
 declaration named `spawn` is in scope; only when none is does name
 resolution take `spawn &name` (or `spawn &alias.f`), as a whole expression,
-for the withdrawn form (127.603). *Implemented by 127.569, 127.603 and
-127.572: `spawn` is an ordinary identifier everywhere except that, inside an
-`sc` block, those spellings still compile as the retired spawn form (the
-`std.task` path, unchanged), and 127.572 makes them E2038.*
+for the withdrawn form (127.603). Both spellings are recognised only inside an
+`sc` block. *Implemented by 127.569, 127.603 and 127.572.*
 
 ### 4.4 Forward Declaration
 
@@ -572,7 +605,25 @@ A value of an error union type is read only after it is unwrapped -- by an
   postfix `!`, or as the value of `<` in a function (or closure) whose return
   type is an error union. Such a binding holds the union, and the assignment
   is accepted (`let r=mut.0; r=s.toint(x); mt r{..}`, story 135.16a). Copying
-  it (`let z=r`), a bare `r;` statement or an arm value do not consume it.
+  it (`let z=r`), a bare `r;` statement or an arm value do not consume it;
+- as an element of an array or map literal (`@(g())`, `@("k":g())`), as a
+  variant constructor's payload (`$ok(g())`), as a name a closure captures,
+  as the result of a closure that declares no return type, as the result
+  of the function given to `.map`, and as the value of a module-level binding
+  (story 127.725): each keeps the value only.
+
+A fallible value keeps its error everywhere else it goes. The value of `<` in
+a function (or closure) declaring that union is the propagation `u!$E`: a
+failure leaves as the function's failure, a success as its value (story
+127.725). This holds for a call by name, of another module, of the stdlib or
+through a function value, for a task's result and a map lookup in a function
+declaring `T!$none`, for a `let` or `mut` binding of one and a copy of it, and
+for an `if` or `mt` each of whose branches yields one; and such an `if`, `mt`
+or binding is matched, or propagated with `!`, as the call itself is. Branches
+that mix a `T` and a `T!E`, or two error types, are `[errors.md E4011]`. A `mut`
+begun with a plain value and assigned a fallible one holds that union: its error
+type is the first one's, a later assignment or a return with another error type
+is `[errors.md E4031]`, and a path that assigned nothing is a success.
 
 This holds for a user function declaring `T!Err`, for a map lookup, for every
 stdlib call whose interface declares `T!E`, and for the receiver spelling of
@@ -594,10 +645,6 @@ failure:
 - the other reads of a `mut` binding that is consumed as a union, as above:
   a read before the assignment is the binding's plain value, so a
   flow-insensitive rule would reject correct programs (story 127.323);
-- an error union stored as an element of an array or map literal
-  (`@(g())`, `@("k":g())`); the collection is judged where it meets a typed
-  parameter, and an element read back is the union;
-- a variant constructor's payload (`$ok(g())`);
 - the receiver spelling of `str.slice` on a receiver whose type the checker
   cannot establish (an untyped binding, or an element of an
   array whose element type is unknown).
@@ -624,12 +671,12 @@ error union type. Its semantics are:
    `RT010` when the error occurs (memory-model §6.6). An error from a
    `std.*` call, or from a value bound from one, follows the same rule: a
    std record, a `str` error, or another sum's variant is not one of a sum's
-   variants, and a std record of another layout or a `str` error is not this
-   function's record `[errors.md E4076]` (127.587, 127.631). A map lookup's
-   miss carries no error value (10.1), so `m.get(k)!$s` with `$s` a sum is
-   `[errors.md E4076]` too. Not judged yet (127.696): a std sum, or a map
-   miss, re-raised into a record. It arrives with no payload, so the caller's
-   `$err` arm is taken and a read of a field of the error traps `RT005`.
+   variants, and a sum's variant, a std record of another layout or a `str`
+   error is not this function's record `[errors.md E4076]` (127.587, 127.631,
+   127.696). The same holds when either error is a `str` or a scalar: each
+   passes only into itself. A map lookup's miss and `$none` carry no error
+   value (10.1), so they pass only into `$none`. `!$none` accepts every error:
+   that type states that no payload is kept.
 6. A call through a function value (a `let` bound to a function, a copy of
    `&f`, a closure, an array element, an immediately applied closure) is a
    call of that value's signature, and the error type is part of the
@@ -643,7 +690,19 @@ error union type. Its semantics are:
 ### 5.3 Match on Error Types
 
 STUB: Matching on error union variants (e.g., `mt result { $ok:v expr; $err:e expr }`)
-is planned but not yet formalized. The type checker validates exhaustiveness
+is planned but not yet formalized. The binding `e` of an `$err:e` arm has the
+matched call's error type, whatever that is -- a sum, a record, a str or a
+scalar (127.585, 127.702) -- so an arm that yields it beside an ok value of
+another type is `[errors.md E4011]`; this holds for a call through a function
+value and for a `mut` binding as for a call by name. Where the error has no
+payload -- `$none`, and a map lookup's miss -- `e` is a `$none`, which is no
+value of another type (127.725). An `$err` arm that is a call is compared with
+the other arms like any arm (127.724). A function value an arm binds is called
+as one bound by `let` is (127.726). Two unions `T!E` with
+different error types are different types, so assigning or returning one where
+the other is declared is `[errors.md E4031]`. In a match that is itself returned from a
+function of that error type, `$err:e e` raises it, as `$err:e <e` does. The
+type checker validates exhaustiveness
 for `bool` scrutinees and, since 127.581, for sum scrutinees including the
 error sum bound by an `$err` arm (§8.2).
 
@@ -672,6 +731,15 @@ without implementation bodies.
 
 STUB: The precise format of `.tki` files is not yet formalized in this
 specification. The reference compiler emits `.tki` files during codegen.
+
+In an interface a type the module declares is written with its bare name. A
+type of another module is written `alias.name`, and the alias is stated in the
+top-level array `"imports": [{"alias": "p", "module": "pkg.mod"}]`
+(127.714). An interface that mentions no other module's types has no
+`"imports"`. A name an interface neither declares nor qualifies (one written
+before 127.714) is read as the only type of that name among the modules it can
+come from; when there are several, it is a type of unknown layout, never a
+guess.
 
 ### 6.3 Version Constraints
 
@@ -712,23 +780,13 @@ body where they differ). It replaces the `spawn(f)` / `Task<T>` / `await`
 text that stood here, which no compiler has implemented since D4=B (story
 10.3.11).
 
-> **Implementation status (2026-12-23).** The rules below are not yet all
-> implemented by the reference compiler. Each is marked with the story that
-> implements it: **127.569** (parser), **127.570** (checker), **127.571**
-> (lowering and runtime) and **127.572** (withdrawal of `std.task`). The
-> parser has landed (127.569): the forms of Section 7.1.1 parse, the
-> productions are in `docs/spec/grammar.ebnf` and the GBNF grammars, and
-> `spawn` is an ordinary identifier. The checker has landed (127.570):
-> `--check` types the forms and reports E4082-E4085, E5003, and E4031 /
-> E4026 for a misused handle. Until lowering lands, a build stops before
-> code generation with `[errors.md E9036]` (not yet implemented by this
-> compiler) at each task expression and handle type, with no `fix`, so
-> such a program is never compiled.
-> Meanwhile the shipped compiler accepts the earlier form instead (an
-> `sc{ }` block holding `spawn &f`, `spawn g` or `spawn fn..` of a `():T` function
-> value, results read through `std.task`), which 127.572 withdraws. The
-> examples in this section are therefore fenced as `text`, not as compiled
-> toke.
+> **Implementation status (2026-12-24).** The construct compiles and runs.
+> Each rule below is marked with the story that implements it: **127.569**
+> (parser), **127.570** (checker), **127.571** (lowering and runtime) and
+> **127.572** (withdrawal of `std.task` and the `spawn` form) have landed.
+> The examples in this section are
+> fenced as `text` except the complete program of Section 7.1.11, which the
+> documentation gate compiles.
 
 #### 7.1.1 Forms
 
@@ -767,7 +825,10 @@ For `sc E`:
    `[errors.md E4085]`, with no `fix`. *Checker: 127.570 (landed).*
 2. The callee and the arguments are evaluated on the starting thread, left to
    right, exactly as for an ordinary call. Only the call itself runs on the
-   task. *Lowering: 127.571.*
+   task. *Lowering: 127.571 (landed).*
+   The type of the call must be known to the checker, because the read is
+   compiled from it; where it is not (a stdlib function whose interface
+   states no result type), a build is `[errors.md E9036]` rather than a guess.
 3. The type of `sc E` is `sc():T`, where `T` is the type `E` would have as a
    call (Section 1.3). *Checker: 127.570 (landed).*
 4. A task belongs to the innermost `sc` block **of its own function body**. A
@@ -786,7 +847,7 @@ A handle `h : sc():T` is read by calling it: `h()` has type `T`.
 - Reading joins that one task. If the task is still queued, the reading
   thread takes it off the queue and runs it itself; if it is running, the
   reader waits for it to complete without spinning. *Lowering and runtime:
-  127.571.*
+  127.571 (landed).*
 - Reading again gives the same value. The task is not run again.
 - `h(x)` is `[errors.md E4026]` (wrong argument count). A handle used as an
   operand of an arithmetic or comparison operator, in a string
@@ -801,7 +862,7 @@ A handle `h : sc():T` is read by calling it: `h()` has type `T`.
 1. **Every exit joins.** Leaving an `sc` block on any path joins every task
    started in it: falling off the end, `<` / `rt` (after the returned value is
    evaluated, so the value may read handles), `<` in an `mt` arm, `br` out of
-   an enclosing `lp`, and `!` propagation. *Lowering: 127.571.*
+   an enclosing `lp`, and `!` propagation. *Lowering: 127.571 (landed).*
 2. **Order.** The join waits for all of the block's tasks. Tasks share no
    mutable state (`memory-model.md` §3.2), so the order in which tasks
    complete cannot change any value.
@@ -809,12 +870,12 @@ A handle `h : sc():T` is read by calling it: `h()` has type `T`.
    process, as it does on the main thread. No join is attempted, and nothing
    partial is observable after the abort. A task whose descriptor cannot be
    allocated traps RT011 when it is started; no task result is ever a
-   sentinel value. *Runtime: 127.571.*
+   sentinel value. *Runtime: 127.571 (landed).*
 4. **No deadlock on a join.** A thread that joins a block, or reads a handle,
    runs that block's queued tasks itself, so every join makes progress even
    when no worker is free, including for nested blocks. Handles cannot be
    passed or captured (Section 7.1.6), so a task cannot wait on a sibling and
-   joins form no cycle. *Runtime: 127.571.*
+   joins form no cycle. *Runtime: 127.571 (landed).*
 
 #### 7.1.6 Confinement
 
@@ -846,7 +907,7 @@ first and passes the value: `let a=h(); let k=sc next(a);`.
    `let r=h();` that is later matched. Using it as a `$doc` is
    `[errors.md E4031]`. The error reaches the reader with its payload, as if
    the reader had made the call. *Checker: 127.570 (landed); error state carried
-   across threads: 127.571.*
+   across threads: 127.571 (landed).*
 2. **A fallible task's result must be read on every path.** When `sc` starts a
    call whose type is an error union, the handle must be read (`h()`, or a
    read of the element of the collection it was put in) **on every path
@@ -871,7 +932,7 @@ unspecified order. This is an unspecified order among defined outcomes, not
 undefined behaviour. Each single output write is atomic: the text of one
 write (one `io.println`, for example) is never interleaved with another
 task's output, so no line is torn (ADR-0017 owner resolution 7). The compiler
-emits no lint for output from tasks. *Runtime: 127.571.*
+emits no lint for output from tasks. *Runtime: 127.571 (landed).*
 
 "Atomic" means: the bytes of one call reach the stream or file contiguously,
 with no byte of another task's call between them. It does not order the calls
@@ -941,21 +1002,28 @@ A task expression inside an `{arena}` block (Section 7.3) must belong to an
 The `std.task` module (`task.scope`, `task.spawn`, `task.awaitall`,
 `task.result`, `task.cancel`) and the `spawn` form are withdrawn
 (ADR-0017 D7). Each is `[errors.md E2038]`, whose message names the `sc`
-replacement (*withdrawal: 127.572*):
+replacement. The type checker reports them, all in one run, because the `fix`
+of `spawn X` depends on the type of `X` (*implemented by 127.572*):
 
 - an `i=..:std.task;` import, and each `task.*` call through such an alias,
   with no `fix` (the rewrite moves statements into a block);
 - `spawn X`, with the `fix` `sc name()` when `X` is `&name` and `sc X()` when
-  `X` is a value the checker types `():T`; no `fix` otherwise.
+  `X` is a name, a closure literal, a call or an element (`spawn mk(4)` is
+  `sc mk(4)()`, 7.1.1), where the checker types `X` as `():T`,
+  `T` is known and is not an error union, and the task expression is legal
+  where the `spawn` stands: a statement, or the initialiser of an un-annotated
+  `let` whose every use can read a handle, with no closure or `{arena}` block
+  between it and its `sc` block (rules 7.1.3, 7.1.6, 7.1.7 and 7.1.9);
+  no `fix` otherwise.
 
 `[errors.md E4081]` (operand of `task.spawn` / `spawn` not a `():T` value)
-retires with that surface: its number and meaning are kept and it is no
-longer emitted. E4050, E4051 and E4052 (spawn / await rules removed under
+is retired with that surface: its number and meaning are kept and it is never
+emitted. E4050, E4051 and E4052 (spawn / await rules removed under
 D4=B) stay retired. None of the four is reused for a rule of this section.
 
 #### 7.1.11 Example
 
-```text
+```toke
 m=demo;
 i=io:std.io;
 f=count(path:str):i64{<path.len};
@@ -1054,7 +1122,8 @@ variants the checker establishes -- declared in this module, in another user
 module, or in a std interface -- and it covers the error sum of a fallible
 call: in `mt f(..){$ok:v ..;$err:e mt e {..}}` the inner match must list every
 variant of `f`'s error sum, as must the flat form `mt f(..){$ok:v ..;$v1:m ..;..}`
-(127.231). The grammar has no wildcard arm. An `$err:e` arm that does not
+(127.231), and a match on a fallible result must have an `$ok` arm
+beside its error variants (127.721). The grammar has no wildcard arm. An `$err:e` arm that does not
 match on `e` covers the whole error side, and is how a program handles "any
 failure" without listing variants.
 
@@ -1069,6 +1138,8 @@ A `$ok`/`$err` match on an array's `.get(i)` tests the lookup, not the
 element, so the element's variants are not required of it, whether the element
 is a record or a sum (127.633); the sum is covered where the `$ok` binding is
 matched.
+The lookup has succeeded whenever the match is reached, since a `.get` past the
+end stops with RT003: `$ok` is taken for every element, `0` included (127.773).
 
 A sum value the checker could not follow that reaches a match with a variant
 no arm names stops with `RT012` (runtime-abi.md
@@ -1131,8 +1202,10 @@ judged as a user `T!Err` is: a use that does not consume the error channel —
 `m.get(k)+1`, a lookup passed to a `$v` parameter or returned as a `$v`,
 and the same through a `let v=m.get(k)` or `let v=mut.m.get(k)` binding — is
 `[errors.md E4031]` (no `fix`: `mt`, `!` and `getor` are all repairs).
-`m.get(k)!$e` inside a function returning `T!$e` propagates a miss on the
-error channel, so a stored `0`/`false` is a hit; a `$ok`/`$err` match on a
+`m.get(k)!$none` inside a function returning `T!$none` propagates a miss on
+the error channel, so a stored `0`/`false` is a hit. A miss has no error value,
+so `!` into any other error type is `[errors.md E4076]` (127.696): match the
+lookup and return an error of that type. A `$ok`/`$err` match on a
 bool-valued map is exhaustive. Interpolating a lookup (`"\(m.get(k))"`),
 passing it to a stdlib call, testing it as a condition or with `!`, comparing
 it (`m.get(a)==m.get(b)`), casting it with `as`, and assigning it to an
@@ -1186,9 +1259,10 @@ The following error codes are referenced by this specification:
 | E2031 | 6.4        | Circular import detected                    |
 | E2035 | 6.3        | Malformed version string                    |
 | E2037 | 6.3        | Version conflict between imports            |
-| E2038 | 4.3, 7.1.10 | Use of the withdrawn concurrency surface (`std.task`, `spawn`); the construct is `sc` (planned: 127.572) |
+| E2038 | 4.3, 7.1.10 | Use of the withdrawn concurrency surface (`std.task`, `spawn`); the construct is `sc` |
 | E3011 | 4.6        | Identifier not declared                     |
 | E3012 | 4.5        | Identifier already declared in scope        |
+| E3014 | 1.3        | Type name declared by more than one import  |
 | E3020 | 5.2        | `!` on non-error-union value                |
 | E4010 | 8.2        | Non-exhaustive match                        |
 | E4011 | 8.1        | Match arms have inconsistent types          |
@@ -1205,16 +1279,17 @@ The following error codes are referenced by this specification:
 | E4083 | 1.3, 7.1.6 | Task handle escapes the `sc` block that started it (127.570) |
 | E4084 | 7.1.7      | Fallible task's result not read on every path through its block (127.570) |
 | E4085 | 7.1.3      | Operand of an `sc` task is not a call (127.570) |
+| E4086 | 2.10       | A function with a declared result can reach its end without returning (127.762) |
 | E5001 | 7.3        | Value escapes arena scope                   |
 | E5003 | 7.1.9      | Task inside an `{arena}` block belongs to an `sc` block outside it (127.570) |
-| E9036 | 7.1        | Construct specified but not yet implemented by this compiler: the `sc` task expression and handle type at build, until 127.571 lowers them |
+| E9036 | 7.1        | Construct specified but not yet implemented by this compiler: a task whose call has a result type the checker cannot determine (127.571) |
 
 Codes marked *planned* are specified here before the compiler defines them.
 Their `docs/reference/errors.md` and `docs/spec/errors.md` entries land with
 the story that defines them in `src/` (127.570 defined E4082-E4085 and E5003;
 127.572 will define E2038), because `make check-error-codes` rejects a documented code
 that `src/` does not define. RT011 (a task descriptor could not be allocated,
-Section 7.1.5) is a run-time trap and lands with 127.571.
+Section 7.1.5) is a run-time trap (127.571; `docs/runtime-abi.md` §9).
 
 ---
 

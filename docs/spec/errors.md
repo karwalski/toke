@@ -75,13 +75,15 @@ source and `docs/reference/errors.md` by `python3 scripts/check_error_codes.py
 | E2035 | error | parse | Malformed version string in import | D014 |
 | E2036 | error | parse | No compatible version found | -- |
 | E2037 | error | parse | Version conflict between imports | -- |
+| E2038 | error | type_check | Withdrawn concurrency surface: `std.task` or `spawn` | D880-D886, C2309, C2721 |
 | W2038 | warning | parse | Module name normalised from wrong capitalisation | n/s |
 | E3011 | error | name_resolution | Identifier not declared | -- |
 | E3012 | error | name_resolution | Identifier already declared in this scope | -- |
 | W3013 | warning | name_resolution | `let` shadows a binding in an enclosing scope | n/s |
+| E3014 | error | name_resolution | Type name declared by more than one import | C2700 |
 | E3020 | error | name_resolution | `!` applied to non-error-union value | -- |
-| E4010 | error | type_check | Non-exhaustive match | C2351 |
-| E4011 | error | type_check | Match arms have inconsistent types | -- |
+| E4010 | error | type_check | Non-exhaustive match | C2351, C2733 |
+| E4011 | error | type_check | Match arms have inconsistent types | C2734, C2736 |
 | E4025 | error | type_check | Struct has no field with that name | D092, T001 |
 | E4026 | error | type_check | Wrong argument count in function call | C035, D710-D713, C2057 |
 | E4027 | error | type_check | Module has no exported member with that name | D093, C038, C219, T002 |
@@ -102,16 +104,17 @@ source and `docs/reference/errors.md` by `python3 scripts/check_error_codes.py
 | E4073 | error | type_check | Nested interpolation the interpolation lowering cannot delimit | n/s |
 | E4074 | error | type_check | A comparison stands as a statement: its result is discarded | n/s |
 | E4075 | error | type_check | Regex pattern literal is not in the supported regex language | n/s |
-| E4076 | error | type_check | `!` re-raises an error into an error type that cannot hold it | C2481, C2650 |
+| E4076 | error | type_check | `!` re-raises an error into an error type that cannot hold it | C2481, C2650, C2735 |
 | E4077 | error | type_check | Struct literal leaves out a declared field | n/s |
 | E4078 | error | type_check | Struct literal gives a field more than once | n/s |
 | E4079 | error | type_check | `as str` cast of a composite (record / array / map) | n/s |
 | E4080 | error | type_check | Match on a record value names variants | n/s |
-| E4081 | error | type_check | task.spawn / spawn operand is not a function value taking no parameters | C2309 |
+| E4081 | error | type_check | Retired: task.spawn / spawn operand is not a function value taking no parameters | -- |
 | E4082 | error | type_check | A task expression `sc E` is not inside an `sc{...}` block of its own function body | D790 |
 | E4083 | error | type_check | A task handle escapes the `sc` block that started its task | D791, D792 |
 | E4084 | error | type_check | The result of a fallible task is not read on every path through its block | D793, D794 |
 | E4085 | error | type_check | The operand of an `sc` task is not a call | D795 |
+| E4086 | error | type_check | A function with a declared result can reach its end without returning | C2797 |
 | E5001 | error | arena_check | Value escapes arena scope | D770, D771, C2250 |
 | W5001 | warning | arena_check | Value may escape arena scope | n/s |
 | E5002 | error | arena_check | Unreachable code after return | -- |
@@ -146,13 +149,19 @@ source and `docs/reference/errors.md` by `python3 scripts/check_error_codes.py
 | E9033 | error | codegen | Circular package dependency | n/s |
 | E9034 | error | codegen | Two manifests give one package different sources | n/s |
 | E9035 | error | codegen | A package's modules could not be built | n/s |
-| E9036 | error | codegen | A construct the language specifies is not yet implemented by this compiler | C2350 |
+| E9036 | error | codegen | A construct the language specifies is not yet implemented by this compiler | D810 |
 | E9037 | error | codegen | `--fmt` / `--pretty` / `--expand` declined; source echoed unchanged | C2632, C2636, C2694 |
 | E9038 | error | codegen | `--fmt` / `--pretty` declined; a line comment cannot be kept | C2637 |
+| E9039 | error | codegen | `--compress` refused: the input is not JSON records | C2771, C585, C673, C2693 |
+| E9040 | error | codegen | `--decompress` refused: the input is not what `--compress` writes | C2771, C2772, C585, C2693 |
+| E9041 | error | codegen | `--compress` / `--decompress`: these arguments do not go together | C2771 |
+| E9042 | error | codegen | `--compress` / `--decompress` could not read, write or allocate | C2771 |
 
 **Legend:** `--` = no dedicated conformance test yet (code is exercised by compiler but not by a D/G-series test); `n/s` = not surveyed for this table — see `docs/reference/errors.md`.
 
 Codes **E2036**, **E4040**, **E4041**, **E4042** are defined in headers but not yet emitted by any `diag_emit` call -- they are reserved for planned functionality.
+
+Retired, and never reused: **E4081**.
 
 <!-- END error-code table -->
 
@@ -685,7 +694,7 @@ conflicts within a single compilation unit.
 | **Stage** | name_resolution |
 | **Severity** | error |
 | **Message** | `identifier '<name>' is not declared`, with `; the closest declared name is '<other>'` when one name in scope is close |
-| **Fix field** | present for an old spelling of a renamed stdlib type (`"did you mean '$dberr'?"`, story 127.251) and as a note for a keyword of another language (`return`, `var`, ...); never a similar name in scope (story 127.642) |
+| **Fix field** | present for an old spelling of a renamed stdlib type (`"did you mean '$dberr'?"`, story 127.251); never a similar name in scope (story 127.642) nor a note for a keyword of another language (`return`, `var`, ...): the message gives those (story 127.707) |
 | **Conformance test** | D099, D840-D843, C537, C2686 |
 
 **Notes:** A reference to an identifier that does not exist in any enclosing
@@ -723,6 +732,35 @@ is not E3012.
 m=test;
 f=bad():i64{<1};
 f=bad():i64{<2};
+```
+
+---
+
+### E3014 -- Type name declared by more than one import
+
+| Field | Value |
+|-------|-------|
+| **Code** | E3014 |
+| **Stage** | name_resolution |
+| **Severity** | error |
+| **Message** | `type '$<name>' is ambiguous: more than one import declares it; name it as '<alias>.$<name>' or '<alias>.$<name>'` |
+| **Fix field** | absent |
+| **Conformance test** | C2700 |
+
+**Notes:** A type is its module and its name (semantics.md §1.3, story
+127.714). A bare `$name` this module does not declare, and two or more of its
+imports do, has no one meaning. Before 127.714 it took whichever interface
+was read first, and a field read used that layout for a value of the other.
+No `fix`: which type is meant is the author's to say. A module's own
+declaration of the name takes precedence over its imports', without a
+diagnostic.
+
+**Example trigger** (`shop.item` and `shop.order` each declare `t=$res{..}`):
+```text
+m=test;
+i=p:shop.item;
+i=q:shop.order;
+f=total(r:$res):i64{<r.code};
 ```
 
 ---
@@ -779,7 +817,7 @@ f=bad():i64{if 1{<1}el{<0}};
 | **Severity** | error |
 | **Message** | `non-exhaustive match: missing arm for 'true'` or `...for 'false'`; `non-exhaustive match: missing variant(s) '<v>', ...` |
 | **Fix field** | absent |
-| **Conformance test** | C2351 |
+| **Conformance test** | C2351, C2733 |
 
 **Notes:** A `match` expression over a `bool` scrutinee must cover both `true`
 and `false`. If either arm is missing, this error is emitted (potentially twice,
@@ -797,6 +835,10 @@ type is a sum (`mt file.read(p){$ok:v ..;$err:e mt e {..}}` must list every
 has no wildcard arm; an `$err:e` arm that does not match on `e` covers the
 whole error side. The message names the missing variants; there is no `fix`,
 since what each arm should do is not decidable.
+
+A match on a fallible result whose arms name error variants only is E4010 for
+the missing `$ok` arm, whether or not its value is used (story 127.721).
+Conformance: C2733.
 
 **Example trigger:**
 ```text
@@ -822,6 +864,17 @@ one arm returns `i64` and another returns `$str`, this error fires. An integer
 literal arm that fits its siblings' narrower integer type adopts it (story
 127.632): `mt e{$a:n n;$b:m 0}` with `n:i32` is an `i32`; `3000000000` in that
 arm is E4011. Conformance: C2652.
+
+An `$err:e` binding has the matched call's error type (stories 127.585,
+127.702), so `let q=mt f() {$ok:v v;$err:e e}` with an `i64` ok value is
+E4011, in a nested match or an `if` branch as well. A match returned from a
+function of that error type is the exception: there `$err:e e` raises. An
+`$err` arm that is a call is compared as any arm is (story 127.724), also one
+whose scalar type only the call states (`m.getor(k;1)`, `xs.contains(v)`,
+`s.toint(x)!$e`), in an `if` branch too. Branches yielding fallible values of two
+error types are inconsistent (story 127.725). A match
+standing as a statement discards its arms' values and is not compared.
+Conformance: C2703, C2734.
 
 The same rule covers the two tails of an expression-`if` (spec v0.4 §C: "the
 two tails must have the same type"; story 138.22). There the message reads
@@ -935,7 +988,7 @@ f=b():i64{<a(1;2)};
 | **Stage** | type_check |
 | **Severity** | error |
 | **Message** | `module '<path>' has no exported member '<member>'` (a `std.*` module: `... has no member '<member>': neither the interface nor the runtime declares it ...`) |
-| **Fix field** | present only for a near miss (`"did you mean '<alias>.<member>'?"`, story 127.122); otherwise absent (127.243: the generic "check the module's interface for the correct member name" was advice, not a rewrite) |
+| **Fix field** | absent: a close member is a guess, so the message names it (`; the closest one is '<alias>.<member>'`, stories 127.122, 127.707) |
 | **Conformance test** | D093, C038, C219, T002 |
 
 **Notes:** Story 136.1. A call `alias.member(...)` names a member the

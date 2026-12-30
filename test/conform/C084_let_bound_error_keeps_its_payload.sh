@@ -101,7 +101,7 @@ EXPECTED='sum let: small 77
 sum later: big 1099
 rec let: 5first
 rec later: 9second
-toml let: line 1: syntax error
+toml let: line 1: missing value
 reassigned: second
 direct: small 77
 loop: 350'

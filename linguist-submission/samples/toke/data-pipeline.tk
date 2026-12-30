@@ -41,7 +41,7 @@ f=buildreport(target:$str;total:i64;cnt:i64):$str{
 };
 
 f=run(csvpath:$str;col:i64;target:$str;outpath:$str):i64!$err{
-  let raw=file.read(csvpath)!$err;
+  let raw=mt file.read(csvpath){$ok:v v;$err:e <$err{code:1}};
   let allrows=str.split(raw; "\n");
   let datarows=mut.0;
   lp(let i=1;i<allrows.len;i=i+1){
@@ -51,7 +51,7 @@ f=run(csvpath:$str;col:i64;target:$str;outpath:$str):i64!$err{
   let matched=countmatches(allrows; col; target);
   let report=buildreport(target; datarows; matched);
   log.info(report;@());
-  file.write(outpath; report)!$err;
+  mt file.write(outpath; report){$ok:v v;$err:e <$err{code:2}};
   log.info(str.concat("report written to "; outpath);@());
   < 0
 };

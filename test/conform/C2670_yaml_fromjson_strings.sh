@@ -31,6 +31,8 @@
 # case of groups 1, 3 and 5 fails, and in group 4 all but {}, [1] and [""]
 # (29 failures, 5 passed; group 2 passes).
 #
+# 127.704: yaml.tojson is $str!$yamlerr; the program matches it.
+#
 # Story: 127.640
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -62,7 +64,7 @@ f=main():i64{
   let mode=os.getenv("C2670_MODE");
   let j=mt file.read(os.getenv("C2670_IN")) {$ok:s s;$err:e ""};
   if(mode=="yaml"){io.print(conv(j))};
-  if(mode=="json"){io.print(yaml.tojson(conv(j)))};
+  if(mode=="json"){io.print(mt yaml.tojson(conv(j)) {$ok:s s;$err:e "ERR"})};
   if(mode=="read"){
     let d="{\"q\\\"k\":\"x\\ny\",\"a: b\":7,\"42\":\"\\u00e9\",\"plain\":\"it's\",\"\":\"e\",\"xs\":[\"a: b\",\"\\t\",\"z\"]}";
     io.println("1[\(get(d;"q\"k"))]");
@@ -170,7 +172,7 @@ for j in '[]' '{}' '[1]' '[""]'; do
 done
 python3 -c 'print("{\"" + "k" * 1100 + "\":1,\"a: " + "k" * 1100 + "\":\"x\"}", end="")' > long.json
 if [ "$(C2670_MODE=json C2670_IN=long.json tk_run ./p 2>&1)" = "$(cat long.json)" ]; then
-    pass "std.yaml reads back keys of 1,100 characters (YAML itself allows 1,024: 127.706)"
+    pass "std.yaml reads back keys of 1,100 characters (explicit keys: 127.706)"
 else fail "std.yaml reads back keys of 1,100 characters"; fi
 if python3 -c 'import yaml' 2>/dev/null; then
     for d in seq map nest; do

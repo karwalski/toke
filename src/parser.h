@@ -75,7 +75,7 @@ typedef enum {
     NODE_SCOPE_STMT,      /* sc { ... } structured concurrency block (story 76.1.1b) */
     NODE_SPAWN_EXPR,      /* spawn expr inside sc block (story 76.1.1b); since
                            * 127.569 only `spawn &f` / `spawn g` / `spawn fn..`, the
-                           * withdrawn form ADR-0017 D7.2 keeps recognising;
+                           * withdrawn form, always E2038 (127.572);
                            * since 127.603 `spawn &f` is built by names.c */
     /* 127.569 (ADR-0017 S2).  Appended, never inserted: a .tkir stores the
      * kind as its number (src/tkir_ast.c), so earlier kinds keep theirs. */
@@ -120,6 +120,10 @@ struct Node {
      * single source of truth that codegen will consume, replacing the
      * string-heuristic shadow inferencer in llvm.c. */
     struct Type *rtype;
+    /* 127.773: a match on a number an array's `.get(i)` gave.  Set by the
+     * checker for the emitter: such a match takes `$ok`, whatever the number,
+     * since a `.get` past the end has already stopped (RT003). */
+    int      found;
 };
 
 /*

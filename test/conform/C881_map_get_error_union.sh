@@ -100,15 +100,15 @@ rejects v11 'a user g():i64!$e passed as an i64' "expected 'i64', got 'i64!\$e'"
 clean c1 'mt on a bool-valued lookup with $ok/$err arms is exhaustive' \
   "m=c1;${H}f=main():i64{let bm=@(\"t\":true);let x=mt bm.get(\"t\"){\$ok:v 1;\$err:e 2};<x};"
 clean c2 '! on a lookup inside a T!E function' \
-  "m=c2;${H}f=k(m:@(\$str:i64)):i64!\$e{let x=m.get(\"a\")!\$e;<x+1};f=main():i64{<0};"
+  "m=c2;${H}f=k(m:@(\$str:i64)):i64!\$none{let x=m.get(\"a\")!\$none;<x+1};f=main():i64{<0};"
 clean c3 'getor, mt into an annotation, and ! on a std T!E' \
   "m=c3;${H}f=k(s:\$str):i64!\$e{<str.toint(s)!\$e};f=main():i64{${M}let x=m.getor(\"a\";0)+1;let n:i64=mt str.toint(\"3\"){\$ok:v v;\$err:e 0};<x+n};"
 
 # ── and runs on the error channel ────────────────────────────────────────
 runs r1 '! on a lookup: a stored 0 or false is a hit, a miss re-raises' '1 -1 1 2 ' \
   "m=r1;${H}
-f=k(m:@(\$str:i64);key:\$str):i64!\$e{let x=m.get(key)!\$e;<x+1};
-f=kb(m:@(\$str:bool);key:\$str):bool!\$e{<m.get(key)!\$e};
+f=k(m:@(\$str:i64);key:\$str):i64!\$none{let x=m.get(key)!\$none;<x+1};
+f=kb(m:@(\$str:bool);key:\$str):bool!\$none{<m.get(key)!\$none};
 f=main():i64{
   let m=@(\"a\":0);let bm=@(\"f\":false);
   io.println(\"\\(mt k(m;\"a\"){\$ok:v v;\$e:e 0-1}) \\(mt k(m;\"z\"){\$ok:v v;\$e:e 0-1})\");

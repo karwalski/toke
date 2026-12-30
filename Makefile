@@ -135,15 +135,13 @@ CFLAGS += $(EXTRA_CFLAGS)
 CMARK_SRCS  = $(filter-out stdlib/vendor/cmark/src/main.c, \
                 $(wildcard stdlib/vendor/cmark/src/*.c))
 CMARK_FLAGS = -Istdlib/vendor/cmark/src -Wno-pedantic
-TOML_SRCS   = stdlib/vendor/tomlc99/toml.c
-TOML_FLAGS  = -Istdlib/vendor/tomlc99
+TOML_SRCS   = stdlib/vendor/tomlc17/tomlc17.c
 
-# 127.439: the C test targets that link vendored C (cmark, tomlc99) compile
+# 127.439: the C test targets that link vendored C (cmark, tomlc17) compile
 # it to objects of its own WITHOUT -Werror.  The vendored code is not ours
 # to edit (cppcheck excludes it for the same reason), and recent glibc
 # turns bsearch/strchr into const-preserving C23 macros that it trips
-# (discarded-qualifiers), or a forced include would collide with toml.c's
-# own _POSIX_C_SOURCE.  Our sources in the same targets keep -Werror.
+# (discarded-qualifiers).  Our sources in the same targets keep -Werror.
 VENDOR_CFLAGS     = $(filter-out -Werror,$(CFLAGS))
 VENDOR_TEST_OBJ   = test/stdlib/vendor-obj
 CMARK_TEST_OBJS   = $(patsubst stdlib/vendor/%.c,$(VENDOR_TEST_OBJ)/%.o,$(CMARK_SRCS))
@@ -151,19 +149,19 @@ TOML_TEST_OBJS    = $(patsubst stdlib/vendor/%.c,$(VENDOR_TEST_OBJ)/%.o,$(TOML_S
 $(VENDOR_TEST_OBJ)/cmark/%.o: stdlib/vendor/cmark/%.c
 	@mkdir -p $(dir $@)
 	$(CC) $(VENDOR_CFLAGS) $(CMARK_FLAGS) -c -o $@ $<
-$(VENDOR_TEST_OBJ)/tomlc99/%.o: stdlib/vendor/tomlc99/%.c
+$(VENDOR_TEST_OBJ)/tomlc17/%.o: stdlib/vendor/tomlc17/%.c
 	@mkdir -p $(dir $@)
-	$(CC) $(VENDOR_CFLAGS) $(TOML_FLAGS) -c -o $@ $<
+	$(CC) $(VENDOR_CFLAGS) -c -o $@ $<
 
 # ── Story 127.85: vendored-source preflight ──────────────────────────────────
-# stdlib/vendor/{cmark,tomlc99} are tracked in this repository (see
+# stdlib/vendor/{cmark,tomlc17} are tracked in this repository (see
 # stdlib/vendor/README.md).  If they are ever absent, every std.toml / std.md
 # compile fails at the clang stage as an opaque E9003 that names neither the
 # dependency nor the reason.  Stop here instead, by name.
 # 135.1 adds miniz, which backs std.zip; src/stdlib/zip.c #includes miniz.c
 # directly, so a missing checkout fails as a clang "file not found" instead.
-VENDOR_SENTINELS = stdlib/vendor/tomlc99/toml.c \
-                   stdlib/vendor/tomlc99/toml.h \
+VENDOR_SENTINELS = stdlib/vendor/tomlc17/tomlc17.c \
+                   stdlib/vendor/tomlc17/tomlc17.h \
                    stdlib/vendor/cmark/src/cmark.c \
                    stdlib/vendor/cmark/src/cmark.h \
                    stdlib/vendor/cmark/src/cmark_export.h \
@@ -171,7 +169,7 @@ VENDOR_SENTINELS = stdlib/vendor/tomlc99/toml.c \
                    stdlib/vendor/miniz/miniz.c \
                    stdlib/vendor/miniz/miniz.h
 
-SRCS    = src/lexer.c src/parser.c src/names.c src/types.c \
+SRCS    = src/lexer.c src/parser.c src/names.c src/typeid.c src/types.c \
           src/arena.c src/ir.c src/llvm.c src/diag.c src/config.c src/fmt.c src/progress.c \
           src/sourcemap.c src/ast_json.c src/pyview.c src/migrate.c src/companion.c src/sha256.c src/compress.c \
           src/stdlib_deps.c src/stdlib_tables.c src/glue_gen.c src/lint.c src/tkir.c src/tkir_ast.c \
@@ -272,7 +270,7 @@ BUILD_ENV = SOURCE_DATE_EPOCH=$(SOURCE_DATE_EPOCH)
 RUN_TEST_TIMEOUT ?= 180
 RUN_TEST = $(CURDIR)/test/run_test.sh $(RUN_TEST_TIMEOUT)
 
-.PHONY: all vendor-check clean lint lint-nonhost lint-file lint-report conform conform-sh conform-check build-all ci check-docs check-doc-patterns render-tki-quarantine render-stdlib-doc-quarantine render-stdlib-internal render-stdlib-signatures check-tki-names check-index check-index-all check-patterns check-min-fmt render-patterns pin-mustmerge check-gbnf bench-gbnf check-grammar-artefacts bench-mask-cost bench-mask-cost-check bench-mask-cost-mutation check-error-codes check-glue-core check-core-reach check-parallel-stdlib check-metrics check-canonical check-claims-all clean-cross diff-codegen diff-codegen-record diff-tkir diff-tkir-run test-codegen test-e2e test-companion test-companion-diff test-migrate verify-ir stress test-stdlib test-stdlib-process test-stdlib-ambient test-stdlib-env test-stdlib-crypto test-stdlib-auth test-stdlib-time test-stdlib-test test-stdlib-log test-stdlib-coverage test-stdlib-dataframe test-stdlib-analytics bench repro-check test-compress test-compress-stream test-compress-schema \
+.PHONY: all vendor-check clean lint lint-nonhost lint-file lint-report conform conform-sh conform-check build-all ci check-docs check-doc-patterns render-tki-quarantine render-stdlib-doc-quarantine render-stdlib-internal render-stdlib-signatures check-tki-names check-index check-index-all check-patterns check-min-fmt render-patterns pin-mustmerge check-gbnf bench-gbnf check-grammar-artefacts bench-mask-cost bench-mask-cost-check bench-mask-cost-mutation check-error-codes check-glue-core check-core-reach check-parallel-stdlib check-metrics check-canonical check-claims-all clean-cross diff-codegen diff-codegen-record diff-tkir diff-tkir-run test-codegen test-e2e test-companion test-companion-diff test-migrate verify-ir stress test-stdlib test-stdlib-process test-stdlib-ambient test-stdlib-env test-stdlib-crypto test-stdlib-auth test-stdlib-time test-stdlib-test test-stdlib-log test-stdlib-coverage test-stdlib-dataframe test-stdlib-analytics bench repro-check test-compress test-compress-schema \
 	test-stdlib-encoding test-stdlib-encrypt test-stdlib-ws test-stdlib-sse test-stdlib-router \
 	test-stdlib-template test-stdlib-csv test-stdlib-math test-stdlib-llm test-stdlib-llm-tool \
 	test-stdlib-chart test-stdlib-html test-stdlib-dashboard test-stdlib-svg test-stdlib-canvas \
@@ -308,7 +306,7 @@ vendor-check:
 	  echo "" >&2; \
 	  for f in $$missing; do echo "  missing: $$f" >&2; done; \
 	  echo "" >&2; \
-	  echo "  cmark backs std.md, tomlc99 backs std.toml and miniz backs" >&2; \
+	  echo "  cmark backs std.md, tomlc17 backs std.toml and miniz backs" >&2; \
 	  echo "  std.zip.  tkc compiles these .c files directly into every binary" >&2; \
 	  echo "  that imports those modules, so" >&2; \
 	  echo "  without them any such program fails at the clang stage with an" >&2; \
@@ -680,9 +678,6 @@ test-migrate: $(BIN)
 
 test-compress: $(BIN)
 	@bash test/compress/compress_placeholder.sh
-
-test-compress-stream: $(BIN)
-	@bash test/compress/compress_stream.sh
 
 test-compress-schema: $(BIN)
 	@bash test/compress/compress_schema.sh
@@ -1160,7 +1155,7 @@ TEST_CI_GREEN = \
 	test-stdlib-http-leak test-stdlib-http-route-param-leak \
 	test-stdlib-http-tls \
 	test-companion test-companion-diff test-migrate \
-	test-compress test-compress-stream test-compress-schema \
+	test-compress test-compress-schema \
 	test-standalone-check \
 	test-stdlib-http-cookies test-stdlib-http-multipart \
 	test-stdlib-http-form test-stdlib-log test-stdlib-coverage \
@@ -1258,12 +1253,10 @@ TEST_CI_UNMEASURED = test-stdlib-mdns test-standalone
 #   base/sub/sub/, which did not exist, unchecked, so file_listall rightly
 #   found one file where the test expected three. 127.260 fixed the TEST
 #   (paths, and the writes are now asserted); promoted.
-#   test-compress-schema was listed here as "22/23; CSV compression ratio
-#   over threshold". The CSV parser re-read each line end as empty fields,
-#   padding the header and every row to 32 columns (a heap overflow past
-#   main.c's ilen*4+128 buffer on short rows), and the 85 % bound was one
-#   the size-neutral TK:CSV form cannot meet. 127.675 fixed the parser and
-#   checks no-expansion instead; promoted.
+#   test-compress-schema was listed here for a CSV compression ratio it could
+#   not meet. 127.675 fixed the CSV parser behind it and promoted the test;
+#   131.168 removed CSV, and the test now checks the form of JSON records and
+#   its exact size, growth included.
 #   test-stdlib-http was listed here as "exits 1 with no diagnostic inside
 #   http_get()". The diagnostic was CAP001 (net not granted; the harness
 #   never called tk_cap_init), and behind it sat two stale assertions of
@@ -2331,14 +2324,14 @@ test-stdlib-md: $(CMARK_TEST_OBJS)
 	$(RUN_TEST) ./test/stdlib/test_md
 
 test-stdlib-toml: $(TOML_TEST_OBJS)
-	$(CC) $(CFLAGS) $(TOML_FLAGS) -o test/stdlib/test_toml \
+	$(CC) $(CFLAGS) -o test/stdlib/test_toml \
 	    test/stdlib/test_toml.c src/stdlib/toml.c src/stdlib/file.c src/stdlib/str.c $(TOML_TEST_OBJS) -lpthread
 	$(RUN_TEST) ./test/stdlib/test_toml
 
 # Story 127.67: the std.toml wrappers must distinguish a value of false/0
 # from an error, and a missing section must not resolve to its parent.
 test-stdlib-toml-glue: $(TOML_TEST_OBJS)
-	$(CC) $(CFLAGS) $(TOML_FLAGS) -DTK_TEST_REAL_RUNTIME -o test/stdlib/test_toml_glue \
+	$(CC) $(CFLAGS) -DTK_TEST_REAL_RUNTIME -o test/stdlib/test_toml_glue \
 	    test/stdlib/test_toml_glue.c src/stdlib/toml.c src/stdlib/file.c src/stdlib/str.c src/stdlib/toml_glue.c \
 	    src/stdlib/capabilities.c src/stdlib/tk_runtime.c src/stdlib/args.c $(TOML_TEST_OBJS) -lpthread
 	$(RUN_TEST) ./test/stdlib/test_toml_glue
@@ -2572,7 +2565,7 @@ fuzz-yaml:
 # 127.295: file.c reads with tk_strlen; -DTK_STR_NO_HEAP keeps that inline
 # (strlen) with no sealed-heap state to link, as for fuzz-json.
 fuzz-toml:
-	$(call fuzz_build_rule,toml,test/fuzz/fuzz_toml.c src/stdlib/toml.c src/stdlib/file.c $(TOML_SRCS),$(TOML_FLAGS) -DTK_STR_NO_HEAP -lpthread)
+	$(call fuzz_build_rule,toml,test/fuzz/fuzz_toml.c src/stdlib/toml.c src/stdlib/file.c $(TOML_SRCS),-DTK_STR_NO_HEAP -lpthread)
 # 127.295: toon.c's producers seal (tks_dup), so str.c links; -DTK_STR_NO_HEAP
 # builds its malloc fallback, as for fuzz-yaml.
 fuzz-toon:

@@ -246,20 +246,20 @@ its 4096-byte buffer (`DAT-05`).
 
 ```
 let sql=str.concat("SELECT id,title FROM posts WHERE slug='", str.concat(slug, "'"));
-let rows=db.many(sql;@())!$err;
+let rows=db.many(sql;@())!$dberr;
 ```
 
 **Do** — bind it:
 
 ```
-let rows=db.many("SELECT id,title FROM posts WHERE slug=?"; @(slug))!$err;
+let rows=db.many("SELECT id,title FROM posts WHERE slug=?"; @(slug))!$dberr;
 ```
 
 Insert/update the same way, as `ooke`'s store already does correctly:
 
 ```
 db.exec("INSERT INTO content(title,type,body,slug) VALUES(?,?,?,?)";
-        @(content.title;content.type;content.body;content.slug))!$storeerr;
+        @(content.title;content.type;content.body;content.slug))!$dberr;
 ```
 
 ### Identifiers cannot be parameterized — allowlist them
@@ -278,10 +278,10 @@ let sql=str.concat("SELECT id,slug,title,type,body FROM "; contenttype);
 **Do** — map the request value to an allowlisted identifier:
 
 ```
-f=tablefor(kind:$str):$str!$storeerr{
-  if(str.eq(kind;"page")){<"content_page"}el{};
-  if(str.eq(kind;"post")){<"content_post"}el{};
-  <(file.listall("")!$storeerr)   // reject: unknown type
+f=tablefor(kind:$str):$str!$str{
+  if(str.eq(kind;"page")){<"content_page"};
+  if(str.eq(kind;"post")){<"content_post"};
+  <$err("unknown content type")
 };
 ```
 
@@ -402,7 +402,7 @@ process.exec(str.concat("convert ", str.concat(filename, " out.png")));
 **Do** — use `process.spawn` with an explicit argv; no shell, no interpolation:
 
 ```
-process.spawn("convert"; @(filename; "out.png"))!$err;
+process.spawn(@("/usr/bin/convert"; filename; "out.png"))!$processerr;
 ```
 
 Caveats even with `spawn`:
@@ -426,19 +426,19 @@ containment primitives on their own. File open/read/write/copy follow symlinks
 
 ```
 let p=path.join(root; userpath);   // userpath="../../etc/passwd" escapes root
-let data=file.read(p)!$err;
+let data=file.read(p)!$fileerr;
 ```
 
 **Do** — validate the untrusted component to a strict allowlist, reject any `/`,
 `..`, `.`, or NUL, then join:
 
 ```
-f=safechild(root:$str;name:$str):$str!$err{
-  if(str.len(name)=0){<(file.read("")!$err)}el{};
-  if(str.len(name)>128){<(file.read("")!$err)}el{};
-  if(str.indexof(name;"/")>=0){<(file.read("")!$err)}el{};
-  if(str.indexof(name;"..")>=0){<(file.read("")!$err)}el{};
-  if(str.startswith(name;".")){<(file.read("")!$err)}el{};   // no dotfiles
+f=safechild(root:$str;name:$str):$str!$str{
+  if(str.len(name)==0){<$err("empty name")};
+  if(str.len(name)>128){<$err("name too long")};
+  if(str.indexof(name;"/")>=0){<$err("not a plain name")};
+  if(str.indexof(name;"..")>=0){<$err("not a plain name")};
+  if(str.startswith(name;".")){<$err("no dotfiles")};
   <path.join(root;name)
 };
 ```

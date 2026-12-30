@@ -145,7 +145,8 @@ int64_t tk_vecstore_close_w(int64_t store) {
      * take fs.write -- a read-only consumer closes without the grant. */
     if (vecstore_dirty(vs))
         TK_REQUIRE_PATH(TK_CAP_FS_WRITE, vecstore_datadir(vs));   /* 138.19 */
-    (void)tk_handle_drop(vs);   /* 138.61: and its collections */
+    /* 138.61: and its collections; 127.746: 0 when another task closed it */
+    if (!tk_handle_drop(vs)) return 0;
     /* 138.64: not vecstore_close -- the shells stay allocated, so a later
      * vecstore.open or vecstore.collection never gets this address back and
      * a closed handle stays the null handle. */

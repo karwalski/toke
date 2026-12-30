@@ -595,14 +595,14 @@ i=json:std.json;
 ```
 t=$config{host:$str;port:i64;debug:bool};
 
-f=save(c:$config;path:$str):void!$apperr{
+f=save(c:$config;path:$str):void!$fileerr{
   let data=json.enc(c);
-  file.write(path;data)!$apperr;
+  file.write(path;data)!$fileerr;
 };
 
-f=load(path:$str):$config!$apperr{
-  let data=file.read(path)!$apperr;
-  let cfg=json.dec(data)!$apperr;
+f=load(path:$str):$config!$jsonerr{
+  let data=mt file.read(path) {$ok:v v;$err:e "{}"};   // no file: an empty config
+  let cfg=json.dec(data)!$jsonerr;
   <cfg;
 };
 ```
@@ -618,7 +618,7 @@ RFC 4180 CSV parser with streaming reader and writer. Handles quoted fields, emb
 **Example: read a CSV file**
 
 ```
-let rows=csv.parse(file.read("data.csv")!$apperr);
+let rows=csv.parse(file.read("data.csv")!$fileerr);
 lp(let i=0;i<rows.len;i=i+1){
   let row=rows.get(i);
   io.println(row.get(0)+" -- "+row.get(1));

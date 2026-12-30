@@ -2607,6 +2607,7 @@ TkHttpErr http_serve_workers(TkHttpRouter *r, const char *host,
     RespawnSlot rs[TK_MAX_WORKERS];                     /* 121.29 REL-07 */
     memset(rs, 0, sizeof rs);
     for (uint64_t i = 0; i < nworkers; i++) {
+        fflush(stdout);   /* 127.781: a worker that exits would print it again */
         pid_t pid = fork();
         if (pid < 0) {
             for (uint64_t j = 0; j < i; j++)
@@ -2689,6 +2690,7 @@ TkHttpErr http_serve_workers(TkHttpRouter *r, const char *host,
                 long now = http_now_ms();
                 rs[i].streak = 0;
                 respawn_started(&rs[i], now);
+                fflush(stdout);   /* 127.781: a worker that exits would print it again */
                 pid_t pid = fork();
                 if (pid < 0) {
                     g_worker_pids[i] = -1;
@@ -2754,6 +2756,7 @@ TkHttpErr http_serve_workers(TkHttpRouter *r, const char *host,
             for (uint64_t i = 0; i < nworkers; i++) {
                 if (!rs[i].respawn_at_ms || g_worker_pids[i] > 0 ||
                     now < rs[i].respawn_at_ms) continue;
+                fflush(stdout);   /* 127.781: a worker that exits would print it again */
                 pid_t pid = fork();
                 if (pid < 0) {
                     respawn_fork_failed(&rs[i], i, now);
@@ -2789,6 +2792,7 @@ TkHttpErr http_serve_workers(TkHttpRouter *r, const char *host,
             long d = respawn_delay(&rs[slot], now);
             g_worker_pids[slot] = -1;
             if (d > 0) { respawn_schedule(&rs[slot], slot, now, d); continue; }
+            fflush(stdout);   /* 127.781: a worker that exits would print it again */
             pid_t pid = fork();
             if (pid < 0) {
                 respawn_fork_failed(&rs[slot], slot, now);
@@ -3359,7 +3363,7 @@ static HttpClientResp err_resp_client(const char *msg, uint64_t code)
  * fields for a client the caller handed in.
  *
  * Open addressing with linear probing and backward-shift deletion, under a
- * mutex: std.task may run client calls on several threads. */
+ * mutex: `sc` tasks may run client calls on several threads. */
 static pthread_mutex_t      g_owned_mu = PTHREAD_MUTEX_INITIALIZER;
 static const HttpClient   **g_owned;       /* NULL = empty slot */
 static size_t               g_owned_cap;   /* 0 or a power of two */
@@ -7049,6 +7053,7 @@ TkHttpErr http_serve_tls_workers(TkHttpRouter *r, const char *host,
     RespawnSlot rs[TK_MAX_WORKERS];                     /* 121.29 REL-07 */
     memset(rs, 0, sizeof rs);
     for (uint64_t i = 0; i < nworkers; i++) {
+        fflush(stdout);   /* 127.781: a worker that exits would print it again */
         pid_t pid = fork();
         if (pid < 0) {
             for (uint64_t j = 0; j < i; j++) kill(tls_pids[j], SIGTERM);
@@ -7135,6 +7140,7 @@ TkHttpErr http_serve_tls_workers(TkHttpRouter *r, const char *host,
             for (uint64_t i = 0; i < nworkers; i++) {
                 if (!rs[i].respawn_at_ms || tls_pids[i] > 0 ||
                     now < rs[i].respawn_at_ms) continue;
+                fflush(stdout);   /* 127.781: a worker that exits would print it again */
                 pid_t pid = fork();
                 if (pid < 0) {
                     respawn_fork_failed(&rs[i], i, now);
@@ -7168,6 +7174,7 @@ TkHttpErr http_serve_tls_workers(TkHttpRouter *r, const char *host,
             long d = respawn_delay(&rs[slot], now);
             tls_pids[slot] = -1;
             if (d > 0) { respawn_schedule(&rs[slot], slot, now, d); continue; }
+            fflush(stdout);   /* 127.781: a worker that exits would print it again */
             pid_t pid = fork();
             if (pid < 0) {
                 respawn_fork_failed(&rs[slot], slot, now);

@@ -586,6 +586,9 @@ static void interp_reloc(Node *n, int delta, int line, int str_start, int str_co
     if (!n) return;
     n->tok_start += delta;
     n->start     += delta;
+    /* 127.714: the alias of `alias.$name` is a span of its own.  Left behind,
+     * the type was looked up under whatever text stood there. */
+    if (n->qual_len > 0) n->qual_start += delta;
     n->line       = line;
     n->col        = str_col + (n->tok_start - str_start);
     for (int i = 0; i < n->child_count; i++)
@@ -648,10 +651,21 @@ static void attach_interp(Parser *p, Node *sn)
             else if (c == '(') depth++;
             else if (c == ')') { depth--; if (depth == 0) break; }
         }
-        if (depth != 0) break;                      /* unbalanced — codegen reports it */
-
-        int elen = j - (i + 2);
-        if (elen <= 0) { i = j; continue; }         /* `\()` — nothing to resolve */
+        int elen = j - (i + 2), blank = 1;
+        for (int q = i + 2; q < j; q++)
+            if (raw[q] != ' ' && raw[q] != '\t' && raw[q] != '\n' && raw[q] != '\r') blank = 0;
+        /* 127.708: a segment is one expression.  An empty one printed nothing,
+         * and one not closed inside the literal was left to the build. */
+        if (depth != 0 || blank) {
+            diag_emit(DIAG_ERROR, E2002, sn->tok_start + i, sn->line,
+                      sn->col + i, depth != 0
+                      ? "the interpolation '\\(' is not closed inside this string"
+                      : "an interpolation '\\(..)' holds one expression, and this one is empty",
+                      "expected", "an expression", (const char *)NULL);
+            p->errs++;
+            if (depth != 0) break;
+            i = j; continue;
+        }
 
         int wrap_cap = elen + (int)sizeof(INTERP_WRAP) + 8;
         char *wrap = (char *)arena_alloc(p->a, wrap_cap);
@@ -670,8 +684,25 @@ static void attach_interp(Parser *p, Node *sn)
         Node *expr = NULL;
         if (tc > 0) {
             s_interp_depth++;
+            int errs = diag_error_count();
             expr = interp_unwrap(parse(toks, tc, wrap, p->a, PROFILE_DEFAULT));
             s_interp_depth--;
+            /* 127.708: a `;` or a closing bracket that ends the expression
+             * early: `\(k;x)` printed k and dropped the rest. */
+            int nest = 0;
+            for (int q = 0; q < tc && errs == diag_error_count(); q++) {
+                const Token *tk = &toks[q];
+                if (tk->start < INTERP_WRAP_LEN) continue;
+                if (tk->start >= INTERP_WRAP_LEN + elen) break;
+                if (tk->kind == TK_LPAREN || tk->kind == TK_LBRACE) nest++;
+                if (tk->kind == TK_RPAREN || tk->kind == TK_RBRACE) nest--;
+                if (nest >= 0 && !(nest == 0 && tk->kind == TK_SEMICOLON)) continue;
+                diag_emit(DIAG_ERROR, E2002, tk->start, tk->line, tk->col,
+                          "an interpolation '\\(..)' holds one expression, and this one goes on "
+                          "after it", "expected", "')'", (const char *)NULL);
+                p->errs++;
+                expr = NULL;
+            }
         }
         diag_rebase_pop();
 
@@ -754,11 +785,9 @@ static Node *parse_literal(Parser *p) {
  * and it is, and names.c (respawn_form) takes the withdrawn form `spawn &w`
  * from there when no declaration named `spawn` is in scope.
  *
- * Staging (ADR-0017 S2 of S5): the form still parses into NODE_SPAWN_EXPR,
- * which the shipped checker (E4081) and lowering handle, so programs that
- * use it keep compiling and behaving as before.  127.572 withdraws it: the
- * recogniser then reports the withdrawal.  Until then it stays limited to `sc` bodies,
- * where the old node is the only form the old lowering supports.
+ * 127.572: the form is withdrawn.  It still parses into NODE_SPAWN_EXPR so
+ * that the checker can report it as E2038 with the `sc` rewrite, whose
+ * `fix` depends on the operand's type; nothing lowers the node.
  */
 static int spawn_form(Parser *p) {
     if(!p->in_sc||peek(p)!=TK_IDENT||!teq(p,cur(p),"spawn")) return 0;

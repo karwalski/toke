@@ -43,6 +43,10 @@ typedef struct {
 
 /* ── Public API ─────────────────────────────────────────────────────── */
 
+/* 127.571 (ADR-0017 D6): a source file of this build starts an `sc` task, so
+ * every later resolution adds the pool (task.c, -lpthread) without an import. */
+void stdlib_deps_need_sc(void);
+
 /*
  * resolve_stdlib_deps — Given a SymbolTable (from resolve_imports),
  * collect only the stdlib .c files and linker flags needed.

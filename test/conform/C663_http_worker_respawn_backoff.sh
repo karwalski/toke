@@ -214,9 +214,8 @@ objs() {
             --cc "${CC}" --objects http -- "$@" 2> "${WORK}/linkset.err")" || return 1
     while IFS= read -r l; do LINK+=("$l"); done <<< "${LINKSET}"
 }
-VENDOR_TOML="${REPO_ROOT}/stdlib/vendor/tomlc99"
 
-CF=(-std=c99 -D_GNU_SOURCE -g -O1 -iquote "${S}" -I"${S}" -I"${VENDOR_TOML}")
+CF=(-std=c99 -D_GNU_SOURCE -g -O1 -iquote "${S}" -I"${S}")
 if ! objs "${CF[@]}"; then
     fail "plain: harness link set: $(head -c 400 "${WORK}/linkset.err")"
 elif ${CC} "${CF[@]}" -o "${WORK}/plain" "${WORK}/h.c" "${LINK[@]}" \
@@ -231,7 +230,7 @@ for d in /opt/homebrew/include /usr/local/include /usr/include; do
     [ -f "${d}/openssl/ssl.h" ] && { OSSL_INC="${d}"; break; }
 done
 CF=(-std=c99 -D_GNU_SOURCE -g -O1 -DTK_HAVE_OPENSSL -Wno-deprecated-declarations
-    -I"${OSSL_INC}" -iquote "${S}" -I"${S}" -I"${VENDOR_TOML}")
+    -I"${OSSL_INC}" -iquote "${S}" -I"${S}")
 if [ -z "${OSSL_INC}" ] || ! command -v openssl >/dev/null 2>&1; then
     echo "  SKIP: TLS supervisor -- no OpenSSL headers or openssl CLI on this host"
 elif ! openssl req -x509 -newkey rsa:2048 -keyout "${WORK}/key.pem" -out "${WORK}/cert.pem" \

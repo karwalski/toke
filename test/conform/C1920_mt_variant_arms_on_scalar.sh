@@ -194,7 +194,9 @@ f=main():i64{<h("aa")};'
 clean typenamed 'm=t;
 f=h(e:i64):i64{<mt e {$i64:v v}};
 f=main():i64{<h(3)};'
-clean mutscr 'm=t;
+# 127.768: a mut that only ever holds integers is judged as one.  --check passed
+# this and the build stopped with E9005.
+refused mutscr 2:40 i64 'm=t;
 f=main():i64{let e=mut.5; e=6; <mt e {$a:v 1;$b:v 2;$c:v 3}};'
 clean fallible 'm=t;
 i=str:std.str;

@@ -172,7 +172,7 @@ compiler binary:
 - LLVM is not linked into tkc. tkc runs `clang` as a separate program to compile and
   link user programs, so clang is a runtime requirement (docs/guide/install.md), not
   part of the archive or its SBOM.
-- The stdlib C sources and the vendored C sources (cmark, tomlc99, miniz) ship as
+- The stdlib C sources and the vendored C sources (cmark, tomlc17, miniz) ship as
   sources in the archive and are compiled into a user's program only when it imports
   the module they back. syft has no cataloger for C sources, so they do not appear in
   the SBOM; their versions and provenance are in `stdlib/vendor/README.md`.

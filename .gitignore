@@ -57,7 +57,7 @@ stress_chained_functions
 
 # ── Vendored third-party sources (stdlib/vendor) ────────────────────────────
 # These sources really ARE tracked, and must stay tracked: `tkc --out` compiles
-# stdlib/vendor/tomlc99/toml.c and stdlib/vendor/cmark/src/*.c directly into
+# stdlib/vendor/tomlc17/tomlc17.c and stdlib/vendor/cmark/src/*.c directly into
 # every binary that imports std.toml or std.md, so a clone missing them cannot
 # build those programs at all.  (Before story 127.85 the two directories were
 # ignored outright while this comment claimed the opposite — a fresh clone had
@@ -85,12 +85,12 @@ stdlib/vendor/cmark/src/*
 # main.c defines its own main(); the build filters it out, so it is not tracked.
 stdlib/vendor/cmark/src/main.c
 
-# tomlc99 — backs src/stdlib/toml.c
-!stdlib/vendor/tomlc99/
-stdlib/vendor/tomlc99/*
-!stdlib/vendor/tomlc99/LICENSE
-!stdlib/vendor/tomlc99/toml.c
-!stdlib/vendor/tomlc99/toml.h
+# tomlc17 — backs src/stdlib/toml.c
+!stdlib/vendor/tomlc17/
+stdlib/vendor/tomlc17/*
+!stdlib/vendor/tomlc17/LICENSE
+!stdlib/vendor/tomlc17/tomlc17.c
+!stdlib/vendor/tomlc17/tomlc17.h
 
 # miniz (single-file DEFLATE + zip reader) — backs src/stdlib/zip.c (135.1)
 !stdlib/vendor/miniz/

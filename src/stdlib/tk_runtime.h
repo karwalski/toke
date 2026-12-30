@@ -23,9 +23,9 @@
  * 1 = failed with no payload, anything else = a pointer to an error box).
  *
  * It is THREAD-LOCAL.  It was a plain global until 127.101, while both
- * llvm.c and the story text described it as thread-local, so two threads in
- * std.task raising errors clobbered each other's and the second caller read
- * the first's error (task.c's pool_worker calls a toke function pointer
+ * llvm.c and the story text described it as thread-local, so two tasks
+ * raising errors clobbered each other's and the second caller read
+ * the first's error (task.c's pool worker calls a toke function pointer
  * directly, so this was reachable, not theoretical).
  *
  * TK_TLS, not C11 `_Thread_local`: tk_runtime.c is built with
@@ -131,6 +131,15 @@ int64_t tk_err_rebox(int64_t v, int64_t nbytes);
 int64_t tk_err_copy(int64_t v, int64_t nbytes);
 void    tk_err_own(int64_t v, int64_t mask, int64_t is_sum);
 int64_t tk_err_own_str(int64_t v);
+/* 127.571 (ADR-0017 O3): take a copy of this thread's error state (the slot,
+ * and a malloc'd copy of the box when the slot points at it; the caller frees
+ * the copy), make a taken state this thread's own, and set the whole state
+ * aside around a task.  See tk_runtime.c. */
+int64_t tk_err_take(void **copy, int64_t *len);
+void    tk_err_put(int64_t slot, const void *copy, int64_t len);
+typedef struct { int64_t slot; void *buf; int64_t cap; int heap; } tk_err_saved;
+int     tk_err_push(tk_err_saved *sv);
+void    tk_err_pop(const tk_err_saved *sv);
 
 /* 127.102/127.241: format a raised error's message into a per-thread ring
  * slot that stays valid across the next 7 raises on the thread (tk_runtime.c).
@@ -224,16 +233,16 @@ void tk_clos_release(int64_t v);
  *     glue directly (std.vec), or an object C callbacks hand to toke.  An
  *     address-keyed kind must not gain a release call that frees it: a
  *     dropped address is accepted again once malloc reuses it (138.45
- *     review).  tls.close, vecstore.close and csv.close drop their records
- *     but keep them allocated (138.61, 138.64, 138.63), so the address is
- *     never reused.
+ *     review).  tls.close and vecstore.close drop their records but keep them
+ *     allocated (138.61, 138.64), so the address is never reused.
  * Registering an address again is idempotent (the same token, for a token
  * kind).  tk_handle_drop forgets one. */
 enum {
     TK_HK_PROCESS = 1, TK_HK_VEC = 2, TK_HK_STRBUF = 3, TK_HK_SECUREBUF = 4,
     TK_HK_PDFDOC = 5, TK_HK_XLSXBOOK = 6, TK_HK_ZIPARCHIVE = 7,
     TK_HK_TOMLVAL = 8, TK_HK_SVGELEM = 9, TK_HK_SVGDOC = 10,
-    TK_HK_TASKSCOPE = 11, TK_HK_LLMCLIENT = 12,
+    /* 11 was std.task's scope (withdrawn, 127.572) */
+    TK_HK_LLMCLIENT = 12,
     /* 138.61 / 138.50 */
     TK_HK_TLSCONN = 13, TK_HK_VECSTORE = 14, TK_HK_VECCOLL = 15,
     TK_HK_HTMLNODE = 16, TK_HK_HTTPSTREAM = 17, TK_HK_CANVAS = 18,
@@ -264,6 +273,12 @@ void   *tk_handle_addr(int kind, int64_t v);
 /* Forget p (any kind) and every view adopted with p as its owner.  1 when p
  * was registered. */
 int     tk_handle_drop(const void *p);
+/* 127.746: tk_handle_token and tk_handle_drop in one step, for a call that
+ * releases the object.  Of two tasks that release one token at the same
+ * moment, one gets the object and the other NULL; a lookup followed by a drop
+ * gave it to both, and both freed it.  An address-keyed kind has no token:
+ * its release goes ahead only if tk_handle_drop answered 1. */
+void   *tk_handle_take(int kind, int64_t tok);
 
 /* 138.61: a std record that a program may also write as a record literal
  * ($dbrow, $imgbuf, $httpclient) cannot be checked against the registry --

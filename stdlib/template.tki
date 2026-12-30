@@ -15,7 +15,7 @@
           "type": "str"
         }
       ],
-      "note": "Opaque compiled template handle. Slots are {{varname}} atoms that survive compress/decompress."
+      "note": "Opaque compiled template handle. Slots are {{varname}}."
     },
     {
       "kind": "type",
