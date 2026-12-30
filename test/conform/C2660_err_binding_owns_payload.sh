@@ -106,9 +106,9 @@ f=main():i64{
 };
 EOF2
 cat > want.txt <<'EOF2'
-[neg]bad[line 1: syntax error]
-[neg]bad[line 1: syntax error]
-[neg]bad[line 1: syntax error]
+[neg]bad[line 1: missing value]
+[neg]bad[line 1: missing value]
+[neg]bad[line 1: missing value]
 [neg]num[42]
 [neg]frac[2.25]
 [neg]lit 3 m103
@@ -123,9 +123,9 @@ cat > want.txt <<'EOF2'
 [neg]wide 3 1.5 6 j3 j4
 scalar 99 6
 str 99 t6
-[neg]ring line 1: syntax error
+[neg]ring line 1: missing value
 [neg]ringflat file.read: file not found: /nonexistent/c2660
-[neg]ringlet line 1: syntax error
+[neg]ringlet line 1: missing value
 EOF2
 if ! "${TKC}" --allow-all p.tk -o p >build.log 2>&1 || [ ! -x p ]; then
     echo "FAIL build"; head -c 900 build.log; echo; FAIL=$((FAIL + 1))

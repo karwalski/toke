@@ -279,7 +279,8 @@ int64_t tk_pdf_hastext_w(int64_t handle, int64_t page)
 /* pdf.close(doc:$pdfdoc) -> void — releases the document and its objects. */
 int64_t tk_pdf_close_w(int64_t handle)
 {
-    TkPdfDoc *doc = pdf_in(handle);   /* 138.45: closed once; a second close is refused */
-    if (doc) { tk_handle_drop(doc); pdf_close(doc); }
+    /* 138.45, 127.746: closed once; a second close is refused */
+    TkPdfDoc *doc = (TkPdfDoc *)tk_handle_take(TK_HK_PDFDOC, handle);
+    if (doc) pdf_close(doc);
     return 0;
 }

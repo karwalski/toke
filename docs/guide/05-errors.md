@@ -88,13 +88,13 @@ f=parseage(s:$str):i64!$parseerr{
 The `!` operator is the primary way to handle errors from callees. It propagates errors upward automatically:
 
 ```text
-f=getuser(id:u64):$user!$apierr{
-  let row=db.one("SELECT * FROM users WHERE id=?";@(id))!$apierr;
+f=getuser(id:u64):$user!$dberr{
+  let row=db.one("SELECT * FROM users WHERE id=?";@(id))!$dberr;
   <$user{id:row.u64("id");name:row.str("name")};
 };
 ```
 
-Here is what `!$apierr` does:
+Here is what `!$dberr` does:
 
 1. Call `db.one(...)` which returns a `$dbrow!$dberr` union
 2. If the result is `$ok(row)`: unwrap and continue, `row` gets the value
@@ -102,20 +102,28 @@ Here is what `!$apierr` does:
 
 The `!` operator makes error propagation concise. Without it, you would need a match expression to handle each fallible call. With `!`, one line handles the unwrap-or-propagate pattern.
 
+`!` passes the error on as it is; it does not convert it. The function must
+declare the callee's own error type, or a record with the same fields. Any
+other type cannot hold the error and is refused (E4076). To answer with an error
+of your own, match and return it:
+`mt db.one(..) {$ok:r r;$err:e <$apierr{$notfound:id}}`.
+
 ### Chaining propagation
 
-Multiple fallible calls can be chained, each with their own error mapping:
+Multiple fallible calls can be chained. Here `db` is a module of the program
+whose functions declare `$apierr`; `json.dec` fails with its own `$jsonerr`, so
+that error is matched and replaced:
 
 ```text
 f=handle(req:http.$req):http.$res!$apierr{
-  let body=json.dec(req.body)!$apierr;
+  let body=mt json.dec(req.body) {$ok:v v;$err:e <$apierr{$badrequest:"not json"}};
   let user=db.getuser(body.id)!$apierr;
   let updated=db.save(user)!$apierr;
   <http.$res.ok(json.enc(updated));
 };
 ```
 
-Each `!` is a potential early return. If any call fails, the function returns immediately with the mapped error. If all succeed, execution reaches the final return.
+Each `!` is a potential early return. If any call fails, the function returns immediately with that error. If all succeed, execution reaches the final return.
 
 ## Matching on errors for recovery
 

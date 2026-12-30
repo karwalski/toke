@@ -26,6 +26,7 @@
  * (diag_emit) and return 0 on success or -1 on any failure.
  */
 #include "names.h"
+#include "typeid.h"  /* 127.714: module-plus-name type identity */
 #include "stdlib_deps.h"   /* 127.42: std.* module existence gate */
 #include "types.h"        /* 137.4: E4033 — a type name is not a value */
 #include "tkc_limits.h"
@@ -410,6 +411,7 @@ int tk_edit_distance(const char *a, const char *b) {
 }
 
 static const char *find_closest_module(const char *seg) {
+    if (strlen(seg) < 3) return NULL;      /* two edits relate any two short names */
     const char *best = NULL;
     int best_dist = 3;
     for (int i = 0; s_known_modules[i] != NULL; i++) {
@@ -628,25 +630,25 @@ int resolve_imports(const Node *ast, const char *src,
          * (127.42): gate on the native-glue registry + the .tki interfaces. */
         if (strncmp(mpath, "std.", 4) == 0 || strcmp(mpath, "std") == 0) {
             const char *tail = (mpath[3] == '.') ? mpath + 4 : NULL;
+            /* 127.572 (ADR-0017 D7): std.task is withdrawn.  It resolves here
+             * so that the checker reports the import and every use of the
+             * alias in one run, each E2038 (types.c, withdrawn_*). */
+            if (tail && !strcmp(tail, "task")) {
+                if (st_push(out, alias, mpath, ver, 1) < 0) err = 1;
+                continue;
+            }
             if (!tail || std_module_exists(tail, sp_list, sp_count)) {
                 if (st_push(out, alias, mpath, ver, 1) < 0) err = 1;
                 continue;
             }
-            char msg[TKC_MAX_PATH + 128];
-            snprintf(msg, sizeof(msg),
-                     "standard-library module '%s' not found", mpath);
-            const char *suggestion = find_closest_module(tail);
-            if (suggestion && strcmp(suggestion, tail) != 0) {
-                /* Deterministic: a single closest known module name within
-                 * edit distance 2 (AGENTS §6 — `fix` only when unambiguous). */
-                char fix[256];
-                snprintf(fix, sizeof(fix), "did you mean 'std.%s'?", suggestion);
-                diag_emit(DIAG_ERROR, E2030, d->start, d->line, d->col,
-                          msg, "fix", fix, (const char *)NULL);
-            } else {
-                diag_emit(DIAG_ERROR, E2030, d->start, d->line, d->col,
-                          msg, "fix", (const char *)NULL);
-            }
+            char msg[TKC_MAX_PATH + 256];
+            const char *near = find_closest_module(tail);
+            /* 127.707: a similar name is a guess, so it is in the message and
+             * never the `fix` (AGENTS.md section 6, as 127.642). */
+            snprintf(msg, sizeof(msg), "standard-library module '%s' not found%s%s%s", mpath,
+                     near ? "; the closest one is 'std." : "", near ? near : "", near ? "'" : "");
+            diag_emit(DIAG_ERROR, E2030, d->start, d->line, d->col,
+                      msg, "fix", (const char *)NULL);
             err = 1;
             (void)st_push(out, alias, mpath, ver, 0);   /* err already set */
             continue;
@@ -1343,6 +1345,103 @@ const ImportedType *interface_type_lookup(const NameEnv *env, const char *name) 
     return NULL;
 }
 
+/* The whole of an open interface file, closed and NUL-terminated, or NULL. */
+static char *read_tki(FILE *f, long max) {
+    if (!f) return NULL;
+    fseek(f, 0, SEEK_END); long sz = ftell(f); fseek(f, 0, SEEK_SET);
+    char *buf = (sz > 0 && sz <= max) ? (char *)malloc((size_t)sz + 1) : NULL;
+    if (!buf) { fclose(f); return NULL; }
+    size_t rd = fread(buf, 1, (size_t)sz, f);
+    fclose(f);
+    buf[rd] = '\0';
+    return buf;
+}
+
+/* std.<tail>'s interface -- TKC_STDLIB_DIR points at src/stdlib, so the
+ * repo-root stdlib directory is ../../stdlib from it (as in llvm.c). */
+static char *read_std_tki(const char *tail) {
+    const char *env_dir = getenv("TKC_STDLIB_DIR");
+    const char *base = env_dir ? env_dir : TKC_STDLIB_DIR;
+    char path[TKC_MAX_PATH * 2];
+    snprintf(path, sizeof path, "%s/../../stdlib/%s.tki", base, tail);
+    return read_tki(fopen(path, "r"), 1000000);
+}
+
+/* The interface of an import found by its module path, dotted then with '/'
+ * for '.', in the current directory and then the -I directories. */
+static char *read_import_tki(const ImportEntry *ie,
+                             const char **search_paths, int search_path_count) {
+    char tki_rel[256], tki_slash[256];
+    snprintf(tki_rel, sizeof tki_rel, "%.250s.tki", ie->module_path);
+    snprintf(tki_slash, sizeof tki_slash, "%.250s", ie->module_path);
+    for (char *p = tki_slash; *p; p++) if (*p == '.') *p = '/';
+    memcpy(tki_slash + strlen(tki_slash), ".tki", 5);
+    FILE *tf = fopen(tki_rel, "r");
+    if (!tf) tf = fopen(tki_slash, "r");
+    for (int si = 0; si < search_path_count && !tf; si++) {
+        char sp_try[512];
+        snprintf(sp_try, sizeof sp_try, "%s/%s", search_paths[si], tki_rel);
+        tf = fopen(sp_try, "r");
+        if (!tf) {
+            snprintf(sp_try, sizeof sp_try, "%s/%s", search_paths[si], tki_slash);
+            tf = fopen(sp_try, "r");
+        }
+    }
+    return read_tki(tf, 64 * 1024);
+}
+
+/* The spellings `$name` and `name` give a built-in type (types.c resolve_type). */
+static int names_a_builtin_type(const char *nm, int len) {
+    static const char *const k_bt[] = {
+        "str", "i64", "i32", "i16", "i8", "u64", "u32", "u16", "u8", "f64", "f32",
+        "bool", "byte", "void", NULL
+    };
+    for (int i = 0; k_bt[i]; i++)
+        if ((int)strlen(k_bt[i]) == len && memcmp(k_bt[i], nm, (size_t)len) == 0) return 1;
+    return 0;
+}
+
+/*
+ * settle_type_identity (127.714) -- before any interface is recorded, tell
+ * the type table (typeid.h) every type name in reach and its module: the
+ * program's own `t=` declarations, its imports', and those of the std modules
+ * its std imports name (127.636).  Every reader of an interface then sees a
+ * type two modules declare under two spellings.
+ */
+static void settle_type_identity(const Node *ast, const char *src,
+                                 const SymbolTable *symtab,
+                                 const char **search_paths, int search_path_count) {
+    tid_begin();
+    for (int i = 0; i < ast->child_count; i++) {
+        const Node *d = ast->children[i];
+        if (d && d->kind == NODE_TYPE_DECL && d->child_count > 0 && d->children[0])
+            tid_declare_local(src + d->children[0]->tok_start, d->children[0]->tok_len);
+    }
+    TkiStdMods mods; mods.n = 0; mods.overflow = 0;
+    for (int i = 0; i < symtab->count; i++) {
+        const ImportEntry *ie = &symtab->entries[i];
+        if (!ie->resolved) continue;
+        char *buf = NULL;
+        if (strncmp(ie->module_path, "std.", 4) == 0) {
+            const char *tail = strrchr(ie->module_path, '.') + 1;
+            buf = read_std_tki(ie->module_path + 4);
+            (void)tki_std_mods_add(&mods, tail);
+        }
+        if (!buf) buf = read_import_tki(ie, search_paths, search_path_count);
+        tid_add_interface(ie->alias_name, ie->module_path, buf);
+        free(buf);
+    }
+    for (int i = 0; i < mods.n; i++) {   /* the list grows as it is walked */
+        char *buf = read_std_tki(mods.v[i]);
+        if (!buf) continue;
+        tki_std_mods_add_imports(&mods, buf);
+        char full[80]; snprintf(full, sizeof full, "std.%s", mods.v[i]);
+        tid_add_interface(NULL, full, buf);
+        free(buf);
+    }
+    tid_settle();
+}
+
 /*
  * record_interface_types (127.631) -- the type layouts of every std module
  * reached from the program's std imports through their interfaces' own
@@ -1361,25 +1460,16 @@ static void record_interface_types(NameEnv *env, Arena *arena,
         (void)tki_std_mods_add(&mods, tail + 1);
     }
     const int direct = mods.n;
-    const char *env_dir = getenv("TKC_STDLIB_DIR");
-    const char *base = env_dir ? env_dir : TKC_STDLIB_DIR;
     NameEnv via; memset(&via, 0, sizeof via);
     for (int i = 0; i < mods.n; i++) {   /* the list grows as it is walked */
-        char path[TKC_MAX_PATH * 2];
-        snprintf(path, sizeof path, "%s/../../stdlib/%s.tki", base, mods.v[i]);
-        FILE *f = fopen(path, "r");
-        if (!f) continue;
-        fseek(f, 0, SEEK_END); long sz = ftell(f); fseek(f, 0, SEEK_SET);
-        char *buf = (sz > 0 && sz <= 1000000) ? (char *)malloc((size_t)sz + 1) : NULL;
-        if (!buf) { fclose(f); continue; }
-        size_t rd = fread(buf, 1, (size_t)sz, f);
-        fclose(f);
-        buf[rd] = '\0';
+        char *buf = read_std_tki(mods.v[i]);
+        if (!buf) continue;
         tki_std_mods_add_imports(&mods, buf);   /* overflow: E9010, llvm.c */
         if (i >= direct) {
             const int from = via.itype_count;
-            tki_record_exports(&via, arena, NULL, buf);
             char full[80]; snprintf(full, sizeof full, "std.%s", mods.v[i]);
+            (void)tid_rewrite_buf(full, &buf);   /* 127.714 */
+            tki_record_exports(&via, arena, NULL, buf);
             for (int k = from; k < via.itype_count; k++)
                 via.itypes[k].via_module = arena_intern(arena, full,
                                                         (int)strlen(full));
@@ -1469,28 +1559,27 @@ static int resolve_node(const Node *node, const char *src,
                         Scope *scope, Arena *arena, int *had_error);
 
 /*
- * foreign_keyword_fix — return a fix suggestion if the identifier matches
- * a keyword from another language (Python, Go, JS, Rust, C).
- *
- * This complements the lexer-level W1020 warnings (story 83.1.x) by
- * catching foreign keywords at the name-resolution level, where they
- * have survived lexing as valid toke identifiers.
- *
- * Returns a static fix string, or NULL if the name is not a known
- * foreign keyword.  Story 84.1.11.
+ * foreign_keyword_note — how toke writes what a keyword of another language
+ * (Python, Go, JS, Rust, C) stands for, or NULL when `name` is none.
+ * Story 84.1.11.  127.707: E3011 says it in the message; it was the `fix`,
+ * and "use <expr; for return" is advice, not text to apply.
  */
-static const char *foreign_keyword_fix(const char *name) {
-    if (!strcmp(name, "def")) return "Python: use f=name():type{body};";
-    if (!strcmp(name, "return")) return "use <expr; for return";
-    if (!strcmp(name, "func")) return "Go: use f=name():type{body};";
-    if (!strcmp(name, "function")) return "JS: use f=name():type{body};";
-    if (!strcmp(name, "fn")) return "Rust: use f=name():type{body};";
-    if (!strcmp(name, "printf")) return "C: use io.println()";
-    if (!strcmp(name, "console")) return "JS: use io.println()";
-    if (!strcmp(name, "var")) return "use let x=mut.val; for mutable or let x=val; for immutable";
-    if (!strcmp(name, "const")) return "use let x=val;";
-    if (!strcmp(name, "null")) return "use 0 or empty struct";
-    if (!strcmp(name, "None")) return "use 0 or empty struct";
+static const char *foreign_keyword_note(const char *name) {
+    static const char *const note[][2] = {
+        { "def",      "a function is f=name(a:i64):i64{..};" },
+        { "func",     "a function is f=name(a:i64):i64{..};" },
+        { "function", "a function is f=name(a:i64):i64{..};" },
+        { "fn",       "a function is f=name(a:i64):i64{..};" },
+        { "return",   "a function returns with <expr;" },
+        { "printf",   "std.io prints, with io.println(..)" },
+        { "console",  "std.io prints, with io.println(..)" },
+        { "var",      "a variable is let x=mut.1; and one never reassigned let x=1;" },
+        { "const",    "a constant is let x=1;" },
+        { "null",     "0 stands for a null value" },
+        { "None",     "0 stands for a null value" },
+    };
+    for (size_t i = 0; i < sizeof note / sizeof note[0]; i++)
+        if (!strcmp(name, note[i][0])) return note[i][1];
     return NULL;
 }
 
@@ -1500,8 +1589,8 @@ static const char *foreign_keyword_fix(const char *name) {
  * Looks up the identifier's name (extracted from the source via
  * tok_start / tok_len) in the scope chain.  If not found, emits E3011
  * ("identifier is not declared") and sets *had_error.  If the name
- * matches a known foreign keyword, the fix field is populated with the
- * toke equivalent (story 84.1.11).
+ * matches a known foreign keyword, the message gives the toke equivalent
+ * (story 84.1.11).
  *
  * This is called for both NODE_IDENT and NODE_TYPE_IDENT nodes,
  * because toke treats type names and value names in the same namespace.
@@ -1747,15 +1836,20 @@ static int label_names_type(const Scope *scope, const char *nm, int len) {
     if (d && d->kind == DECL_TYPE) return 1;
     if (s_name_env)
         for (int i = 0; i < s_name_env->itype_count; i++) {
-            const char *tn = s_name_env->itypes[i].name;
-            if (tn && (int)strlen(tn) == len && memcmp(tn, nm, (size_t)len) == 0) return 1;
+            char tn[128];
+            if (!s_name_env->itypes[i].name) continue;
+            tid_base(s_name_env->itypes[i].name, tn, sizeof tn);   /* 127.714 */
+            if ((int)strlen(tn) == len && memcmp(tn, nm, (size_t)len) == 0) return 1;
         }
     return 0;
 }
 
 static int type_node_is_sum(const Scope *scope, const char *src, const Node *t) {
     if (!t || t->kind != NODE_TYPE_IDENT || t->tok_len <= 0) return 0;
-    const char *nm = src + t->tok_start; int len = t->tok_len;
+    /* 127.714: `alias.$name` may name a type apart from this module's own */
+    char id[TID_NAME_SZ];
+    (void)tid_node_type(src, t, id, sizeof id, NULL, 0);
+    const char *nm = id; int len = (int)strlen(id);
     const Decl *d = scope_lookup(scope, nm, len);
     if (d && d->kind == DECL_TYPE && d->def_node) {
         const Node *td = d->def_node;
@@ -1837,10 +1931,8 @@ static int s_resolving_member_base = 0;
  * When no declaration named `spawn` is visible, `spawn & w` can only be the
  * withdrawn form: inside an `sc` block the node is turned into the
  * NODE_SPAWN_EXPR the parser built until 127.603 (operand `&w`, or
- * `&alias.f`), so the staged std.task path is unchanged (G110, C2309,
- * C736); 127.572 replaces this with the withdrawal diagnostic, which
- * ADR-0017 D7.2 assigns to the parser and to name resolution.  Only a whole expression is taken (a
- * let initialiser, an argument, a statement), never an operand of another
+ * `&alias.f`), which the checker reports as E2038 (127.572).  Only a whole
+ * expression is taken (a let initialiser, an argument, a statement), never an operand of another
  * binary operator (`spawn &w|1`, whose old reading `spawn ((&w)|1)` was a
  * type error): outside `sc`, as an operand, or with a right operand other
  * than `w` / `alias.f`, nothing changes and the unbound `spawn` is E3011.
@@ -2000,16 +2092,13 @@ static void resolve_ident(const Node *node, const char *src,
             char nbuf[201];
             memcpy(nbuf, name, (size_t)mlen);
             nbuf[mlen] = '\0';
-            const char *fix = foreign_keyword_fix(nbuf);
-            /* 127.289: no curated hint at a bare lp init either.  `var`,
-             * `null`, `return` and the rest name a foreign keyword, and the
-             * hint ("use let x=mut.val; ...") applied to the init gives
-             * `lp(let x=mut.0;..)`, which the init clause does not accept
-             * (E2002, 127.283).  The message still names the identifier. */
-            if (node == s_bare_init_target) fix = NULL;
+            const char *fix = NULL;
+            /* 127.289: no note at a bare lp init: `let x=mut.1;` is not what
+             * the init clause takes (E2002, 127.283). */
+            const char *note = node == s_bare_init_target ? NULL : foreign_keyword_note(nbuf);
             /* 127.251: an old stdlib type spelling has one right answer. */
             char ren_fix[128];
-            if (!fix && (node->kind == NODE_TYPE_IDENT || node->kind == NODE_STRUCT_LIT))
+            if (!note && (node->kind == NODE_TYPE_IDENT || node->kind == NODE_STRUCT_LIT))
                 fix = renamed_type_fix(scope, nbuf,
                                        node->tok_start > 0 && src[node->tok_start - 1] == '$',
                                        ren_fix, sizeof ren_fix);
@@ -2019,7 +2108,10 @@ static void resolve_ident(const Node *node, const char *src,
              * it is never the `fix` (AGENTS.md section 6).  A close one is
              * named in the message instead.  Not at a bare lp init, whose
              * likely repair is `lp(let i=` (127.289). */
-            if (!fix && node != s_bare_init_target) {
+            if (note) {
+                size_t ml = strlen(msg);
+                snprintf(msg + ml, sizeof msg - ml, "; in toke %s", note);
+            } else if (!fix && node != s_bare_init_target) {
                 const char *near = closest_name_in_scope(scope, nbuf,
                     node->kind == NODE_TYPE_IDENT || node->kind == NODE_STRUCT_LIT);
                 size_t ml = strlen(msg);
@@ -2304,6 +2396,33 @@ static int resolve_func(const Node *node, const char *src,
 }
 
 /*
+ * type_ref_owner (127.714) -- a type reference whose name more than one module
+ * declares.  `$name` is this module's own declaration, else the one its
+ * imports give; when two imports declare it the program has not said which
+ * (E3014).  `alias.$name` is that module's: when the module has no such type
+ * but another in reach has, the reference used to take the other's (E3011).
+ */
+static void type_ref_owner(const Node *node, const char *src, int *had_error) {
+    char id[TID_NAME_SZ], hint[256], msg[512];
+    TidStatus st = tid_node_type(src, node, id, sizeof id, hint, sizeof hint);
+    if (st == TID_OK) return;
+    *had_error = 1;
+    if (++s_name_error_count > MAX_NAME_ERRORS) return;
+    if (st == TID_AMBIGUOUS) {
+        /* No fix field: which of them is meant is the author's to say. */
+        snprintf(msg, sizeof msg, "type '$%.120s' is ambiguous: more than one import "
+                 "declares it; name it as %s", id, hint);
+        diag_emit(DIAG_ERROR, E3014, node->start, node->line, node->col, msg,
+                  "expected", hint, (const char *)NULL);
+    } else {
+        snprintf(msg, sizeof msg, "module '%.*s' exports no type '$%.120s'",
+                 node->qual_len < 120 ? node->qual_len : 120, src + node->qual_start, id);
+        diag_emit(DIAG_ERROR, E3011, node->start, node->line, node->col, msg,
+                  (const char *)NULL);
+    }
+}
+
+/*
  * resolve_node — the main recursive name-resolution dispatcher.
  *
  * Dispatches on the AST node kind to perform the appropriate scope and
@@ -2372,9 +2491,11 @@ static int resolve_node(const Node *node, const char *src,
         break;
 
     case NODE_TYPE_IDENT:
+        /* 127.714: which module's type this names */
+        type_ref_owner(node, src, had_error);
         /* Qualified type references (module.$type) are marked with op==TK_DOT
          * by the parser.  Skip name resolution — the module's type is not in
-         * local scope; the type checker treats it as TY_UNKNOWN. (story 75.5) */
+         * local scope; the type checker resolves it. (story 75.5) */
         if (node->op == TK_DOT) break;
         /* Type identifiers are resolved the same way as regular identifiers. */
         resolve_ident(node, src, scope, had_error);
@@ -2561,6 +2682,17 @@ static int resolve_node(const Node *node, const char *src,
         break;
     }
 
+    case NODE_CALL_EXPR:
+        /* 127.714: `$name(x)` constructs a variant; its callee is resolved as
+         * a name and is no type reference (E4072 judges a shared variant). */
+        for (int i = 0; i < node->child_count; i++) {
+            const Node *ch = node->children[i];
+            if (i == 0 && ch && ch->kind == NODE_TYPE_IDENT && ch->op != TK_DOT)
+                resolve_ident(ch, src, scope, had_error);
+            else resolve_node(ch, src, scope, arena, had_error);
+        }
+        break;
+
     case NODE_BINARY_EXPR:
         /* 127.603: `spawn & w` with no `spawn` declared is the withdrawn
          * form (respawn_form).  The rewritten node's children are walked as
@@ -2582,8 +2714,10 @@ static int resolve_node(const Node *node, const char *src,
          * field).  Resolve it as a type reference, exactly as a `$name` in a
          * type position is; a qualified `mod.$t{..}` is left to the module
          * (story 75.5), as for NODE_TYPE_IDENT. */
-        if (node->op != TK_DOT && node->tok_len > 0)
+        if (node->op != TK_DOT && node->tok_len > 0) {
+            type_ref_owner(node, src, had_error);   /* 127.714 */
             resolve_ident(node, src, scope, had_error);
+        }
         for (int i = 0; i < node->child_count; i++)
             resolve_node(node->children[i], src, scope, arena, had_error);
         break;
@@ -2597,6 +2731,51 @@ static int resolve_node(const Node *node, const char *src,
          * to the stdlib's (127.285).  Resolve the fields only. */
         for (int i = 1; i < node->child_count; i++)
             resolve_node(node->children[i], src, scope, arena, had_error);
+        break;
+
+    case NODE_FUNC_REF:
+        /* 127.729: the member of `&alias.f` is a name of the other module; the
+         * checker looks it up there (NODE_FUNC_REF, types.c).  Resolved here, it
+         * was E3011 unless this module declared the same name. */
+        if (node->child_count > 0) {
+            char ab[128];
+            int al = node->tok_len < (int)sizeof ab - 1 ? node->tok_len : (int)sizeof ab - 1;
+            memcpy(ab, src + node->tok_start, (size_t)al); ab[al] = '\0';
+            const Decl *d = scope_lookup(scope, ab, al);
+            if (!d) resolve_ident(node, src, scope, had_error);
+            else if (d->kind != DECL_IMPORT_ALIAS) {
+                char msg[256];
+                const Decl *im = NULL;
+                for (const Scope *s = scope; s && !im; s = s->parent)
+                    for (const Decl *q = s->head; q && !im; q = q->next)
+                        if (q->kind == DECL_IMPORT_ALIAS && q->name_len == al && !memcmp(q->name, ab, (size_t)al)) im = q;
+                if (im) snprintf(msg, sizeof msg, "'%s' here is a local name that shadows the import "
+                                 "alias '%s'; rename one of them", ab, ab);
+                else snprintf(msg, sizeof msg, "'%s' is not an imported module: '&%s.f' refers to a "
+                              "function of one", ab, ab);
+                if (++s_name_error_count <= MAX_NAME_ERRORS)
+                    diag_emit(DIAG_ERROR, E3011, node->start, node->line, node->col, msg,
+                              "fix", (const char *)NULL);
+                *had_error = 1;
+            }
+        } else if (node->tok_len > 0 && node->tok_len < 128) {     /* these reached the linker */
+            const Decl *d = scope_lookup(scope, src + node->tok_start, node->tok_len);
+            if (!d) resolve_ident(node, src, scope, had_error);
+            int fn = 0;                /* a local may hide the function; & still means it */
+            for (const Scope *k = scope; k && !fn; k = k->parent)
+                for (const Decl *q = k->head; q && !fn; q = q->next)
+                    fn = (q->kind == DECL_FUNC || q->kind == DECL_PREDEFINED) && q->name_len == node->tok_len
+                         && !memcmp(q->name, src + node->tok_start, (size_t)q->name_len);
+            if (d && !fn) {
+                char msg[256];
+                snprintf(msg, sizeof msg, "'%.*s' is not a function of this module: '&' refers to one",
+                         node->tok_len, src + node->tok_start);
+                if (++s_name_error_count <= MAX_NAME_ERRORS)
+                    diag_emit(DIAG_ERROR, E3011, node->start, node->line, node->col, msg,
+                              "fix", (const char *)NULL);
+                *had_error = 1;
+            }
+        }
         break;
 
     default:
@@ -2701,6 +2880,8 @@ int resolve_names(const Node *ast, const char *src,
         mscope->head = d;
     }
 
+    settle_type_identity(ast, src, symtab, search_paths, search_path_count);
+
     /* Register type names from imported .tki files so they can be used
      * as type annotations ($color, $point) in the importing module.
      * For sum types, also register variant names ($red, $green) as
@@ -2708,36 +2889,9 @@ int resolve_names(const Node *ast, const char *src,
     for (int i = 0; i < symtab->count; i++) {
         const ImportEntry *ie = &symtab->entries[i];
         if (!ie->resolved) continue;
-        /* Build .tki path — try dotted name in search paths */
-        char tki_rel[256];
-        strncpy(tki_rel, ie->module_path, sizeof(tki_rel) - 5);
-        strncat(tki_rel, ".tki", sizeof(tki_rel) - strlen(tki_rel) - 1);
-        /* Also try with dots replaced by slashes */
-        char tki_slash[256];
-        strncpy(tki_slash, ie->module_path, sizeof(tki_slash) - 5);
-        for (char *p = tki_slash; *p; p++) if (*p == '.') *p = '/';
-        strncat(tki_slash, ".tki", sizeof(tki_slash) - strlen(tki_slash) - 1);
-        FILE *tf = fopen(tki_rel, "r");
-        if (!tf) tf = fopen(tki_slash, "r");
-        /* Try -I search paths */
-        if (!tf) {
-            for (int si = 0; si < search_path_count && !tf; si++) {
-                char sp_try[512];
-                snprintf(sp_try, sizeof sp_try, "%s/%s", search_paths[si], tki_rel);
-                tf = fopen(sp_try, "r");
-                if (!tf) {
-                    snprintf(sp_try, sizeof sp_try, "%s/%s", search_paths[si], tki_slash);
-                    tf = fopen(sp_try, "r");
-                }
-            }
-        }
-        if (!tf) continue;
-        fseek(tf, 0, SEEK_END); long tsz = ftell(tf); fseek(tf, 0, SEEK_SET);
-        if (tsz <= 0 || tsz > 64*1024) { fclose(tf); continue; }
-        char *tbuf = (char *)malloc((size_t)(tsz+1));
-        if (!tbuf) { fclose(tf); continue; }
-        size_t trd = fread(tbuf, 1, (size_t)tsz, tf); fclose(tf);
-        tbuf[trd] = '\0';
+        char *tbuf = read_import_tki(ie, search_paths, search_path_count);
+        if (!tbuf) continue;
+        (void)tid_rewrite_buf(ie->module_path, &tbuf);   /* 127.714 */
         /* 127.66: record the full export surface (type layouts + function
          * return types) so the type checker can apply E4025 across the
          * import boundary instead of falling through to TY_UNKNOWN. */
@@ -2761,6 +2915,7 @@ int resolve_names(const Node *ast, const char *src,
             if (tnlen >= (int)sizeof(tname)) tnlen = (int)sizeof(tname) - 1;
             memcpy(tname, tq1 + 1, (size_t)tnlen);
             tname[tnlen] = '\0';
+            tid_base(tname, tname, sizeof tname);   /* 127.714 */
             /* Register type name as predefined so $typename is valid */
             seed_predefined(mscope, arena, tname);
             /* Check for is_sum and register variants */
@@ -2813,28 +2968,10 @@ int resolve_names(const Node *ast, const char *src,
         if (!ie->resolved) continue;
         if (strncmp(ie->module_path, "std.", 4) != 0) continue;
 
-        /* Build path to .tki file — mirror the logic in llvm.c
-         * load_stdlib_tki(): TKC_STDLIB_DIR points to src/stdlib, so
-         * ../../stdlib/<mod>.tki resolves to the repo-root stdlib dir. */
         const char *mod_tail = ie->module_path + 4; /* after "std." */
-        const char *env_dir = getenv("TKC_STDLIB_DIR");
-        const char *base = env_dir ? env_dir : TKC_STDLIB_DIR;
-        char tki_path[TKC_MAX_PATH * 2];
-        snprintf(tki_path, sizeof tki_path, "%s/../../stdlib/%s.tki", base, mod_tail);
-
-        FILE *tkf = fopen(tki_path, "r");
-        if (!tkf) continue;
-
-        /* Read entire file (tki files are small) */
-        fseek(tkf, 0, SEEK_END);
-        long fsz = ftell(tkf);
-        fseek(tkf, 0, SEEK_SET);
-        if (fsz <= 0 || fsz > 64 * 1024) { fclose(tkf); continue; }
-        char *tki_buf = (char *)malloc((size_t)(fsz + 1));
-        if (!tki_buf) { fclose(tkf); continue; }
-        size_t rd = fread(tki_buf, 1, (size_t)fsz, tkf);
-        fclose(tkf);
-        tki_buf[rd] = '\0';
+        char *tki_buf = read_std_tki(mod_tail);
+        if (!tki_buf) continue;
+        (void)tid_rewrite_buf(ie->module_path, &tki_buf);   /* 127.714 */
 
         /* 127.66: std.* .tki files are found only by this loop (the loop above
          * probes module-path / -I dirs, not TKC_STDLIB_DIR), so record their
@@ -2863,6 +3000,7 @@ int resolve_names(const Node *ast, const char *src,
                             char tnm[128];
                             if (nl2 >= (int)sizeof tnm) nl2 = (int)sizeof tnm - 1;
                             memcpy(tnm, a1 + 1, (size_t)nl2); tnm[nl2] = '\0';
+                            tid_base(tnm, tnm, sizeof tnm);   /* 127.714 */
                             seed_predefined(mscope, arena, tnm);
                         }
                     }
@@ -2954,6 +3092,16 @@ int resolve_names(const Node *ast, const char *src,
         }
 
         if (!name_node) continue;
+        /* 127.760: `$u8` always spells the scalar, so a record called u8 is
+         * one no value has: `e.x` on it was read as a field of a number. */
+        if (dk == DECL_TYPE && names_a_builtin_type(src + name_node->tok_start, name_node->tok_len)
+            && ++s_name_error_count <= MAX_NAME_ERRORS) {
+            char msg[160];
+            snprintf(msg, sizeof msg, "type '%.*s' has the name of a built-in type; give it another name",
+                     name_node->tok_len, src + name_node->tok_start);
+            diag_emit(DIAG_ERROR, E3012, name_node->start, name_node->line, name_node->col, msg,
+                      "fix", (const char *)NULL);
+        }
         scope_insert(mscope, arena, src,
                      name_node->start, name_node->tok_len,
                      name_node->tok_start, name_node->tok_len,

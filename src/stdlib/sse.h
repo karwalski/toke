@@ -20,8 +20,12 @@
 
 #include <stdint.h>
 
-/* Opaque SSE context.  Tracks open/closed state. */
-typedef struct TkSseCtx TkSseCtx;
+/* SSE context: the open/closed state.  Its layout is public so that
+ * sse_glue.c, whose state is in the toke $ssectx, can have one on its stack
+ * (127.705). */
+typedef struct TkSseCtx {
+    int closed;
+} TkSseCtx;
 
 /*
  * TkSseEvent — describes a single SSE event block.

@@ -8,16 +8,16 @@
 #     int64_t tk_current_error = 0;
 #
 # a plain process-wide global.  That is reachable, not theoretical:
-# `src/stdlib/task.c`'s pool_worker calls a toke function pointer directly
+# `src/stdlib/task.c`'s pool worker calls a toke function pointer directly
 #
-#     t->result = t->fn();
+#     t->result = t->fn(t->fv);
 #
-# on a pool thread, so two std.task tasks raising errors overwrite each other's
+# on a pool thread, so two `sc` tasks raising errors overwrite each other's
 # and the second caller decodes the first's error — silently, and only under
 # concurrency.
 #
 # THE TEST IS DETERMINISTIC, NOT A RACE.  A probabilistic race harness over
-# std.task measured zero mismatches even on the broken build, so it proved
+# std.task (since withdrawn, 127.572) measured zero mismatches even on the broken build, so it proved
 # nothing.  Instead thread B is FORCED, by condvar gates, to store between
 # thread A's store and A's read-back.  With a process-wide slot A MUST read
 # B's value; with a per-thread slot A MUST read its own.  No timing, no

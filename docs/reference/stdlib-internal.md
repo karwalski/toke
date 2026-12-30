@@ -89,16 +89,16 @@ Every `tk_*` function defined in `src/stdlib/*.c` that no `.tki` export resolves
 
 | Class | Meaning | Symbols |
 |---|---|---|
-| `emitted` | the compiler emits a call to it by name: a lowering target | 78 |
-| `c-internal` | called only from other C in `src/stdlib/` | 173 |
-| `alias` | reachable from toke only under a spelling generation will not publish -- a legacy alias of a published name | 9 |
+| `emitted` | the compiler emits a call to it by name: a lowering target | 81 |
+| `c-internal` | called only from other C in `src/stdlib/` | 178 |
+| `alias` | reachable from toke only under a spelling generation will not publish -- a legacy alias of a published name | 4 |
 | `c-api` | a documented C entry point: no toke spelling and no caller in `src/`, but a header, doc page or test names it as API (`scripts/stdlib_c_api.txt` cites which) | 29 |
 | `dead` | nothing in `src/` calls it, no toke spelling reaches it and it is not a documented C API (a unit test under `test/` may call it); each is acknowledged in `scripts/stdlib_c_api.txt` with the reason | 1 |
-| | **total** | **290** |
+| | **total** | **293** |
 
 A `c-api` symbol is kept for C callers -- an embedder, a C unit test, the conformance harness -- and is listed with the file that documents it. A `dead` symbol is finished or half-finished code with no way in: wiring it up is an interface decision, and deleting it is a glue decision. Neither is made by this page.
 
-### `emitted` (78)
+### `emitted` (81)
 
 | Symbol | Defined in | Detail |
 |---|---|---|
@@ -170,6 +170,10 @@ A `c-api` symbol is kept for C callers -- an embedder, a C unit test, the confor
 | `tk_overflow_trap` | `tk_runtime.c` | - |
 | `tk_reraise_trap` | `tk_runtime.c` | - |
 | `tk_runtime_init` | `tk_runtime.c` | - |
+| `tk_sc_close` | `task.c` | - |
+| `tk_sc_open` | `task.c` | - |
+| `tk_sc_read` | `task.c` | - |
+| `tk_sc_start` | `task.c` | - |
 | `tk_str_char_at` | `tk_runtime.c` | - |
 | `tk_str_cmp` | `tk_runtime.c` | - |
 | `tk_str_concat` | `tk_runtime.c` | - |
@@ -179,9 +183,8 @@ A `c-api` symbol is kept for C callers -- an embedder, a C unit test, the confor
 | `tk_str_len` | `tk_runtime.c` | - |
 | `tk_str_to_float_w` | `str_glue.c` | - |
 | `tk_str_to_int` | `str_glue.c` | - |
-| `tk_task_spawn_fv` | `task.c` | - |
 
-### `c-internal` (173)
+### `c-internal` (178)
 
 | Symbol | Defined in | Detail |
 |---|---|---|
@@ -210,7 +213,11 @@ A `c-api` symbol is kept for C callers -- an embedder, a C unit test, the confor
 | `tk_delegate_class` | `webview.c` | webview.c |
 | `tk_delete_handler_dispatch` | `tk_web_glue.c` | tk_web_glue.c |
 | `tk_err_msg` | `tk_runtime.c` | analytics_glue.c, args_glue.c, csv_glue.c, dashboard_glue.c, db_glue.c, file_glue.c, i18n_glue.c, llm_glue.c, llm_tool_glue.c, md_glue.c, net_glue.c, ocr_glue.c, os_glue.c, pdf_glue.c, router_glue.c, sse_glue.c, str_glue.c, toml_glue.c, toon_glue.c, vecstore_glue.c, ws_glue.c, yaml_glue.c |
+| `tk_err_pop` | `tk_runtime.c` | task.c |
+| `tk_err_push` | `tk_runtime.c` | task.c |
+| `tk_err_put` | `tk_runtime.c` | task.c |
 | `tk_err_release` | `tk_runtime.c` | tk_runtime.c |
+| `tk_err_take` | `tk_runtime.c` | task.c |
 | `tk_error_log_close` | `log.c` | log.c |
 | `tk_error_log_close_global` | `log.c` | log_glue.c |
 | `tk_error_log_get_global` | `log.c` | http.c, log.c |
@@ -218,13 +225,14 @@ A `c-api` symbol is kept for C callers -- an embedder, a C unit test, the confor
 | `tk_error_log_set_global` | `log.c` | log_glue.c |
 | `tk_error_log_write` | `log.c` | http.c |
 | `tk_get_handler_dispatch` | `tk_web_glue.c` | tk_web_glue.c |
-| `tk_handle_addr` | `tk_runtime.c` | analytics_glue.c, canvas_glue.c, collections_glue.c, csv_glue.c, dashboard_glue.c, dataframe_glue.c, html_glue.c, llm_glue.c, llm_tool_glue.c, ml_glue.c, router_glue.c, securemem_glue.c, svg_glue.c, task.c, tk_web_glue.c, tls_glue.c, vecstore_glue.c |
-| `tk_handle_adopt` | `tk_runtime.c` | analytics_glue.c, canvas_glue.c, collections_glue.c, csv_glue.c, dashboard_glue.c, dataframe_glue.c, html_glue.c, llm_glue.c, llm_tool_glue.c, ml_glue.c, router_glue.c, securemem_glue.c, svg_glue.c, task.c, tk_web_glue.c, tls_glue.c, vecstore_glue.c |
+| `tk_handle_addr` | `tk_runtime.c` | analytics_glue.c, canvas_glue.c, collections_glue.c, csv_glue.c, dashboard_glue.c, dataframe_glue.c, html_glue.c, llm_glue.c, llm_tool_glue.c, ml_glue.c, router_glue.c, securemem_glue.c, svg_glue.c, tk_web_glue.c, tls_glue.c, vecstore_glue.c |
+| `tk_handle_adopt` | `tk_runtime.c` | analytics_glue.c, canvas_glue.c, collections_glue.c, csv_glue.c, dashboard_glue.c, dataframe_glue.c, html_glue.c, llm_glue.c, llm_tool_glue.c, ml_glue.c, router_glue.c, securemem_glue.c, svg_glue.c, tk_web_glue.c, tls_glue.c, vecstore_glue.c |
 | `tk_handle_adopt_view` | `tk_runtime.c` | vecstore_glue.c |
-| `tk_handle_drop` | `tk_runtime.c` | csv_glue.c, pdf_glue.c, router_glue.c, str_glue.c, tls_glue.c, toml_glue.c, vecstore_glue.c, xlsx_glue.c, zip_glue.c |
+| `tk_handle_drop` | `tk_runtime.c` | router_glue.c, tls_glue.c, vecstore_glue.c |
 | `tk_handle_issue` | `tk_runtime.c` | csv_glue.c, pdf_glue.c, process_glue.c, router_glue.c, str_glue.c, toml_glue.c, xlsx_glue.c, zip_glue.c |
 | `tk_handle_issue_view` | `tk_runtime.c` | tk_runtime.c, toml_glue.c |
 | `tk_handle_owner` | `tk_runtime.c` | toml_glue.c |
+| `tk_handle_take` | `tk_runtime.c` | csv_glue.c, pdf_glue.c, str_glue.c, toml_glue.c, xlsx_glue.c, zip_glue.c |
 | `tk_handle_token` | `tk_runtime.c` | csv_glue.c, pdf_glue.c, process_glue.c, router_glue.c, str_glue.c, toml_glue.c, xlsx_glue.c, zip_glue.c |
 | `tk_http_listen_dispatch` | `tk_web_glue.c` | tk_web_glue.c |
 | `tk_infer_detect_storage_type` | `infer_stream.c` | infer_stream.c |
@@ -359,18 +367,13 @@ A `c-api` symbol is kept for C callers -- an embedder, a C unit test, the confor
 | `tk_webview_origin_parse` | `webview.c` | webview.c |
 | `tk_webview_origin_trusted` | `webview.c` | webview.c |
 
-### `alias` (9)
+### `alias` (4)
 
 | Symbol | Defined in | Detail |
 |---|---|---|
 | `tk_http_res_w` | `tk_web_glue.c` | http.res |
 | `tk_str_charAt_w` | `str_glue.c` | str.charAt |
 | `tk_str_from_float_w` | `str_glue.c` | str.from_float |
-| `tk_task_awaitall_w` | `tk_web_glue.c` | task.awaitall_w |
-| `tk_task_cancel_w` | `tk_web_glue.c` | task.cancel_w |
-| `tk_task_result_w` | `tk_web_glue.c` | task.result_w |
-| `tk_task_scope_w` | `tk_web_glue.c` | task.scope_w |
-| `tk_task_spawn_w` | `tk_web_glue.c` | task.spawn_w |
 | `tk_time_to_parts_w` | `time_glue.c` | time.to_parts |
 
 ### `c-api` (29)

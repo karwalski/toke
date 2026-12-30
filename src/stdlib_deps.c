@@ -65,7 +65,7 @@
  *   - extra_flags: extra linker flags needed by the module
  *
  * Dependencies from Makefile test targets and #include analysis.
- * Vendor sources (cmark, tomlc99) are appended separately for md/toml.
+ * Vendor sources (cmark, tomlc17) are appended separately for md/toml.
  */
 
 static const StdlibModule stdlib_table[] = {
@@ -124,7 +124,7 @@ static const StdlibModule stdlib_table[] = {
     { "md",            "md.c md_glue.c",                        "",                                                                 "" },  /* vendor sources appended separately */
     /* 135.1: zip.c #includes the vendored miniz.c into its own translation
      * unit (see the header comment there), so miniz is NOT listed as a
-     * separate vendor source the way tomlc99 and cmark are — but it is still
+     * separate vendor source the way tomlc17 and cmark are — but it is still
      * probed at compile time by append_vendor_sources() so a missing checkout
      * is named rather than surfacing as an opaque clang E9003. std.zip has no
      * module deps: it needs nothing but libc. */
@@ -197,7 +197,10 @@ static const StdlibModule stdlib_table[] = {
     { "set",           "collections.c collections_glue.c",      "",                                                                 "" },
     { "vec",           "collections.c collections_glue.c",      "",                                                                 "" },
     { "array",         "collections.c collections_glue.c",      "",                                                                 "" },  /* 127.42: tk_array_* glue, no .tki */
-    { "task",          "task.c",                                "",                                                                 "-lpthread" },
+    /* 127.572: the pool of the `sc` construct.  Not a module: std.task is
+     * withdrawn, and "#sc" is not a name an import path can spell.  Added by
+     * need_sc_module when a program starts a task. */
+    { "#sc",           "task.c",                                "",                                                                 "-lpthread" },
     { "clipboard",     "clipboard_glue.c",                      "",                                                                 "" },
     /* 136.45: "fs" and "string" are withdrawn -- bare second names for
      * std.file and std.str that existed only because one downstream project
@@ -371,8 +374,8 @@ static void append_vendor_sources(char *buf, size_t bufsz, const char *dir,
 
     if (!strcmp(module, "toml")) {
         char path[4200];
-        snprintf(path, sizeof path, "%s/tomlc99/toml.c", vendor);
-        require_vendor_file(path, "tomlc99", "toml");
+        snprintf(path, sizeof path, "%s/tomlc17/tomlc17.c", vendor);
+        require_vendor_file(path, "tomlc17", "toml");
         append_word(buf, bufsz, path, ovf);
     } else if (!strcmp(module, "md")) {
         /* One probe is enough: the nineteen cmark sources ship together. */
@@ -401,6 +404,15 @@ static void append_vendor_sources(char *buf, size_t bufsz, const char *dir,
 }
 
 /* ── resolve_stdlib_deps ────────────────────────────────────────────── */
+
+static int g_need_sc;
+void stdlib_deps_need_sc(void) { g_need_sc = 1; }
+/* Append the pool's module to the needed list when a program starts tasks. */
+static void need_sc_module(char *needed, size_t sz) {
+    if (!g_need_sc || word_in_list(needed, "#sc")) return;
+    size_t cur = strlen(needed);
+    snprintf(needed + cur, sz - cur, "%s#sc", cur ? " " : "");
+}
 
 int resolve_stdlib_deps(const char *stdlib_dir, const SymbolTable *st,
                         ResolvedDeps *out) {
@@ -541,6 +553,8 @@ int resolve_stdlib_deps_imports_only(const char *stdlib_dir,
                      "%s%s", cur ? " " : "", mod);
         }
     }
+
+    need_sc_module(needed, sizeof needed);   /* 127.571 */
 
     /* Transitive closure over dependencies */
     int changed = 1;

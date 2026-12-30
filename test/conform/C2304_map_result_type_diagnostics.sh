@@ -12,7 +12,7 @@
 #      f64 map (via &f, a closure literal, a `let g=&f` value); a str
 #      annotation on `.get(0)` of it; an @str annotation on a `let` copy;
 #   2. clean: a matching @f64 / @bool annotation, `.len()` into i64, a closure
-#      with no declared return (unmodelled), a fallible callee (unmodelled);
+#      with no declared return (unmodelled);
 #   3. E4026 arity on `.map` unchanged (call passes 3 / 1).
 #
 # Negative control: main 58bd74e8 reports nothing for the cases in 1.
@@ -73,7 +73,8 @@ check "@f64 annotation clean"         'let a:@f64=fs.map(&dbl);'                
 check "@bool annotation clean"        'let a:@bool=fs.map(&big);'                   'clean'
 check ".len() into i64 clean"         'let a:i64=fs.map(&dbl).len();'               'clean'
 check "undeclared closure return clean" 'let a:@i64=fs.map(fn(v:f64){<v});'         'clean'
-check "fallible callee unmodelled"    'let a=fs.map(&bad);'                         'clean'
+# 127.725: `.map` keeps each result's value, not its error
+check "fallible callee refused"       'let a=fs.map(&bad);'                         'E4031|(f64):R|(f64):f64!$e'
 check "E4026 arity (3) unchanged"     'let a=fs.map(&dbl;1);'                       'E4026|-|-'
 check "E4026 arity (1) unchanged"     'let a=fs.map();'                             'E4026|-|-'
 

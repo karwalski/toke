@@ -1,0 +1,14 @@
+id: D880
+series: D
+description: "E2038: `spawn &w` in an sc block is withdrawn; the fix is `sc w()`, exactly, because w takes no parameters (127.572, ADR-0017 D7.2)"
+input: |
+  m=test;
+  f=w():i64{<42};
+  f=main():i64{
+    sc{ let h=spawn &w; };
+    <0
+  };
+expected_exit_code: 1
+expected_error_codes: ["E2038"]
+expected_absent_codes: ["E4081", "E3011", "E9036"]
+expected_fix: "sc w()"

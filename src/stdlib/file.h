@@ -128,8 +128,8 @@ StrFileResult    file_read(const char *path);
 
 /* 127.170: file_read with the result's storage chosen by the caller.
  * alloc(n) returns room for n bytes plus the NUL (NULL on failure); seal(p, k)
- * is called once the bytes are final, with k the C-string length of p (a file
- * holding a 0 byte reads as the text before it).  file_read is
+ * is called once the bytes are final, with k the length of p.  A file holding
+ * a 0 byte is FILE_ERR_INVALID (127.744).  file_read is
  * file_read_into(path, NULL, NULL): malloc, caller frees.  tk_file_read_w
  * passes tks_alloc / tks_seal (tk_strhdr.h) so file.read returns a sealed
  * string; file.c itself never references them, so it links without str.c. */

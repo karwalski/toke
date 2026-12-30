@@ -63,7 +63,7 @@ f=buildreport(target:$str;total:i64;cnt:i64):$str{
 };
 
 f=run(csvpath:$str;col:i64;target:$str;outpath:$str):i64!$err{
-  let raw=file.read(csvpath)!$err;
+  let raw=mt file.read(csvpath){$ok:v v;$err:e <$err{code:1}};
   let allrows=str.split(raw; "\n");
   let datarows=mut.0;
   lp(let i=1;i<allrows.len as i64;i=i+1){
@@ -73,7 +73,7 @@ f=run(csvpath:$str;col:i64;target:$str;outpath:$str):i64!$err{
   let matched=countmatches(allrows; col; target);
   let report=buildreport(target; datarows; matched);
   log.info(report; @());
-  file.write(outpath; report)!$err;
+  mt file.write(outpath; report){$ok:v v;$err:e <$err{code:2}};
   log.info(str.concat("report written to "; outpath); @());
   < 0
 };
@@ -94,7 +94,7 @@ f=main():i64!$err{
 
 **`f=run`** — Orchestrates the pipeline:
 
-1. Reads the CSV file; propagates any IO error with `!$err`.
+1. Reads the CSV file; an IO error becomes the program's own `$err`.
 2. Splits on newline to get all rows, then counts non-empty data rows (skipping the header at index 0 and any trailing blank lines).
 3. Calls `countmatches` to count rows where column `col` equals `target`.
 4. Builds and logs the report, then writes it to `outpath`.
@@ -140,4 +140,4 @@ percent: 60%
 | Skip header row | start loop at `i=1` |
 | Trim whitespace | `str.trim(s)` |
 | Integer percent | `cnt*100/total` |
-| Write file | `file.write(path; content)!$err` |
+| Write file | `file.write(path; content)!$fileerr` |

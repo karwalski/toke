@@ -1,0 +1,9 @@
+M=voidend;
+I=io:std.io;
+F=none():void{};
+F=some(n:i64):void{if(n>0){<};io.println("b{}")};
+F=noted():void{io.println("}"); (* } *)
+};
+F=main():void{none();some(1);noted();
+  if(1>0){io.println("m")}
+};

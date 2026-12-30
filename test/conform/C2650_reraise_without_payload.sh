@@ -10,9 +10,8 @@
 # `e.code` trapped RT005.
 #
 # NOW both are E4076 at --check with no `fix`.  A record of the same layout
-# still passes through.  Not judged yet (127.696): `m.get(k)!$e` into a record,
-# semantics.md 10.1's payload-less propagation (C881), and a std sum into a
-# record, which ooke's sources use.
+# still passes through.  Since 127.696 a map miss and a std sum into a record,
+# and a miss into a str, are E4076 too (cases 9, 11 and 12; C2735).
 #
 # Cases 13-17: the error type may belong to a std module only the callee's
 # interface imports (std.llmtool's `llm.llmerr`, std.analytics' `$dferr`).  The
@@ -101,10 +100,10 @@ expect "5 str.toint into a record of another layout is E4076" \
 f=g(s:\$str):i64!\$r{<str.toint(s)!\$r};
 f=main():i64{<0};")" "rc=1 10:E4076:\$r:\$parseerr fix=0"
 
-expect "12 control: a std sum into a record is not judged yet (127.696)" \
+expect "12 a std sum into a record is E4076 (127.696)" \
   "$(chk "${H}
 f=g(p:\$str):\$str!\$same{<file.read(p)!\$same};
-f=main():i64{<0};")" "rc=0 fix=0"
+f=main():i64{<0};")" "rc=1 10:E4076:\$same:\$fileerr fix=0"
 
 expect "6 a str error (image.decode) into a record is E4076" \
   "$(chk "${H}
@@ -116,8 +115,8 @@ expect "8 control: a same-layout record carries the payload ${o}" "$(run "${o}" 
 f=g(s:\$str):i64!\$same{let v=toml.load(s)!\$same;<1};
 f=main():i64{io.println(mt g(\"x = = 1\"){\$ok:v \"ok\";\$err:e if(e.msg.len>0){\"text\"}el{\"none\"}});<0};")" "text|"
 
-expect "9 control: a map miss into a record propagates, a hit of 0 does not ${o}" "$(run "${o}" "${H}
-f=g(m:@(\$str:i64);k:\$str):i64!\$r{let v=m.get(k)!\$r;<v};
+expect "9 control: a map miss into \$none propagates, a hit of 0 does not ${o}" "$(run "${o}" "${H}
+f=g(m:@(\$str:i64);k:\$str):i64!\$none{let v=m.get(k)!\$none;<v};
 f=main():i64{let m=@(\"a\":0);io.println(\"\\(mt g(m;\"a\"){\$ok:v v;\$err:e 0-1}) \\(mt g(m;\"z\"){\$ok:v v;\$err:e 0-1})\");<0};")" "0 -1|"
 
 expect "10 control: the repairs build and run ${o}" "$(run "${o}" "${H}
@@ -129,11 +128,11 @@ f=main():i64{
   <0};")" "no such key|7 toml|"
 done
 
-expect "11 control: \$none and str targets are not judged" \
+expect "11 a miss into \$none is clean, into a str E4076 (127.696)" \
   "$(chk "${H}
 f=g(m:@(\$str:i64)):i64!\$none{let v=m.get(\"k\")!\$none;<v};
 f=h(m:@(\$str:i64)):i64!\$str{let v=m.get(\"k\")!\$str;<v};
-f=main():i64{<0};")" "rc=0 fix=0"
+f=main():i64{<0};")" "rc=1 11:E4076:str:a map lookup's miss fix=0"
 
 L='m=a;
 i=io:std.io;

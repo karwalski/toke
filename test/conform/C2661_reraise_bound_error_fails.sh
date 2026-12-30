@@ -56,9 +56,9 @@ f=viasum(n:i64):i64!$s{ <mt sb(n){$ok:v v;$err:e e} };
 f=vialet(n:i64):i64!$rec{ let r=bad(n); let q=mt bad(50){$ok:v v;$err:z z.code}; <mt r{$ok:v v;$err:e e} };
 f=viastmt(n:i64):i64!$rec{ let v=mt bad(n){$ok:v v;$err:e <e}; <v };
 f=okval(n:i64):$rec!$s{ <mt bad(n){$ok:v $rec{code:v;msg:"v"};$err:e e} };
-f=miss(m:@($str:i64);k:$str):i64!$rec{ let v=m.get(k)!$rec; <v };
-f=remiss(m:@($str:i64);k:$str):i64!$rec{ let v=mt miss(m;k){$ok:v v;$err:e <e}; <v };
-f=remissx(m:@($str:i64);k:$str):i64!$rec{ <mt miss(m;k){$ok:v v;$err:e e} };
+f=miss(m:@($str:i64);k:$str):i64!$none{ let v=m.get(k)!$none; <v };
+f=remiss(m:@($str:i64);k:$str):i64!$none{ let v=mt miss(m;k){$ok:v v;$err:e <e}; <v };
+f=remissx(m:@($str:i64);k:$str):i64!$none{ <mt miss(m;k){$ok:v v;$err:e e} };
 f=main():i64{
   io.println(mt viaexpr(8){$ok:v "ok";$err:e "err \(e.code) \(e.msg)"});
   io.println(mt viaexpr(0-8){$ok:v "ok \(v)";$err:e "err"});
@@ -162,8 +162,8 @@ f=b(n:i64):i32!i64{ let v=mt bi(n){$ok:v v;$err:e <e};<v };
 f=c(n:i64):@(i64)!i64{ let v=mt ba(n){$ok:v v;$err:e <e};<v };
 f=d(n:i64):i64!bool{ let v=mt bb(n){$ok:v v;$err:e <e};<v };
 f=g(n:i64):$str!f64{ let v=mt bd(n){$ok:v v;$err:e <e};<v };
-f=ms(m:@($str:i64);k:$str):i64!$str{ let v=m.get(k)!$str; <v };
-f=mr(m:@($str:i64);k:$str):i64!$str{ let v=mt ms(m;k){$ok:v v;$err:e <e}; <v };
+f=ms(m:@($str:i64);k:$str):i64!$none{ let v=m.get(k)!$none; <v };
+f=mr(m:@($str:i64);k:$str):i64!$none{ let v=mt ms(m;k){$ok:v v;$err:e <e}; <v };
 f=main():i64{
  io.println(mt a(3){$ok:v "ok \(v)";$err:e "err \(e)"});
  io.println(mt a(0){$ok:v "ok \(v)";$err:e "err \(e)"});

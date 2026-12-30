@@ -25,19 +25,20 @@ expect() {
     else echo "FAIL $1"; echo "        expected: $3"; echo "        got:      $2"; FAIL=$((FAIL + 1)); fi
 }
 WORK="$(mktemp -d)"; trap 'rm -rf "${WORK}"' EXIT
-fixof() {  # $1 = call; prints code|fix of the first diagnostic
+fixof() {  # $1 = call; prints code|fix|the name the message gives, of the first diagnostic
     printf 'm=q;\ni=arr:std.array;\nf=main():i64{\n  <%s\n};\n' "$1" > "${WORK}/p.tk"
     "${TKC}" --check "${WORK}/p.tk" 2>&1 | python3 -c '
 import sys, json
 for l in sys.stdin:
     try: d = json.loads(l)
     except Exception: continue
-    print("%s|%s" % (d.get("error_code"), d.get("fix", "ABSENT"))); break'; }
+    print("%s|%s|%s" % (d.get("error_code"), d.get("fix", "ABSENT"),
+        d["message"].partition("; the closest one is ")[2] or "no name")); break'; }
 
 expect "1 an internal export is not suggested" \
-    "$(fixof 'arr.arrayappnd(0;0)')" "E4027|ABSENT"
+    "$(fixof 'arr.arrayappnd(0;0)')" "E4027|ABSENT|no name"
 expect "2 a public export still is" \
-    "$(fixof 'arr.indxof(0;0)')" "E4027|did you mean 'arr.indexof'?"
+    "$(fixof 'arr.indxof(0;0)')" "E4027|ABSENT|'arr.indexof'"
 
 echo "C219: ${PASS} passed, ${FAIL} failed"
 [ "${FAIL}" -eq 0 ]

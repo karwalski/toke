@@ -122,8 +122,8 @@ f=demo():void{
 ### process.exit(code: i64): i64
 
 Ends the process at once with `code`. It is `os.exit` under another name and
-follows the same rule (127.532): \_exit(2), so `atexit` handlers do not run and
-buffered stdout is **not** flushed, and `process.exit(0)` after a recorded
+follows the same rule (127.532): what was printed is written out, then
+\_exit(2), so `atexit` handlers do not run, and `process.exit(0)` after a recorded
 failure -- a failed `test.eq`, `test.ok` or `test.assert*`, or an
 `http.servetls` that could not start -- prints
 `DIAGNOSTIC: kind=exit_status status=1 ...` and exits `1` instead. So does any

@@ -262,7 +262,8 @@ int64_t tk_xlsx_datefromserial_w(int64_t serial, int64_t system)
 /* xlsx.close(wb:$xlsxbook) -> void — releases the workbook and its zip. */
 int64_t tk_xlsx_close_w(int64_t handle)
 {
-    TkXlsxBook *wb = xlsx_in(handle);   /* 138.45: closed once; a second close is refused */
-    if (wb) { tk_handle_drop(wb); xlsx_close(wb); }
+    /* 138.45, 127.746: closed once; a second close is refused */
+    TkXlsxBook *wb = (TkXlsxBook *)tk_handle_take(TK_HK_XLSXBOOK, handle);
+    if (wb) xlsx_close(wb);
     return 0;
 }

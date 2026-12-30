@@ -56,7 +56,7 @@ expect "1a the set for toml+http is exactly tkc --emit-deps' list" \
     "$( [ -s "${WORK}/want" ] && cmp -s "${WORK}/want" "${WORK}/got" && echo same || echo "differs ($(wc -l < "${WORK}/got") vs $(wc -l < "${WORK}/want") lines)")" "same"
 bash "${LS}" --tkc "${TKC}" --stdlib "${S}" toml > "${WORK}/toml" 2>/dev/null
 expect "1b std.toml's set carries file.c, tk_runtime.c and the vendored parser" \
-    "$(grep -c -x -e "${SA}/file.c" -e "${SA}/tk_runtime.c" -e "${SA}/../../stdlib/vendor/tomlc99/toml.c" "${WORK}/toml")" "3"
+    "$(grep -c -x -e "${SA}/file.c" -e "${SA}/tk_runtime.c" -e "${SA}/../../stdlib/vendor/tomlc17/tomlc17.c" "${WORK}/toml")" "3"
 
 # 2: --except
 bash "${LS}" --tkc "${TKC}" --stdlib "${S}" --except http.c http > "${WORK}/ex" 2>/dev/null

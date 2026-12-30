@@ -18,10 +18,9 @@
 #      just as happily if the call were wrong in a stable way. The 256-byte
 #      fixture is compared byte for byte, all of 0x00..0xFF.
 #
-#   2. A NEGATIVE CONTROL. The same two files are also read through
-#      `file.read`, which MUST come back short (4 bytes of 33, and 0 of 256).
-#      If that ever stops failing there was no defect and every assertion
-#      above this line is decorative.
+#   2. THE CALL IT REPLACES REFUSES THEM. The same two files are also read
+#      through `file.read`, which returned them short (4 bytes of 33, and 0 of
+#      256) as ok until 127.744, and is $invalid since.
 #
 #   3. EMPTY IS NOT AN ERROR, AND AN ERROR IS NOT EMPTY. An empty file reads
 #      as a zero-length `@(byte)` with kind "ok". Six failures — missing,
@@ -94,7 +93,7 @@ echo "--------------------------------------"
 # before a single assertion runs. A harness failure must announce itself as a
 # harness failure, here, not masquerade as a file.readbytes failure later.
 GEN_LOG="${WORK}/generate.log"
-REF_NAMES="REF_ALLBYTES REF_ALLBYTESDIG REF_NUL REF_LARGE REF_EMPTY REF_PAYLOAD REF_NULTRUNC"
+REF_NAMES="REF_ALLBYTES REF_ALLBYTESDIG REF_NUL REF_LARGE REF_EMPTY REF_PAYLOAD"
 
 gen_died() {
     echo "FAIL generate-reference: $1"
@@ -125,6 +124,9 @@ nul = (b'PK\x03\x04\x00\x00' + bytes([0, 255, 0, 1, 2, 255, 0]) +
 open(F + '/nul.bin', 'wb').write(nul)
 
 open(F + '/empty.bin', 'wb').write(b'')
+open(F + '/nulatend.bin', 'wb').write(b'abc\x00')
+open(F + '/text.bin', 'wb').write(b'a=12\n')
+open(F + '/u16.toml', 'wb').write('a=1'.encode('utf-16-be'))
 
 # 4 MiB: past any small-buffer path, and 32 MiB once expanded to one i64 per
 # byte, which is the cost the cap exists to bound.
@@ -169,7 +171,6 @@ with open(F + '/../ref.sh', 'w') as r:
     r.write("REF_LARGE='%s'\n" % digest(large))
     r.write("REF_EMPTY='%s'\n" % digest(b''))
     r.write("REF_PAYLOAD='%s'\n" % digest(payload))
-    r.write("REF_NULTRUNC='%d'\n" % nul.index(0))
 PY
 then
     gen_died "python3 exited non-zero"
@@ -192,6 +193,7 @@ i=s:std.str;
 i=env:std.env;
 i=file:std.file;
 i=zip:std.zip;
+i=toml:std.toml;
 
 f=fix(name:str):str{
   <s.concat(s.concat(env.getor("RBFIX";"/tmp/rbfix");"/");name)
@@ -256,7 +258,7 @@ f=viaread(label:str;path:str):i64{
   let r=file.read(path);
   mt r {
     $ok:t io.println(s.concat(s.concat(label;"=ok|");s.fromint(s.len(t))));
-    $err:e io.println(s.concat(label;"=err"))
+    $err:e io.println(s.concat(s.concat(label;"=err|");mt e {$invalid:m "invalid";$notfound:m "notfound";$permission:m "permission";$io:m "io";$isdir:m "isdir";$notregular:m "notregular";$symlink:m "symlink";$toolarge:m "toolarge";$nomem:m "nomem";$badarg:m "badarg"}))
   };
   <0
 };
@@ -348,6 +350,10 @@ f=main():i64{
   rd("large";fix("large.bin"));
   rd("empty";fix("empty.bin"));
   viaread("nulviaread";fix("nul.bin"));
+  viaread("nulatend";fix("nulatend.bin"));
+  viaread("textviaread";fix("text.bin"));
+  io.println(mt toml.loadfile(fix("u16.toml")) {$ok:d "u16toml=ok";$err:e "u16toml=err"});
+  io.println(mt toml.loadfile(fix("text.bin")) {$ok:d "texttoml=ok";$err:e "texttoml=err"});
   viaread("allviaread";fix("allbytes.bin"));
 
   rd("missing";fix("missing.bin"));
@@ -388,9 +394,14 @@ expect "allbytes-exact"  "$(line "$OUT" allbytes)" "ok|${REF_ALLBYTES}"
 expect "nul-digest"      "$(line "$OUT" nul)"      "ok|${REF_NUL}|ok"
 expect "large-digest"    "$(line "$OUT" large)"    "ok|${REF_LARGE}|ok"
 
-# ── 2. negative control: the call this replaces must still truncate ──────
-expect "negctl-nul-truncates"      "$(line "$OUT" nulviaread)" "ok|${REF_NULTRUNC}"
-expect "negctl-allbytes-truncates" "$(line "$OUT" allviaread)" "ok|0"
+# ── 2. the call this replaces refuses these files (127.744; it returned the
+#      text before the first 0 byte as ok, and toml.loadfile parsed that) ──
+expect "nul-is-not-text"        "$(line "$OUT" nulviaread)"  "err|invalid"
+expect "allbytes-are-not-text"  "$(line "$OUT" allviaread)"  "err|invalid"
+expect "nul-at-the-end"         "$(line "$OUT" nulatend)"    "err|invalid"
+expect "utf16-toml-refused"     "$(line "$OUT" u16toml)"     "err"
+expect "control-text-reads"     "$(line "$OUT" textviaread)" "ok|5"
+expect "control-toml-loads"     "$(line "$OUT" texttoml)"    "ok"
 
 # ── 3. empty is ok; each failure is its own kind ─────────────────────────
 expect "empty-is-not-an-error" "$(line "$OUT" empty)" "ok|${REF_EMPTY}|ok"

@@ -59,6 +59,31 @@ build on 3.3.0; stay on toke 3.2.0 until the matching ooke is out if you use ook
 | 33 | **`m.set(k;v)` is judged against the map's `@(K:V)`: a wrong key or value type is E4031** (127.670). `a.set(0;"x")` on an `@i64` was E4031 and the same store on a map checked clean: `@("a":1)` then `.set("b";"x")` stored a string's address where readers load an integer, and `.set(2;3)` handed an integer key to the string-key reader (RT006). The rules are the array store's: an integer literal narrows, `u64` widens to `i64`, no int-to-float promotion, and an empty `@()` is an array, never a map. One E4031 per call, the key first, no `fix`; a map of unknown type is left alone. Measured as row 32: 0 programs newly refused (one corpus audit file, already refused, reports the key instead of the argument). | 127.670 | Store a value of the map's value type, or build the map with the type meant. |
 | 34 | **Every std.ocr recognition takes its settings as an argument; `ocr.setlanguages` and `ocr.setfast` are gone** (127.646, design.md: no hidden state, no global mutable state). The setters wrote process-wide statics that every recognition read, so one `sc` task could change the language or the level another task was recognising with, and two at once were a data race (a supported language was refused while another thread refilled the list). `ocr.runs`, `runsfile`, `runsraw`, `text` and `textfile` take a last argument `$ocropts{langs:$str;fast:bool}`; `langs:""` is the engine's default, as before. A tag the engine does not have is that call's `$ocrerr.$nolanguage`, naming the tag; `setlanguages` answered `false` and dropped the reason. A call without the argument is **E4026**, a setter **E4027**, no `fix`. In C, `ocr_recognize_*` take a `const TkOcrOpts *` (NULL: the defaults) and `ocr_languages` writes to the caller's buffer. | 127.646 | `ocr.text(b)` -> `ocr.text(b;$ocropts{langs:"";fast:false})`; put what was passed to `ocr.setlanguages` in `langs` and to `ocr.setfast` in `fast` of each call. No use in ooke, the website, toke-ocr or toke-mcp; loke is not checked out here. Tests: C2673, C033. |
 | 35 | **A value bound with `!`, or from a call of a closure or function value, has its type** (127.632, design.md: no silent wrong answers). `let q=r!$e` left `q` untyped, so what was done with it was not judged: `q+z` with `z` still an `i64!$e` checked clean and added 0 when `z` had failed. It is **E4031**, as `r!$e+z` already was; so is any other misuse of the value, and a field its record does not have is **E4025**. A narrow integer or record from another module's function, and an element of a std byte array, are typed the same way. No `fix`. | 127.632 | Unwrap the other operand too: `let q=r!$e;let y=z!$e;<q+y`, or `mt z{$ok:v v;$err:e ..}`. No use in the 4,345 `.tk` files of toke, ooke, the website, toke-mcp and toke-test-programs. Test: C2655. |
+| 36 | **A type is its module plus its name** (127.714). Two modules' `$res`, or a program's `$timeparts` beside std.time's, shared one layout, and a field read returned the other's slot with no diagnostic. They are now two types. A value of one where the other is required is E4031 (E4011 between arms or branches, E4076 for a re-raise that cannot carry the payload), also when the type's module is not imported and for arrays and maps of records, the function given to `.map`, `.filter`, `.reduce` or `.sort`, a record looked up in a map literal, and an argument of a function value. A field of a record whose module is not imported is E4034 whatever expression yields the record. A bare `$name` that two imports declare is the new **E3014**. The generated `.tki` writes another module's type as `alias.name` and lists the alias under a top-level `"imports"` array, only when such a type is mentioned. | 127.714 (batch Z352) | Write `alias.$name` for the module meant; import the module whose type a re-raise names. Regenerate the `.tki` of a module that mentions another module's types. |
+| 37 | **A type named like a sum's variant, or like a std error type, keeps its own type** (127.697). `t=$b{..}` beside `t=$tr{$a:i64;$b:i64}` was untyped, so a missing arm and an unknown field passed; they are E4010 and E4025. A user `$parseerr` is not std.str's: the re-raise is E4076 unless the fields agree. | 127.697 (batch Z352) | Cover the arm, correct the field, or declare the function with the callee's error type. |
+| 38 | **An `$err:e` binding has the matched call's error type, and `T!E` with another `E` is another type** (127.702). `let q=mt f(){$ok:v v;$err:e e};<q` returned the error's address as an ok value. It is E4011, for a call by name or through a function value, an `if` of calls and a `mut` binding; an `$err` arm that calls something yielding a record, str, array or map is compared too. Returning or assigning a union of another error type is E4031. | 127.702 (batch Z352) | `$err:e <e` raises the error; `f()!$e` re-raises it; or yield an ok value from the arm. |
+| 39 | **Calling a value that is not a function is E4031** (127.713). `let x=3;x(2)` answered 2. | 127.713 (batch Z352) | Call the function meant. |
+| 40 | **`std.task` and the `spawn` form are withdrawn: E2038** (127.572, ADR-0017 stage S5). `sc` is the one concurrency construct. The import, each `task.*` call through any alias of it and each `spawn X` in an `sc` block are reported in one run, each message naming its replacement. `stdlib/task.tki`, the `tk_task_*` entry points and their wrappers are gone; E4081 (row 14) is retired, its number never reused. No program in ooke, toke-website's sources or toke-test-programs used either surface. | 127.572 | No import. `task.scope()` becomes a block `sc{..}`; `task.spawn(s;&f)` and `spawn &f` become `sc f()` (or `sc f(x)`: arguments are allowed); drop `task.awaitall`; `task.result(h)` becomes `h()` inside the block and has `f`'s own type, so `math.frombits` goes; `task.cancel` has no replacement. `spawn X` carries the exact `fix` when `X` is a name, a closure, a call or an element (`spawn mk(4)` -> `sc mk(4)()`) of a function taking no parameters that cannot fail and `sc X()` is legal in that place; otherwise it carries none. |
+| 41 | **A fallible value cannot be put where only its value would be kept, and a lookup's miss is a `$none`** (127.725). `@(f())`, `@("k":f())`, `$ok(f())`, a closure that captures `let r=f()` or that returns `f()` with no declared return type, a module-level binding (`let g=f();`, `g=f()`) and `.map(&f)` kept the zero filler and lost the error: **E4031**. A `mut` begun with a plain value (`let r=mut.0;r=f()`) has the error type of what it is assigned: a second one of another error type, and `<r` from a function with another, are E4031; `if` branches or `mt` arms with two error types are E4011. The `e` of a map lookup's `$err:e` had no type, so `let q=mt m.get(k){$ok:v v;$err:e e}` gave ok 0 on a miss; it is `$none` now, and that is E4011 or E4031. A lookup returned from a function declaring `T!$rec` is E4031. (Returning a `T!E` value itself is legal and now keeps its error: see Fixed.) | 127.725 (batch Z355) | Unwrap first (`!`, or `mt` with `$ok`/`$err`), declare the closure's return type, and give a miss a value or an error of the function's type: `mt m.get(k){$ok:v v;$err:e <$rec{..}}`. |
+| 42 | **An `$err` arm that is a call is compared with the other arms: E4011** (127.724). `let s=mt g(){$ok:v v;$err:e failed(e)}` with `failed` answering a scalar and `v` a str used the scalar as a pointer (exit 139). So did `m.getor(k;1)`, `xs.contains(1)`, `s.toint(x)!$e` and a name bound to one, in an arm or an `if` branch. A match standing as a statement is still free to mix. | 127.724 (batch Z355) | `$err:e <failed(e)` to leave with that value, or an arm of the ok type. ooke's `test_template.tk` had 33. |
+| 43 | **A match on a fallible result needs an `$ok` arm: E4010** (127.721), also when every error variant has one. `mt t(5){$a:a "a";$b:b "err"}` over an `i64!$sum` passed `--check` and stopped the build with E9003. | 127.721 (batch Z355) | Add `$ok:v ..`. No use in toke, ooke or the website. |
+| 44 | **A name an `mt` arm binds is called only if it is a function value of a known type** (127.726): `$ok:g g(n)` with `g` an `i64` answered `n`; it is E4031, and a wrong argument is E4031 or E4026 as for any function value. | 127.726 (batch Z355) | Call the function meant. |
+| 45 | **`!` re-raises an error only into a type that can hold it: E4076** (127.696, the gaps 127.631 left). A std sum into a record (`file.read(p)!$myerr`) and a map lookup's miss into a record arrived as a nil, and the caller's `$err:e e.msg` trapped RT005; so did a user function's `str`, scalar or `$none` error. Into a `str` they arrived as an empty message. `!$none` still accepts any error. | 127.696 (batch Z355) | `mt file.read(p){$ok:v v;$err:e <$myerr{msg:"cannot read \(p)"}}`, or declare the function with the callee's error type. ooke `src/` had 15 sites (migrated on `fix/127.696-reraise-payload`), toke's samples 4, the website none. |
+| 46 | **`yaml.tojson` is `$str!$yamlerr`** (127.704, design.md: no silent wrong answers). It read lines, not structure, and could not say so: `a:` over an indented `b: 1` gave `{"a":"","b":1}`, `[]` the string `"[]"`, `a: 1 # note` the string `"1 # note"`, and an anchor, a block scalar or a second document was turned into text. It now converts nested block YAML, one-line flow collections, comments and explicit keys, types plain scalars by the YAML 1.2 core schema (`~` and an empty value are `null`, `True` is `true`, `007` is `7`, `0x1F` is `31`; `yes` stays a string), and refuses everything else with `$parse` and the byte offset, or `$toolarge` past 256 levels. A mapping with two keys of the same name is refused, by `yaml.tojson` and by `yaml.fromjson` (`{"a":1,"a":2}`), which wrote the key twice: YAML does not allow it, and a reader keeps one of the values. | 127.704 (batch Z356) | Match it: `mt yaml.tojson(y) {$ok:j j;$err:e ..}`, or `yaml.tojson(y)!$e`. A program that read `""` for an empty value gets `null`. |
+| 47 | **`tkc --compress` takes JSON records only and loses nothing; `--compress-stream` is gone** (131.168, 127.710, 127.711; owner decision 2026-12-24). It took any text: prose was abbreviated beyond restoring and took more tokens than before, records lost keys past the 32nd, values past 255 bytes, value types, escapes and keys that differed from record to record, and `--decompress` gave `TK:JSON:` and `TK:CSV:` text back as it was; exit 0 each time. Now the input is one JSON array of flat objects with the same keys in the same order, of any size up to 2,147,483,640 bytes. **Everything else is refused**, prose, CSV, a lone object and an empty array included: **E9039**, exit 1, nothing on stdout. The form is new: `TK:JSON:<records>`, a line of keys, a line of values per record, each the input's own JSON text, so number spelling, escapes, types and key order come back, byte for byte for JSON without whitespace. `--decompress` refuses anything else, `TK:CSV:`, `TK:RAW:`, `TK:P` and the old `TK:JSON:2 a,b` included: **E9040**. Any argument beside `--diag-json` or `--diag-text`, such as both flags at once, a file or `--out f` (each ignored before), is **E9041**, exit 3; `tkc.toml` is no longer read; failed reading or writing is **E9042**, exit 2 (a failed write exited 0). `--compress-stream` packed prose only; it is an unknown flag, exit 3. A single record is always 7 bytes longer than compact JSON, and a few small records can take more tokens though they take fewer bytes; they are still written. | 131.168 | Send JSON records, and read the exit code: input that is not records is no longer passed through, so use the original text then. Put a lone object in an array. Text compressed by an earlier version cannot be restored by this one; compress the original again. toke-mcp is changed to match; ooke and the website do not use the flags. Tests: C2770-C2772, C585, C673, C2693. |
+| 48 | **`yaml.dec` and the std.yaml accessors read structure, not lines** (127.737, design.md: no silent wrong answers). The first line starting with the key won, whatever mapping it was in, so `yaml.str` of `port` could be a nested `port`; `yaml.i64` of `12abc` was 12, of `1.9` 1 and of `"42"` 42; `a: \|` was the text `\|`; `yaml.arr` flattened nested sequences and gave no items for `[1, 2]` or for a sequence at its key's column. They now use `yaml.tojson`'s parser. `yaml.dec` refuses what that refuses (block scalars, anchors, two equal keys and the rest) with `$parse` and the byte offset; an accessor reads only a key of the document's own mapping; a value of another kind, a quoted number or bool included, is `$type`. | 127.737 | For a nested key, `yaml.str` the outer one and pass the result to `yaml.dec`. For a quoted number, `yaml.str` and convert. Test: C2795. |
+| 49 | **`file.read` refuses a file that holds a 0 byte** (127.744, design.md: no silent wrong answers). A str ends at its first 0 byte, so the text before it came back as `$ok`: a UTF-16 TOML file loaded as an empty document. It is `$fileerr.$invalid` now, and `toml.loadfile`, which reads through it, fails too. | 127.744 | Read a binary file with `file.readbytes`. Test: C007. |
+| 50 | **A function that declares a result must return one on every path** (127.762, design.md: no silent wrong answers). Reaching the end returned 0, and a null for a `str`. It is E4086. Of 4,121 toke programs in the project's repositories, one that compiled is refused: it always returns, through `if(a<60){..}` and later `if(!(a<60)){..}`, which the compiler does not relate. | 127.762 | End every path with `<`; `os.exit`, `if(true)` and a loop on `true` with no `br` also end one. Test: C2797. |
+| 51 | **A type cannot have the name of a built-in type** (127.760). `t=$u8{..}` compiled, and a field read of such a value crashed or printed an address. It is E3012. | 127.760 | Rename the type. Test: C2797. |
+| 52 | **An un-annotated `mut` begun with a number or bool cannot take a `str`, nor an integer one an `f64`** (127.759). `let r=mut.0;r=1.5` and `r="a"` compiled, as did an element of `str.split` or of another module's array, an integer map's lookup in a `mut.false` or `mut.0.0`, and a fallible `f64` in a `mut.0`, and `"\(r)"` printed the bits or the address. It is E4031. A record, array or map may still follow `mut.0`. | 127.759 | Begin with `mut.""`, `mut.0.0` or `mut.0`. Test: C2797. |
+| 53 | **A `$ok`/`$err` match on a `mut` that only ever holds integers is refused** (127.768), as it already was on a `let` or a parameter. `let r=mut.0;mt r{$ok:v v;$err:e 0-77}` gave -77: the match took a plain 0 for a failure. It is E4031. A `mut` that is ever assigned a `T!E` call or a map lookup is matched as before. | 127.768 | Use the number, or `if(r==0)`. Test: C087. |
+| 54 | **`mt xs.get(i){$ok:v ..;$err:e ..}` on an array takes `$ok` for an element that is 0** (127.773, semantics.md 10). It took `$err` for `0` and `0.0`. An index past the end stops with RT003, as before. | 127.773 | If you relied on `$err` for a 0, test the number: `if(xs.get(i)==0)`. Test: C2801. |
+| 55 | **An interpolation holds exactly one expression** (127.708). `"\(k;x)"` printed `k` and dropped the rest, and `"\()"` printed nothing. Both are E2002. | 127.708 | Remove what follows the expression, or the empty `\()`. Test: C2802. |
+| 56 | **Arrays, maps, records and sums have no order, and maps no `==`** (127.698). `@(1;2)<@(1;3)` compared addresses and `==` of two equal maps was false. Each is E4031, as `==` on arrays and records already was. | 127.698 | Compare lengths, elements or fields. Test: C2802. |
+| 57 | **An arithmetic, bitwise or logical operand is judged by its declaration** (127.765). `let w=lib.ar().get(0);w+w` on a `str` passed `--check` and stopped the build with E9002, and `m.keys().get(0)+1` built and added to an address. Each is E4031, as it already was when the value was written in place. | 127.765 | Convert the value, or use interpolation for text. Test: C2803. |
+| 58 | **A guessed name or a piece of advice is no longer a `fix`** (127.707). E2030 and E4027 put the closest module or member there (`did you mean 'str.concat'?`), and E3011 a note on a foreign keyword (`use <expr; for return`). The message says it now, and `fix` is absent. | 127.707 | Read the message; apply only a `fix`. Tests: C038, C219, D089, D247. |
+| 59 | **`os.exit` and `process.exit` write out what the program printed first** (127.781, owner decision 2026-12-30, design.md: no silent wrong answers). `io.println("a");os.exit(5)` printed nothing when stdout was a pipe or a file. At-exit handlers still do not run. | 127.781 | None, unless a program relied on the text being dropped. Test: C2807. |
+| 60 | **`toml.load` and `toml.loadfile` refuse some documents they used to load** (the parser behind std.toml is now tomlc17; see "Changed — std.toml's parser" below). (a) *Documents that are not TOML*: the old parser kept a value it could not read, reported it only when the key was read, and never checked UTF-8, so `a=1.`, `b=yes`, `c=1__0`, `d=2024-13-01`, a control character in a comment, a `[table]` header that extends an inline table, or a Latin-1 file loaded. The whole document is now `$err`, with the line. (b) *Valid documents past a limit the old parser did not have*: more than 16384 elements in an array or `[[table]]`, more than 16384 keys in one table, a dotted key of more than 10 parts (a header always had that limit), arrays or inline tables nested more than 30 deep; each `msg` names the limit. Also a number, date or time written with more than 118 characters, underscores and a `0x`, `0o` or `0b` included (`number too long`, `timestamp too long`): before, the document loaded, and the number could be read if it had at most 99 characters without its underscores and that prefix. So a 64-bit `0b` integer with an underscore between all its digits (129 characters) was read and is now refused. (c) *Valid values that cannot be held*: an integer outside `i64` (`toml.f64` read it, rounded), a float outside `f64` (`1e400`, `1e-400`), the second `60` and the year `0000` refuse the document; before, the document loaded and only reading that key failed. (d) The text of a parse error differs (`line 1: missing value` for `line 1: syntax error`); the form `line N: reason` does not. A missing `}` of an inline table is reported at what follows it, often a line later, because TOML 1.1 allows a newline there. | 127.743 | Correct the document at the line in the message; for `missing comma`, `missing '='` or `missing key`, look for an inline table left open on a line before it. Split an array or table of more than 16384 entries over several keys or files, write a long dotted key as a `[table]` header plus a key, and write an out-of-range number, or a leap second as a string; write a number of more than 118 characters with fewer underscores or zeros, or as a string. Match on `$err`, not on the text of a parse error. |
 
 Measured before the flip with this checker against main `685aa852` (rows 127.319, 127.323
 and 127.462, batch Z211): 92 of 695 toke-tree sources and 15 of 509 documentation programs;
@@ -883,6 +908,23 @@ One spec amendment, decided by the owner on 2026-11-15 (register 2.1 (a), 2.2, 2
 
 Tests: `C1860`–`C1866`, `D605`–`D608` (`6055e9ca`, `c79119a7`, `e5678505`, `e25bbd7d`, `c44d48a4`). Open: the response header block is not capped (138.49).
 
+### Added — structured concurrency compiles: `sc E`, `sc():T`, `h()` (127.571, ADR-0017 stage S4)
+
+- **`sc f(x)` starts a call as a task and `h()` reads its typed result.** The
+  forms parsed since 127.569 and checked since 127.570 now build; E9036 no
+  longer stops them. The callee and arguments are evaluated on the starting
+  thread, results of every type come back as a direct call's would, a fallible
+  task's error reaches the reader with its payload, and every exit from the
+  `sc` block joins its tasks (fall-through, `<`, `<` in an `mt` arm, `br`,
+  `!`). No import is needed: the pool links implicitly. There is no limit on
+  the number of tasks, a waiting thread sleeps or runs a queued task instead of
+  spinning, nested blocks cannot deadlock, and a forked child gets its own
+  pool. A task that cannot be allocated traps **RT011**. `TK_SC_WORKERS` sets
+  the number of workers. A task of a function in another module takes its
+  result type from that module's interface; where the interface states none,
+  the build is E9036. See `docs/runtime-abi.md` §8.1.
+- `std.task` and `spawn` are withdrawn (breaking change 40).
+
 ### Fixed — `tkc --min` and `tkc --fmt` keep the program (131.157)
 
 - **`--min` never writes two tokens together that the lexer reads as one.** It
@@ -924,8 +966,46 @@ Tests: `C1860`–`C1866`, `D605`–`D608` (`6055e9ca`, `c79119a7`, `e5678505`, `
   Conformance: C2630 (--min), C2631 (--fmt), C2632 (E9037); F003 now compares
   `--min(fmt)` exactly; C2350 and C135 expect the kept `;`.
 
+### Changed — std.toml's parser is tomlc17, and it reads TOML 1.1 (127.743)
+
+The vendored TOML parser compiled into every program that imports `std.toml` was tomlc99,
+which its author has declared obsolete. It is replaced by its successor, **tomlc17** (CK Tan,
+MIT; release `R261116`, commit `bfc5b9cd`), vendored unmodified at `stdlib/vendor/tomlc17/`.
+The interface is unchanged: the same functions, types and accessor errors, `toml.keys` in the
+same order, `toml.section` and `toml.sectionarr` as views, `toml.free` safe on any handle.
+What programs lose is breaking row 60. What they gain:
+
+- **Valid documents the old parser refused now load**: a `\u` or `\U` escape with a lowercase
+  hex digit (`"\u00e9"`), a UTF-8 byte order mark, `\n` in a quoted key, a dotted key that
+  starts with a date-like part or has two of them (`2001-02-09.a`, `a.2001-02-09.2001-02-10`), and `'''` inside a `"..."` string. `\uFFFE` and `\uFFFF` can be
+  read; before, a string that held one was "not a string".
+- **`toml.f64` reads what it could not**: subnormal floats (`5e-324`) and integers written in
+  hex, octal or binary. So can a number of 100 to 118 characters that has no underscores or `0x`, `0o` or `0b` to leave out of the old parser's count of 99. `-0` is the integer 0 and reads as `0.0` (it read as `-0.0`).
+- **TOML 1.1**: newlines and comments in an inline table (a trailing comma already loaded), the escapes `\e` and `\xHH`, and times
+  without seconds (`07:32`).
+- **Hostile input**: 100,000 nested `[` ended the program with a stack overflow; it is an `$err`.
+- **`toml.free` is safe while other tasks load** (an older bug, not the parser's): it freed a
+  document before it dropped the handle, so a document that another task loaded at that moment
+  could lose its handle (`$err` "toml: null argument", `toml.free` false, the document leaked).
+  Two tasks that freed one document at the same moment could crash the program; exactly one
+  now gets `true`.
+- **`--emit-deps`** prints `stdlib/vendor/tomlc17/tomlc17.c` where it printed
+  `stdlib/vendor/tomlc99/toml.c`, and no `-I` directory is needed for it. A build that links what
+  `--emit-deps` names needs no change; one that names the old file fails with "no such file".
+- **C only: `config_load_toml`** (`hooks.c`) reads its file by std.file's rules, so a path whose
+  final component is a symlink is refused (AMB-07); it followed the link. No toke program can
+  call this function.
+
+### Fixed — migrator
+
+- **`--migrate` ends a body that returns no value with `<0`** (127.762). An
+  old `f():void{..}` became `f():i64{..}` with no return, which is E4086 now.
+  A function that returns a value on some paths only is left to its author.
+
 ### Fixed — type checker
 
+- **`os.exit(..)` may end a function's body** (127.779), itself or as a match
+  arm. It was E4071, though nothing after it runs.
 - **A closure parameter is the parameter inside the closure, whatever the
   enclosing function binds to the same name** (127.625). The checker typed a
   name in a closure body from the enclosing function's nearest `let` of that
@@ -962,8 +1042,9 @@ Tests: `C1860`–`C1866`, `D605`–`D608` (`6055e9ca`, `c79119a7`, `e5678505`, `
   64-bit result came from a value or record field taken out with `!`, a
   closure's or another module's result, a map's `.getor`, an element of a std
   byte array (`str.bytes(s).get(0)+100`), a bound record field and a negation
-  (`-128 as i8` printed 128). Those are now at their width as well. Arithmetic
-  on an `$err:e` binding is not yet (127.721). Test: C2655.
+  (`-128 as i8` printed 128). Those are now at their width as well, and
+  so is arithmetic on an `$err:e` binding or a field of one (127.721, by the
+  type 127.702 gives it). Test: C2655.
 - **An unsigned narrow value is no longer read as negative** (127.632). A `u8`
   of 200 bound from `!` or a closure call printed -56, `v/3` was -18, and a
   `u8` passed, returned or stored where an `i64` is wanted became -56. Tests:
@@ -984,20 +1065,6 @@ Tests: `C1860`–`C1866`, `D605`–`D608` (`6055e9ca`, `c79119a7`, `e5678505`, `
   '@(i64)'", as for a `str`. `%` and the bitwise operators do the same for
   every operand that is not a number (or an integer). Still E4031, still no
   `fix`. Tests: C2654, D824, D825.
-
-### Fixed — `tkc --compress` keeps every CSV value (127.691)
-
-- It split on commas inside quotes and stopped at the header's column count,
-  so `"Smith, J",Oslo` under `name,city` lost Oslo, columns past 32 vanished
-  and a row longer than its header was cut, exit 0. Fields are now read by the
-  RFC 4180 rules `std.csv` uses, with any number of columns; `""` is one `"`
-  and spaces are part of a value. **Output change:** CSV the `TK:CSV` form
-  cannot hold (a row longer than the header, a value with a tab or line break,
-  a column name with a comma, malformed quoting) comes back unchanged, without
-  the magic, and `--decompress` returns it byte for byte. When such input
-  itself begins with `TK:`, and so could be read as a compressed form, it comes
-  back after the prefix `TK:RAW:`, which `--decompress` now removes.
-  Test: C2693.
 
 ### Fixed — `tkc --expand` prints the program (131.164)
 
@@ -1042,6 +1109,79 @@ Tests: `C1860`–`C1866`, `D605`–`D608` (`6055e9ca`, `c79119a7`, `e5678505`, `
 
 ### Fixed — code generation
 
+- **A returned `T!E` value keeps its error** (127.725). `f=a(n:i64):i64!$e{<g(n)}`
+  answered ok 0 when `g` failed. So did `let r=g(n);<r`, a call of another
+  module, of the stdlib or through a function value, a task's result, and any
+  `if`, `mt` arm or copy that yielded a union; `mt (if(c){f()}el{g()}){..}` and
+  `!` on such a value judged the value 0 instead of the error. `<u` is now the
+  propagation `u!$e` in each of these. A fallible function whose tail call is
+  itself failed to build (E9002), as did `<if(c){f()}el{g()}` of two `void!$e`
+  calls (E9003), a match yielding one, and any call of a closure returning
+  `void`. A `byte` error passed into a `u8` one, which is the same type, arrived
+  as 0. Tests: C2730, C2736, C2737, C2738.
+- **A function value bound by an `mt` arm is called** (127.726).
+  `mt m.get("k"){$ok:g g(n);$err:z 0}` answered `n`, and with a str result
+  read it as a pointer. Test: C2732.
+- **A flat match's error variant has its own width** (127.721):
+  `mt f(){$ok:v ..;$p:b "\(b+100)"}` with a `$p:u8` of 200 printed 300, not 44.
+  Test: C2733.
+- **A fallible function called through a value returns its own type**
+  (127.730). `let gs=@(&f);let g=gs.get(0);mt g(0){$ok:v v;$err:e 0.0}` with
+  `f` answering `f64!$e` called it as a function returning an integer: an ok
+  1.5 came back as 0 at `-O0` and as its bits at `-O2`, a `bool` was read from
+  a register the callee had not set, and a `u8` of 250 was 4294967290 at
+  `-O2`. A function bound by name was not affected. Test: C2724.
+- **The result of a call can be called where it stands** (127.713). `mk(2)()` stopped the
+  build with E9003, and with one argument, `mk(2)(5)` or `fs.get(0)(4)`, the program built
+  and answered the argument. All three call the function value. Test: C2702.
+- **An error bound inside a closure keeps its message** (127.752). After later failures
+  `mt r {..$err:e e.msg}` in a closure printed the message of one of them. Test: C2790.
+- **One name bound to a str array in one block and another array in a second block reads
+  each correctly** (127.747). `if(a){let v=ss();..};if(b){let v=ns();..}` with
+  `ss():@($str)` and `ns():@(i64)` checked clean and crashed (exit 139), in 3.2.0 too: the
+  proof that an array holds strs was kept by name for the whole function. It now belongs to
+  the binding. So does a binding's layout: an array that shadowed a map was read as the map
+  (a trap, or `false` for `true`), and a record shadowed by a number lost its fields after
+  the block (E4034 on a correct program). Test: C2787.
+- **A call on a match arm's binding is judged as on a `let`'s** (127.733): `r.h(n)` with
+  no receiver method `h` is E4036 at `--check`, not E9003 at build. **A fallible result
+  copied to another binding is accepted when the copy is matched, propagated or returned**
+  (127.736): `r=bad(n);let z=r;<z`. Test C2796.
+- **Two tasks that release one std handle at the same moment release it once** (127.746).
+  `str.done`, `csv.close`, `zip.close`, `pdf.close` and `xlsx.close` looked the handle up
+  and dropped it in two steps, so both could free it. `tk_handle_take` does it in one.
+  Test C2794.
+- **The emitter is told the types the checker judges by** (127.731). Arrays and maps of
+  another module's records, and arrays made of `s.split` results, were left untyped and
+  their use guessed: `q.mp().get("k")` trapped RT003, `q.arr()+q.arr()` added two
+  addresses, and `t.get(0).get(1)` of `let t=@(s.split("a b";" "))` printed an address. A
+  last checker pass now records what the checker knows; no rule judges more than before,
+  except that a lookup of another module's record through a `mut` or an `if` is E4031 where
+  this module's same-named record is asked for. Test C2793.
+- **`mt m.get(k){$ok:v ..;$err:e ..}` matches the lookup when V is a sum with a variant
+  `$ok`** (127.758). It bound `v` to that variant's payload (exit 139). Test C2793.
+- **Found in the review of 127.725** (127.753 to 127.757): a module-level binding that a
+  block's local shadowed is itself again after the block (it read the local's error slot,
+  RT005); an arm that yields a bound union keeps that union's error, not the matched
+  call's; `--check` of a chain of two-branch copies took 2^n steps; a union overwritten, or
+  assigned in a block that returned, no longer reaches a later `<r`; a `mut` begun with 0
+  that holds a str is not judged as an i64; `<if(c){r}el{..}` counts as returning `r`.
+  Test C2792.
+- **A closure held by a local is an element of an array literal** (127.734).
+  `let h=fn(k:i64):i64{<k+1};let q=@(h);q.get(0)(6)` checked clean and exited 139: the
+  emitter still had a spread form for `@(arr;x)`, which toke does not have, and took any
+  untagged pointer local for its array. That lowering is removed. Test C2791.
+- **A binding that shadows a parameter has its own type** (127.751). `v.len` in
+  `f=g(v:i64)..{if(c){let v="x";v.len}}` was E4036, `v+1` over a str parameter E4031, and a
+  bool over a str parameter E9003, because every use of the name was typed as the parameter.
+  Test: C2788.
+- **`<go(n)` where `go` is the function's own parameter calls the parameter** (127.750). It
+  was lowered as a self tail call: E9003, or endless recursion when the argument counts
+  agreed. Test: C2788.
+- **A multi-file build removes its temporary folder** (127.749). `tkc --out x lib.tk main.tk`
+  left `/tmp/tkc_proj_*` and the interfaces in it behind on every run. It is now removed
+  whether the build passes or fails. Folders left by earlier versions are not touched.
+  Test: C2789.
 - **`!` in a function whose result is a narrow integer builds** (127.722). In
   `f=g(x:i64):u8!$e{let q=r(x)!$e;<q}` (and `i8` to `i32`) the failure path returned a
   null pointer, so the build stopped with E9003. It returns 0 at the result's width, beside
@@ -1098,6 +1238,18 @@ Tests: `C1860`–`C1866`, `D605`–`D608` (`6055e9ca`, `c79119a7`, `e5678505`, `
 - **`sse.emit` writes `retry` in full** (127.685). The `u64` went through a C
   int: `5000000000` was sent as `retry: 705032704`, and `4294967295` sent no
   `retry` line. Test: C2671.
+- **`yaml.fromjson` writes a key of more than 1,024 characters as an explicit key**
+  (127.706): `? key`, then `: value` on the next line. YAML allows no longer key in
+  `key: value`, so a YAML parser refused the document. std.yaml reads both forms.
+- **The std.yaml accessors do not read a comment as part of the value** (127.704):
+  `yaml.str` of `a: x # note` was `x # note`, and `yaml.bool` of `c: true # on` was
+  `$type`.
+- **An SSE connection's state is its `$ssectx`, and nothing else** (127.705). std.sse
+  kept a table of 64 ids that nothing was removed from: a new connection on a
+  closed one's descriptor was refused with "out of memory", the 65th id was
+  refused for the life of the process, and two tasks opening streams at once
+  raced on it. An id above 2147483647 is refused; it was cut to 32 bits, so
+  4294967297 wrote to stdout.
 - **`yaml.enc` escapes what it quotes, and quotes what YAML would not read as a
   string** (127.703). It put quotes round `C:\new\table` and left the
   backslashes bare, so the text meant a line break and a tab; `a "b": c` gave
@@ -1467,7 +1619,9 @@ Tests: `C1860`–`C1866`, `D605`–`D608` (`6055e9ca`, `c79119a7`, `e5678505`, `
   only reads it, used as an `mt` scrutinee (sums), or returned on (`<g(..)`
   forwards the caller's slot). Anything else, such as a return, a copy into
   another name, a store into a literal or array, a capture, or a task or stdlib
-  argument, keeps the heap box. Nothing a program can see changes:
+  argument, keeps the heap box. So does an argument of a self tail call
+  (`<go(mk(..);n-1)` in `go`), whose frame is gone before the callee runs
+  (127.748, C2786). Nothing a program can see changes:
   `make diff-codegen` reports no behaviour change. On `bench/programs/struct_ops.tk`
   (`-O2`), mallocs went from 3,000,004 to 3, peak RSS from 98.0 MB to 1.6 MB, and
   instructions retired from 1.36 G to 0.08 G, with the same exit status.
@@ -1502,7 +1656,7 @@ Tests: `C1860`–`C1866`, `D605`–`D608` (`6055e9ca`, `c79119a7`, `e5678505`, `
   the program needs, and `--fix` did so. Pass `-I` to have it decide. Test:
   C2687.
 
-### Fixed — `tkc -g` and `tkc --compress` (127.667, 127.675)
+### Fixed — `tkc -g` (127.667)
 
 - **A `tkc -g` binary now carries debug info** (127.667). Each function had a
   DWARF subprogram but no instruction had a source location, so clang printed
@@ -1511,11 +1665,6 @@ Tests: `C1860`–`C1866`, `D605`–`D608` (`6055e9ca`, `c79119a7`, `e5678505`, `
   carries the line and column of its statement. Local variables are not
   described yet, and a closure body has no line table of its own. Builds
   without `-g` are unchanged. Test: C2638.
-- **`--compress` on CSV input writes the real column count and no longer
-  overruns its buffer** (127.675). The parser re-read each line end as empty
-  fields up to the 32-column cap, so every header said `TK:CSV:32`, every row
-  was padded with tabs, and an input of many short rows was written past the
-  end of the output buffer. Test: `test/compress/compress_schema.sh`.
 
 ### Changed — code generation: interpolation frees its number conversions (127.299)
 

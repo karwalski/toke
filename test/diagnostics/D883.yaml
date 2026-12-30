@@ -1,0 +1,14 @@
+id: D883
+series: D
+description: "E2038: `spawn &add` where add takes a parameter carries no fix: the call needs an argument only the author knows (127.572)"
+input: |
+  m=test;
+  f=add(a:i64):i64{<a};
+  f=main():i64{
+    sc{ let h=spawn &add; };
+    <0
+  };
+expected_exit_code: 1
+expected_error_codes: ["E2038"]
+expected_absent_codes: ["E4081", "E3011", "E9036"]
+expected_fix_absent: true

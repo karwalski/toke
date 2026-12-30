@@ -32,7 +32,7 @@ variant carries a message naming the call and the path.
 | $notfound | $str | The file or directory does not exist, or a component of the path is not a directory |
 | $permission | $str | The process lacks permission to perform the operation |
 | $io | $str | A general I/O error occurred (disk full, interrupted, a short read, a symlink loop in a parent directory of the path, etc.) |
-| $invalid | $str | The operation does not apply to what is there (for example `file.mkdir` over an existing file) |
+| $invalid | $str | The operation does not apply to what is there (for example `file.mkdir` over an existing file, or `file.read` of a file that is not text) |
 | $isdir | $str | The path is a directory |
 | $notregular | $str | A fifo, socket or device — its size is not its content; or a fifo written to with no process reading it |
 | $symlink | $str | The final component is a symlink, which `std.file` does not follow (AMB-07) |
@@ -54,6 +54,8 @@ which is retired along with `file.lasterr()`.
 Reads the entire contents of the file at `path` and returns it as a UTF-8 string. Returns `$fileerr.$notfound` if the file does not exist, `$fileerr.$permission` if access is denied, or `$fileerr.$io` on other I/O failures.
 
 A directory is `$fileerr.$isdir`, as it is for `file.readbytes` and `file.size`; until 121.65 `file.read` on a directory returned `$ok ""`. A final-component symlink is `$fileerr.$symlink` (AMB-07). An empty file is `$ok ""`, not an error.
+
+A file that holds a 0 byte is `$fileerr.$invalid`: a `$str` ends at its first 0 byte, so the text would be cut short. Read it with `file.readbytes`. The same holds for what reads a file as text through it: `toml.loadfile` gives its error. Until 127.744 the text before the 0 byte came back as `$ok`.
 
 ```toke
 m=example;

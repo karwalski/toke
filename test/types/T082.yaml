@@ -1,0 +1,13 @@
+id: T082
+series: T
+description: "a match on a fallible result naming error variants only has no $ok arm (127.721)"
+input: |
+  m=a;
+  i=io:std.io;
+  t=$e{x:i64};
+  t=$s{$a:i64;$b:$str};
+  f=bad(n:i64):i64!$e{if(n>0){<$e{x:n}};<0};
+  f=sum(n:i64):i64!$s{if(n>0){<$s{$a:n}};<0};
+  f=main():i64{<mt sum(5){$a:a 1;$b:b 2}};
+expected_exit_code: 1
+expected_error_codes: ["E4010"]

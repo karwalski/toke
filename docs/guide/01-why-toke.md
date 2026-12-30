@@ -112,21 +112,23 @@ def get_user(id):
     return jsonify(user.to_dict())
 ```
 
-**toke (84 tokens, cl100k_base):**
+**toke (105 tokens, cl100k_base):**
 ```
 m=api.user;
 i=http:std.http;
 i=db:std.db;
 i=json:std.json;
 
-f=getuser(req:http.$req):http.$res!$apierr{
-  let id=req.param("id") as u64;
-  let user=db.one("SELECT * FROM users WHERE id=?";@(id))!$apierr;
-  <http.$res.ok(json.enc(user));
+f=getuser(req:$req):$res{
+  let id=mt http.param(req;"id") {$ok:v v;$err:e ""};
+  <mt db.one("SELECT * FROM users WHERE id=?";@(id)) {
+    $ok:user http.res.json(200;json.enc(user));
+    $err:e http.res.json(404;"{\"error\":\"not found\"}")
+  }
 };
 ```
 
-toke is more expensive on cl100k for this example because the general-purpose tokenizer doesn't recognise toke's type sigils (`$req`, `$res`, `$apierr`) or import patterns. However, toke's program includes explicit imports, typed error handling, and a module declaration -- structural elements that Python defers to runtime. Add Flask's standard docstrings and type hints and the Python version grows significantly while toke's stays the same.
+toke is more expensive on cl100k for this example because the general-purpose tokenizer doesn't recognise toke's type sigils (`$req`, `$res`, `$err`) or import patterns, and because the program states what happens when the parameter is missing and when the query fails. toke's program also includes explicit imports and a module declaration -- structural elements that Python defers to runtime. (Until 2026-12-28 this example was a shorter one, 84 tokens, that the compiler does not accept.) Add Flask's standard docstrings and type hints and the Python version grows significantly while toke's stays the same.
 
 ## Gate 1 results
 

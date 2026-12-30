@@ -73,7 +73,7 @@ f=main():i64{
   let r=file.size("no/such/other");
   mt r{$ok:n io.println("size let: ok");$err:e mt e{$notfound:m io.println(str.concat("size let: notfound ";m));$permission:m io.println("size let: permission");$io:m io.println("size let: io");$invalid:m io.println("size let: other");$isdir:m io.println("size let: other");$notregular:m io.println("size let: other");$symlink:m io.println("size let: other");$toolarge:m io.println("size let: other");$nomem:m io.println("size let: other");$badarg:m io.println("size let: other")}};
   mt file.readrange("no/such/file";0;4){$ok:b io.println("readrange: ok");$err:e mt e{$notfound:m io.println("readrange: notfound");$permission:m io.println("readrange: permission");$io:m io.println("readrange: io");$invalid:m io.println("readrange: other");$isdir:m io.println("readrange: other");$notregular:m io.println("readrange: other");$symlink:m io.println("readrange: other");$toolarge:m io.println("readrange: other");$nomem:m io.println("readrange: other");$badarg:m io.println("readrange: other")}};
-  let d=mt json.dec("{\"a\":1}"){$ok:j j;$err:e json.dec("{}")};
+  let d=mt json.dec("{\"a\":1}"){$ok:j j;$err:e json.newobj()};
   mt json.bool(d;"zz"){$ok:b io.println("json missing: ok");$err:e mt e{$parse:m io.println("json missing: parse");$type:m io.println("json missing: type");$missing:m io.println(str.concat("json missing: missing ";m))}};
   mt json.i64(d;"a"){$ok:v io.println(str.concat("json ok: ok ";str.fromint(v)));$err:e mt e{$parse:m io.println("json ok: parse");$type:m io.println("json ok: type");$missing:m io.println("json ok: missing")}};
   <0

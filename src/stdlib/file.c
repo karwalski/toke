@@ -248,6 +248,17 @@ static char *file_read_fifo(int fd, FileErr *err, size_t *outlen)
     return buf;
 }
 
+/* 127.744: a str ends at its first 0 byte, so a file that holds one cannot be
+ * read as a str: it came back as the text before it, with nothing said (a
+ * UTF-16 TOML file was an empty document).  1, with *err set, when p has one. */
+static int has_zero_byte(const char *p, size_t n, FileErr *err)
+{
+    if (!n || !memchr(p, '\0', n)) return 0;
+    err->kind = FILE_ERR_INVALID;
+    err->msg  = "the file holds a 0 byte, so it is not text; file.readbytes reads it";
+    return 1;
+}
+
 StrFileResult file_read(const char *path)
 {
     return file_read_into(path, NULL, NULL);
@@ -288,14 +299,13 @@ StrFileResult file_read_into(const char *path, char *(*alloc)(size_t n),
         char *fb = file_read_fifo(fd, &r.err, &flen);
         close(fd);
         if (!fb) { r.is_err = 1; return r; }
+        if (has_zero_byte(fb, flen, &r.err)) { free(fb); r.is_err = 1; return r; }
         if (alloc) {                       /* 127.170: one copy into the caller's storage */
-            const char *nul = memchr(fb, '\0', flen);
-            size_t clen = nul ? (size_t)(nul - fb) : flen;
-            char *p = alloc(clen);
+            char *p = alloc(flen);
             if (!p) { free(fb); r.is_err = 1; r.err.kind = FILE_ERR_IO; r.err.msg = "allocation failed"; return r; }
-            memcpy(p, fb, clen + 1);
+            memcpy(p, fb, flen + 1);
             free(fb);
-            r.ok = seal ? seal(p, clen) : p;
+            r.ok = seal ? seal(p, flen) : p;
             return r;
         }
         r.ok = fb;
@@ -335,11 +345,11 @@ StrFileResult file_read_into(const char *path, char *(*alloc)(size_t n),
     size_t nread = fread(buf, 1, (size_t)sz, f);
     fclose(f);
     buf[nread] = '\0';
-    if (seal) {                            /* 127.170: the C-string length */
-        const char *nul = memchr(buf, '\0', nread);
-        buf = seal(buf, nul ? (size_t)(nul - buf) : nread);
+    if (has_zero_byte(buf, nread, &r.err)) {
+        if (!alloc) free(buf);             /* the caller's storage has no free */
+        r.is_err = 1; return r;
     }
-    r.ok = buf;
+    r.ok = seal ? seal(buf, nread) : buf;  /* 127.170 */
     return r;
 }
 

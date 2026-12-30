@@ -115,9 +115,8 @@ toke makes errors explicit via error union types. A function that can fail retur
 ```toke
 m=ref;
 i=file:std.file;
-t=$err{code:i64};
-f=readfile(path:$str):$str!$err{
-  let data=file.read(path)!$err;
+f=readfile(path:$str):$str!$fileerr{
+  let data=file.read(path)!$fileerr;
   < data
 };
 ```
@@ -127,9 +126,8 @@ Error match uses the `mt` keyword:
 ```toke
 m=ref;
 i=file:std.file;
-t=$err{code:i64};
-f=readfile(path:$str):$str!$err{
-  let data=file.read(path)!$err;
+f=readfile(path:$str):$str!$fileerr{
+  let data=file.read(path)!$fileerr;
   < data
 };
 f=demo():$str{

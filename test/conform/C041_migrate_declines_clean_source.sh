@@ -240,15 +240,20 @@ echo "      (swept ${T_CLEAN} files that --check clean)"
 # The two stdlib sources were moved here from stdlib/ by 135.14 (Batch Z53,
 # 2026-10-07), byte for byte, when the dead parallel stdlib .tk files were
 # removed: they are kept only as this control's corpus.
+#
+# Neither stops compiling since --migrate ends a void body with `<0` (127.762).
+# cg_map_field_set.tk does: forced, its `@($str:..)` becomes text that does not
+# parse.
 
 : > "${WORK}/control.txt"
 for rel in test/conform/fixtures/migrate/encoding.tk \
            test/conform/fixtures/migrate/sha256.tk \
+           test/codegen/cg_map_field_set.tk \
            test/conform/fixtures/roundtrip/comments.tk; do
     [ -f "${REPO_ROOT}/${rel}" ] && echo "${REPO_ROOT}/${rel}" >> "${WORK}/control.txt"
 done
 expect "5-control-corpus-present" \
-    "$(wc -l < "${WORK}/control.txt" | tr -d ' ')" "3"
+    "$(wc -l < "${WORK}/control.txt" | tr -d ' ')" "4"
 
 TKC_MIGRATE_FORCE=1 "${TKC}" --migrate "${WORK}/clean.tk" > "${WORK}/forced.out" 2>/dev/null
 if cmp -s "${WORK}/clean.tk" "${WORK}/forced.out"; then

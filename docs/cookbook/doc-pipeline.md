@@ -60,7 +60,7 @@ f=skipfile(name:$str):i64{
 };
 
 f=processdir(dir:$str):i64!$err{
-  let entries=file.list(dir)!$err;
+  let entries=mt file.list(dir){$ok:v v;$err:e <$err{code:1}};
   let total=mut.0;
   lp(let i=0;i<entries.len as i64;i=i+1){
     let name=entries.get(i);
@@ -97,7 +97,7 @@ f=main():i64!$err{
 
 **`f=processdir`** — The main loop body:
 
-1. `file.list(dir)` returns an array of entry names in the directory. The `!$err` propagates any failure immediately.
+1. `file.list(dir)` returns an array of entry names in the directory. The `$err` arm returns the program's own error on a failure.
 2. `total` is declared mutable with `let total=mut.0;` so it can be incremented inside the loop.
 3. The `lp` loop iterates from `i=0` while `i<entries.len as i64`, stepping `i=i+1`.
 4. Each iteration retrieves the entry name with `.get(i)`, builds the full path, and calls `file.read`.

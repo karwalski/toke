@@ -56,6 +56,10 @@ int  diag_error_count(void);
 void diag_reset(void);
 void diag_suppress(int on);
 int  diag_suppressed(void);   /* 127.570 */
+
+/* 127.714: the spelling shown for a diagnostic's text.  `fn` returns its
+ * argument, or a malloc'd replacement.  typeid.c sets it. */
+void diag_set_show(char *(*fn)(const char *));
 void diag_reset_counts(void);
 
 /* Alternate format selector used by main.c (TEXT=0, JSON=1, SARIF=2). */

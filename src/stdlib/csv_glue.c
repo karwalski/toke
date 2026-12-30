@@ -435,9 +435,7 @@ int64_t tk_csv_raggedreport_w(int64_t reader) {
 /* csv.close(r:$csvreader) -> void.  138.63: a second close, or a close of
  * a value that is not a live reader, is a no-op (it was a double free). */
 int64_t tk_csv_close_w(int64_t reader) {
-    TkCsvReader *r = csvr_in(reader);
-    if (!r) return 0;
-    tk_handle_drop(r);
-    csv_reader_free(r);
+    /* 127.746: closed once, whichever task asks first */
+    csv_reader_free((TkCsvReader *)tk_handle_take(TK_HK_CSVREADER, reader));
     return 0;
 }

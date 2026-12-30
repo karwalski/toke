@@ -25,6 +25,7 @@
 #define E2035 2035  /* malformed version string in import                */
 #define E2036 2036  /* no compatible version found                       */
 #define E2037 2037  /* version conflict between imports                  */
+#define E2038 2038  /* withdrawn concurrency surface: std.task, spawn     */
 #define W2038 2038  /* module name normalised from wrong capitalisation   */
 #define W3013 3013  /* let shadows a binding in an enclosing scope (137.6)  */
 
@@ -264,6 +265,7 @@ int tk_edit_distance(const char *a, const char *b);
 /* Error codes for name resolution */
 #define E3011 3011  /* identifier not declared    */
 #define E3012 3012  /* identifier already declared in this scope */
+#define E3014 3014  /* type name declared by more than one import (127.714) */
 
 /* Resolve all identifier references in the AST.
  * symtab: output of resolve_imports().

@@ -1,5 +1,5 @@
 ---
-title: std.toml -- TOML 1.0 Parsing
+title: std.toml -- TOML 1.1 Parsing
 slug: toml
 section: reference/stdlib
 order: 38
@@ -7,11 +7,28 @@ order: 38
 
 ## Overview
 
-The `std.toml` module provides TOML 1.0 parsing via FFI to the tomlc99 library (Tom Pawlak, MIT licence, vendored at `stdlib/vendor/tomlc99/`). It is the standard way to read `ooke.toml` configuration files and any other TOML-formatted data in toke programs.
+The `std.toml` module parses TOML 1.1, a superset of TOML 1.0, with the tomlc17 library (CK Tan, MIT licence, vendored at `stdlib/vendor/tomlc17/`). It is the standard way to read `ooke.toml` configuration files and any other TOML-formatted data in toke programs.
 
 Parsed tables are returned as opaque `$tomlval` handles. Values are extracted by key using type-specific accessor functions. A document returned by `toml.load` or `toml.loadfile` owns its whole tree and is released with `toml.free` when no longer needed; a sub-table returned by `toml.section` or `toml.sectionarr` is a non-owning view into its document, is released with it, and must not be used after it. `toml.free` on a view does nothing.
 
 All functions return a result type of the form `ok!$tomlerr`. Check for error with standard toke `|{...}` or `!` propagation.
+
+## What Is Accepted
+
+Every TOML 1.0 document is read as TOML 1.0 defines it, apart from the limits below. TOML 1.1 adds four forms, which are accepted too: newlines, comments and a trailing comma inside an inline table; the escapes `\e` and `\xHH` in a basic string; and a time without seconds (`07:32`). A document that breaks the TOML rules anywhere is refused as a whole by `toml.load`, with the line number, even if the program never reads the value that is wrong. The line is the one that holds the mistake where the parser can tell: a string that is never closed is reported on the line where it opens. A missing `}` or `]` is reported at the first thing that cannot follow, which may be on a later line, because a newline is allowed inside both.
+
+A document must be UTF-8; a byte order mark at its start is skipped.
+
+| Limit | Value | `msg` when it is passed |
+|---|---|---|
+| Elements in one array, or tables in one `[[array]]` | 16384 | `array has more than 16384 elements (std.toml's limit)` |
+| Keys in one table | 16384 | `table has more than 16384 keys (std.toml's limit)` |
+| Parts in one dotted key or table header | 10 | `key has more than 10 dotted parts (std.toml's limit)` |
+| Nested arrays, and nested inline tables | 30 each | `arrays or inline tables nested more than 30 deep (std.toml's limit)` |
+| Characters in one number, date or time, underscores and `0x` included | 118 | `number too long` or `timestamp too long` |
+| Document size | under 1 GiB | `document is 1 GiB or larger` |
+
+An integer outside `i64` and a float outside `f64` (`1e400`, `1e-400`) refuse the document; they are never rounded. So do a leap second (`23:59:60`) and the year `0000`, although TOML allows both. No accessor returns a date or time: `toml.has` and `toml.keys` see the key, and `toml.str` says `key is not a string`. A `$str` ends at its first zero byte, so `"a\u0000b"` is read as `a`; two keys of one table that would read as the same `$str` refuse the document.
 
 ## Functions
 
@@ -98,7 +115,7 @@ f=main():i64{
 
 ### toml.f64(v: $tomlval; key: $str): f64!$tomlerr
 
-Retrieves the floating-point value associated with `key` in the TOML table `v` (121.68). A float (`ratio = 1.5`, `inf`, `nan`) is returned as is; a decimal integer (`ratio = 1`) is read as the nearest `f64`, so a config author need not write `1.0`. Returns `$tomlerr` with `msg` `key not found` if the key is absent, or `key is not a float` if its value is a string, boolean, date, array or table. A stored `0.0` is a success: the `$ok` arm is chosen from the error slot, not from the value.
+Retrieves the floating-point value associated with `key` in the TOML table `v` (121.68). A float (`ratio = 1.5`, `inf`, `nan`) is returned as is; an integer (`ratio = 1`) is read as the nearest `f64`, so a config author need not write `1.0`. Returns `$tomlerr` with `msg` `key not found` if the key is absent, or `key is not a float` if its value is a string, boolean, date, array or table. A stored `0.0` is a success: the `$ok` arm is chosen from the error slot, not from the value.
 
 **Example:**
 ```toke
@@ -155,7 +172,7 @@ f=main():i64{
 ### toml.f64arr(v: $tomlval; key: $str): @f64!$tomlerr
 ### toml.boolarr(v: $tomlval; key: $str): @bool!$tomlerr
 
-Reads the array at `key` in the TOML table `v` as a toke array whose every element has the named type (113.B.4). An element is accepted exactly when the same value under a key would be by `toml.str`, `toml.i64`, `toml.f64` or `toml.bool` (so `toml.f64arr` reads a decimal integer element as the nearest `f64`). An empty array (`x = []`) is a success with length `0`. Returns `$tomlerr` with `msg` `key not found` if the key is absent, `key is not an array` if its value is not an array, or `array element N is not a string` (`an integer`, `a float`, `a boolean`; `N` counts from `0`) for the first element of another type -- TOML 1.0 allows mixed arrays, and those are refused rather than read in part.
+Reads the array at `key` in the TOML table `v` as a toke array whose every element has the named type (113.B.4). An element is accepted exactly when the same value under a key would be by `toml.str`, `toml.i64`, `toml.f64` or `toml.bool` (so `toml.f64arr` reads an integer element as the nearest `f64`). An empty array (`x = []`) is a success with length `0`. Returns `$tomlerr` with `msg` `key not found` if the key is absent, `key is not an array` if its value is not an array, or `array element N is not a string` (`an integer`, `a float`, `a boolean`; `N` counts from `0`) for the first element of another type -- TOML allows mixed arrays, and those are refused rather than read in part.
 
 **Example:**
 ```toke
@@ -273,7 +290,7 @@ Returned by all `std.toml` functions when an operation fails.
 |-------|------|---------|
 | msg   | $str | Human-readable description of the error |
 
-`msg` is the parser's own message (for a malformed document, e.g. `line 1: syntax error`) or the accessor's reason (`key not found`, `key is not an integer`, `array element 2 is not a string`). It is readable in the `$err` arm, and it survives `!` propagation into a function whose error type has the same layout — `$tomlerr` itself, or a record such as `t=$cfgerr{msg:$str}`. Propagated into any other error type it arrives without a payload (story 127.182; see `docs/runtime-abi.md` §7.3).
+`msg` is the parser's own message (for a malformed document, e.g. `line 1: missing value`) or the accessor's reason (`key not found`, `key is not an integer`, `array element 2 is not a string`). It is readable in the `$err` arm, and it survives `!` propagation into a function whose error type has the same layout — `$tomlerr` itself, or a record such as `t=$cfgerr{msg:$str}`. Propagated into any other error type it arrives without a payload (story 127.182; see `docs/runtime-abi.md` §7.3).
 
 ```toke
 m=example;

@@ -96,13 +96,16 @@ Compare source against companion, report divergences.
 .SS "Compression"
 .TP
 .B \-\-compress
-Compress text from stdin to reduced-token form (stdout).
+Write JSON records from stdin, an array of flat objects with the same keys, to
+stdout with the keys given once.
+Lossless.
+Any other input is refused (E9039, exit 1, nothing on stdout).
 .TP
 .B \-\-decompress
-Decompress text from stdin back to original form (stdout).
-.TP
-.B \-\-compress\-stream
-Stream-compress stdin line-by-line, emitting chunks.
+Restore the JSON that
+.B \-\-compress
+read.
+Anything it did not write is refused (E9040, exit 1, nothing on stdout).
 .SS "Migration"
 .TP
 .B \-\-migrate

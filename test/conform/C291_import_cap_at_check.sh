@@ -39,7 +39,7 @@ print(" / ".join(out) if out else "rc=" + sys.argv[2])
 PY
 }
 # 33 std imports: one over the default cap of 32
-MODS="io str json math file sys time env log csv html svg canvas chart image path http net os mem task crypto encoding encrypt auth ws sse router template dataframe analytics ml collections"
+MODS="io str json math file sys time env log csv html svg canvas chart image path http net os mem toml crypto encoding encrypt auth ws sse router template dataframe analytics ml collections"
 prog() { { printf 'm=q;\n'; n=0; for m in $MODS; do n=$((n+1)); printf 'i=a%d:std.%s;\n' "$n" "$m"; done; printf 'f=main():i64{<0};\n'; } > "${WORK}/p.tk"; }
 prog
 out() { "${TKC}" --check "$@" "${WORK}/p.tk" 2>&1 | python3 -c '

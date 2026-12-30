@@ -15,8 +15,17 @@ The `std.sse` module provides Server-Sent Events (SSE) support. Emit structured 
 
 | Field | Type | Meaning |
 |-------|------|---------|
-| id | u64 | SSE connection identifier |
+| id | u64 | SSE connection identifier: the connection's descriptor, or `0` for stdout |
 | open | bool | Whether the connection is still open |
+
+The context is the connection's whole state: `std.sse` keeps no table of its own
+(127.705). `sse.close` sets `open` to false in the value it is given; it does not
+close the descriptor. When the system gives a new connection the number of a
+closed one, build a new `$ssectx{id:n;open:true}` for it. There is no limit on how
+many connections a process opens, and tasks can use different connections at
+once. Until 127.705 a reused id was refused after `sse.close`, and so was the 65th
+id a process used. An id that is no descriptor number (above 2147483647) is
+refused; it was cut to 32 bits.
 
 ### $sseevent
 

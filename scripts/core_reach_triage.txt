@@ -148,6 +148,8 @@ router_use_etag gap        # no wrapper, no .tki entry (found 135.19: hidden by 
 router_use_gzip gap        # no wrapper, no .tki entry (found 135.19: hidden by the comment-blind regex)
 router_ws gap        # no wrapper, no .tki entry
 sse_is_closed gap        # no wrapper, no .tki entry
+sse_new internal      # heap context for C callers (test_sse.c); sse_glue.c needs none since 127.705
+
 str_count gap        # no wrapper, no .tki entry
 str_is_alnum gap        # no wrapper, no .tki entry
 str_is_alpha gap        # no wrapper, no .tki entry
@@ -174,6 +176,7 @@ tk_test_setup gap        # no wrapper, no .tki entry (found 135.19: hidden by th
 tk_test_summary gap        # no wrapper, no .tki entry
 tk_test_teardown gap        # no wrapper, no .tki entry (found 135.19: hidden by the comment-blind regex)
 tls_conn_free_id internal   # frees the id string inside a TlsConn; memory plumbing a toke program cannot hold
+toml_free_table internal   # void form of toml_free_root, which toml.free surfaces; C harnesses only since hooks.c frees by toml_free_root (127.743)
 ws_build_close_frame internal   # RFC 6455 close-frame plumbing for the ws loop (found 135.19: hidden by the comment-blind regex)
 ws_build_upgrade_response internal   # RFC 6455 handshake plumbing for the server loop
 ws_handle_close_frame internal   # RFC 6455 close-frame plumbing for the ws loop (found 135.19: hidden by the comment-blind regex)

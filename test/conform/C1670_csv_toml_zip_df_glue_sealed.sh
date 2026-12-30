@@ -6,7 +6,7 @@
 # 16; runtime-abi §3.1).
 #
 # A sealed string carries its byte length in a header that tk_strlen reads in
-# O(1); the header must always equal strlen.  csv.c's fields, tomlc99's
+# O(1); the header must always equal strlen.  csv.c's fields, std.toml's
 # strings, the zip archive's names and df_tocsv's text stay malloc'd (their C
 # callers free them, or the archive / reader owns them), so the glue seals at
 # the boundary: a sealed copy, the original freed where the glue owns it.

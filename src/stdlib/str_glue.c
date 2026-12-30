@@ -963,9 +963,9 @@ int64_t tk_str_addbyte_w(int64_t b, int64_t ch) {
 
 /* str.done(buf) — finalize and return the built string */
 int64_t tk_str_done_w(int64_t b) {
-    TkStrBuilder *buf = strbuf_in(b);   /* 138.45 */
+    /* 138.45, 127.746: finished once, whichever task asks first */
+    TkStrBuilder *buf = (TkStrBuilder *)tk_handle_take(TK_HK_STRBUF, b);
     if (!buf) return (int64_t)(intptr_t)"";
-    tk_handle_drop(buf);   /* finished: a second done is refused, not a double free */
     /* 127.170: one copy into a sealed string, so .len / charat / indexfrom on
      * the result are O(1).  The header is the C-string length, not buf->len:
      * str.addbyte(b; 0) can store a 0 byte, and the header must equal

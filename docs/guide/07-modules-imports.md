@@ -175,8 +175,8 @@ t=$config{host:$str;port:i64;debug:bool};
 t=$configerr{$fileerr:$str;$parseerr:$str};
 
 f=load(path:$str):$config!$configerr{
-  let content=file.read(path)!$configerr;
-  let cfg=json.dec(content)!$configerr;
+  let content=mt file.read(path) {$ok:v v;$err:e <$configerr{$fileerr:path}};
+  let cfg=mt json.dec(content) {$ok:v v;$err:e <$configerr{$parseerr:path}};
   <cfg;
 };
 ```

@@ -50,7 +50,7 @@ int main(int argc, char **argv)
     return 0;
 }
 EOF
-if ! "${CC}" -std=c99 -D_GNU_SOURCE -I"${SRC}" ih.c "${SRC}/ir.c" "${SRC}/diag.c" -o ih >ih.cl 2>&1; then
+if ! "${CC}" -std=c99 -D_GNU_SOURCE -I"${SRC}" ih.c "${SRC}/ir.c" "${SRC}/typeid.c" "${SRC}/diag.c" -o ih >ih.cl 2>&1; then
     echo "  FAIL: compile harness"; sed 's/^/      | /' ih.cl | head -5; exit 1
 fi
 

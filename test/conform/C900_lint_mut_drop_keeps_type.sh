@@ -103,7 +103,9 @@ expect "2a the program checks clean" "$?" "0"
 expect "2  int literal beside a u64 (a.len-k): no fix"  "$(fix_for "${WORK}/t.tk" k)" "<none>"
 expect "3  float literal (untyped vs f64): no fix"      "$(fix_for "${WORK}/t.tk" f)" "<none>"
 expect "4  bool literal used only in \\(..): no fix"    "$(fix_for "${WORK}/t.tk" b)" "<none>"
-expect "5  std str call (untyped vs str): no fix"       "$(fix_for "${WORK}/t.tk" u)" "<none>"
+# 127.731: the checker records the str it judges by for the `mut` form too, so
+# both programs are typed alike.
+expect "5  std str call (str either way): fix"          "$(fix_for "${WORK}/t.tk" u)" "fix"
 
 # ── 6. a shadowed name: references may be another binding, no fix ──────────
 cat > "${WORK}/sh.tk" <<'EOF'

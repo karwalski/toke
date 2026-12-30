@@ -146,6 +146,8 @@ def main() -> int:
     out(' * producers routinely do.  Without these numbers every run\'s width is a\n')
     out(' * guess — and a wrong width is how a two-column layout is read as one.\n')
     out(' *\n')
+    out(' * The sources\' copyright notices and licences are in NOTICE (132.165).\n')
+    out(' *\n')
     out(' * Story: 135.3\n')
     out(' */\n\n')
     out('#include "pdffont.h"\n\n')
