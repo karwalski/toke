@@ -4043,7 +4043,7 @@ static int emit_sc_start(Ctx *c, const Node *n) {
     fprintf(c->out, "  %%t%d = bitcast i8* %%t%d to i64*\n", hb, basep);
     unsigned long long mask = 0;
     for (int i = 0; i < si->nslot; i++)
-        if (si->slot[i].isfn && i < 62) mask |= 1ull << i;   /* past the mask: held forever */
+        if (i < 62 && si->slot[i].isfn) mask |= 1ull << i;   /* past the mask: held forever */
     int fp = next_tmp(c);
     fprintf(c->out, "  store i64 1, i64* %%t%d ; reference count\n", hb);
     fprintf(c->out, "  %%t%d = ptrtoint %s (i8*)* @__tk_sct_%d to i64\n", fp, rty, id);
