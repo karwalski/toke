@@ -75,14 +75,15 @@ P0/P1" counts only rows whose priority cell states one.
 | 128 | Training strategy reset | 17 | 0 | 3 | 9 | 4 | 1 | 0 | 8 | 4 |
 | 130 | Workspace audit and cleanup | 2 | 0 | 0 | 2 | 0 | 0 | 0 | 0 | 1 |
 | 131 | Token-efficient-by-default toke, corpus rewrite | 35 | 1 | 7 | 22 | 3 | 2 | 0 | 4 | 21 |
-| 132 | Awareness and discoverability | 15 | 0 | 7 | 7 | 1 | 0 | 0 | 1 | 5 |
+| 132 | Awareness and discoverability | 13 | 0 | 5 | 7 | 1 | 0 | 0 | 1 | 5 |
 | 133 | Competitive review vs KERN / KERN-py | 3 | 0 | 0 | 3 | 0 | 0 | 0 | 0 | 1 |
 | 134 | ooke uplift and website relaunch | 2 | 0 | 0 | 2 | 0 | 0 | 0 | 0 | 0 |
 | 135 | Document and image libraries | 2 | 0 | 2 | 0 | 0 | 0 | 0 | 0 | 0 |
 | 138 | loke's 2026-09-27 handoff | 3 | 1 | 1 | 0 | 0 | 1 | 0 | 1 | 1 |
 | 139 | toke-ocr | 10 | 0 | 3 | 3 | 0 | 4 | 0 | 0 | 2 |
 | 140 | Anthropic-terms hold: work Claude does not do, prepared for the owner to run by hand (2026-12-23) | 4 | 0 | 0 | 2 | 0 | 2 | 0 | 1 | 1 |
-| **Total** | | **167** | **2** | **36** | **81** | **11** | **37** | **0** | **15** | **49** |
+| 141 | The oke family: soke and the principles charter (2026-12-26) | 1 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 0 |
+| **Total** | | **166** | **2** | **35** | **81** | **11** | **37** | **0** | **15** | **49** |
 
 "Other open" is the status `open`, which the tracker's status list does not define;
 `make check-progress` rejects it (132.139), and the two Epic 128 rows that carry it are

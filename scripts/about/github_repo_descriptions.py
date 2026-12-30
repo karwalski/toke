@@ -83,6 +83,10 @@ REPOS = [
      "toke-ocr: optical character recognition for clean machine-printed documents, "
      "written in toke.",
      ["toke", "ocr"], True),
+    ("soke",
+     "soke, toke's stewardship and assurance project: watches toke, its dependencies, "
+     "obligations and purpose. In development.",
+     ["toke", "supply-chain", "assurance"], True),
     ("toke-benchmark",
      "Archived (superseded by karwalski/toke-eval). Early benchmark material for toke, "
      "kept for provenance.",
@@ -122,6 +126,7 @@ LICENCES = {
     "toke-web": "MIT",
     "homebrew-toke": "MIT",
     "toke-ocr": "MIT",
+    "soke": "Apache-2.0 WITH LLVM-exception",
     "toke-cloud": "Proprietary",
     "toke-console": "Proprietary",
 }

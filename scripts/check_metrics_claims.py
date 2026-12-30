@@ -130,8 +130,6 @@ SCAN_EXT = (".md", ".txt", ".tkt", ".html", ".json", ".py", ".js", ".php",
 # 132.7 (v2, 2026-11-23): the repositioning brief left this list; it is enforced
 # by rules 1 and 2 like any other published page.
 PENDING = {
-    # says 67 stdlib modules; 66 since std.task was withdrawn (127.572)
-    "toke-spec/docs/prior-art.md": "132.171",
 }
 
 # Same idea, by prefix — used for the sibling repos swept by story 132.15.

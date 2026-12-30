@@ -39,9 +39,12 @@ Data analysis demo exercising loke's privacy pipeline, governance controls, and 
 
 - [GitHub (in loke)](https://github.com/karwalski/loke)
 
-## soke — stewardship and assurance (planned)
+## soke — stewardship and assurance (in development)
 
-The agentic guardian of toke, its dependencies, its obligations and its purpose. It finds problems, proves them and prepares fixes. soke advises and prepares; the owner decides. Nothing is built yet, and its repository is not public.
+The agentic guardian of toke, its dependencies, its obligations and its purpose. It finds problems, proves them and prepares fixes. soke advises and prepares; the owner decides. The first tools are built and tested. Nothing runs on a schedule, nothing has been posted to any project, and its repository is not public yet.
+
+- [Project page](/soke)
+- [Overview](/docs/about/soke/)
 
 soke has one job, protecting toke. A general layer for coordinating agents would be called yoke, which is reserved and not planned.
 
@@ -70,6 +73,6 @@ Every tool in the toke ecosystem uses a single letter followed by `oke`. Four ch
 | Web | ooke | **Production** | Static site gen, web framework (builds tokelang.dev; std.http serves it); 3.0.0, released 2026-11-15 |
 | Language | toke | **Production** | Compiler, spec, stdlib (66 modules) |
 | Data/demo | moke | **Active** | Analysis demo (in loke) |
-| Assurance (all layers) | soke | Planned | Watches toke, its components, obligations and purpose |
+| Assurance (all layers) | soke | In development | Watches toke, its components, obligations and purpose |
 | Principles (all layers) | woke | Draft | Principles charter; not software, not adopted |
 | Hardware | zoke | Reserved | Drivers, ISA, FPGA |

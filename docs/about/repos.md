@@ -5,9 +5,10 @@ section: about
 order: 9
 ---
 
-The toke project is eighteen repositories under the
+The toke project is nineteen repositories under the
 [karwalski](https://github.com/karwalski) GitHub account: thirteen public and active,
-one public but undescribed pending an owner decision, two private, and two archived.
+one public but undescribed pending an owner decision, one in development that is private
+for now, two private, and two archived.
 
 Several repositories are checked out locally under a different name from their
 GitHub name. The **GitHub name in the table below is the only correct one** for a
@@ -53,6 +54,14 @@ and for loke, which is an application rather than a library.
 
 ooke and loke are toke sub-projects, not separate products — see
 [`docs/about/ecosystem.md`](/docs/about/ecosystem/).
+
+## In development, not public yet
+
+Meant to become public. Until then the link would not work, so none is given.
+
+| Repository | Role | Licence | Copyright |
+|---|---|---|---|
+| `karwalski/soke` | soke, toke's stewardship and assurance project: watches toke, its dependencies, obligations and purpose. See [soke](/docs/about/soke/). | Apache-2.0 WITH LLVM-exception | Matthew Watt |
 
 ## Private repositories
 

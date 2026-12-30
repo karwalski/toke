@@ -21,6 +21,7 @@ Background, design philosophy, and project information for the toke language.
 - [toke Web Server](/docs/about/web-server/) -- production HTTP server in the standard library
 - [ooke](/docs/about/ooke/) -- the toke web framework and CMS
 - [loke](/docs/about/loke/) -- the local intelligence layer for token optimisation and privacy
+- [soke](/docs/about/soke/) -- stewardship and assurance for toke and what it depends on (in development)
 - [Enterprise Adoption](/docs/about/enterprise/) -- toke in enterprise environments
 
 ## Project
