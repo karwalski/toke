@@ -71,6 +71,7 @@ runs "an array out of one"             '2|' 'let d=@("k":@(5;6));let r=mut.0;r=m
 runs "kept from a loop"                '7|' "${U}lp(let i=0;i<2;i=i+1){if(i==0){r=mt d.get(\"k\"){\$ok:v v;\$err:e 0}}};${O}"
 refused "an f64 lookup in a mut begun with 0" E4031 "got 'f64'" 'let d=@("k":2.5);let r=mut.0;r=d.get("k");io.println("\(mt r{$ok:v v;$err:e 0.5})")'
 refused "& of a local"                 E3011 "'q' is not a function of this module" 'let q=3;io.println("\(ap(&q))")'
+runs "& of a function a local hides"   '3|' 'let two=5;io.println("\(ap(&two))")'
 refused "& of a type"                  E3011 "'r' is not a function of this module" 'io.println("\(ap(&r))")'
 
 refused "an f64 of nested sums"         E4031 "got 'f64'" 'let a=mut.1.5;let r=mut.0;r=(a+a)*(a+a);io.println("\(r)")'

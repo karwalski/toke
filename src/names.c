@@ -2761,7 +2761,12 @@ static int resolve_node(const Node *node, const char *src,
         } else if (node->tok_len > 0 && node->tok_len < 128) {     /* these reached the linker */
             const Decl *d = scope_lookup(scope, src + node->tok_start, node->tok_len);
             if (!d) resolve_ident(node, src, scope, had_error);
-            else if (d->kind != DECL_FUNC && d->kind != DECL_PREDEFINED) {
+            int fn = 0;                /* a local may hide the function; & still means it */
+            for (const Scope *k = scope; k && !fn; k = k->parent)
+                for (const Decl *q = k->head; q && !fn; q = q->next)
+                    fn = (q->kind == DECL_FUNC || q->kind == DECL_PREDEFINED) && q->name_len == node->tok_len
+                         && !memcmp(q->name, src + node->tok_start, (size_t)q->name_len);
+            if (d && !fn) {
                 char msg[256];
                 snprintf(msg, sizeof msg, "'%.*s' is not a function of this module: '&' refers to one",
                          node->tok_len, src + node->tok_start);
