@@ -31,7 +31,7 @@ f=xs():@(i64){<@(3;4)};
 f=bs():@(bool){<@(true;false)};
 f=one():i64{<1};
 TOKE
-HEAD='m=p;i=io:std.io;i=lib:lib;t=$r{q:i64};t=$w{z:i64;q:i64};t=$u{one:i64};f=ap(g:():i64):i64{<g()};'
+HEAD='m=p;i=io:std.io;i=lib:lib;t=$r{q:i64};t=$w{z:i64;q:i64};t=$u{one:i64};f=ap(g:():i64):i64{<g()};f=two():i64{<3};'
 build() { printf '%s\n%s\nf=main():i64{%s;<0};\n' "${HEAD}" "${2:-}" "$1" > p.tk; "${TKC}" lib.tk p.tk --out p.bin > p.log 2>&1; }
 runs() {
     local got
